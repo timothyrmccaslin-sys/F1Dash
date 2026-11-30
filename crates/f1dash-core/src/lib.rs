@@ -1,7 +1,10 @@
 //! F1Dash replay engine compiled to WebAssembly.
 //! Load a packed session once, then tick the playhead and read a scene.
 
+mod interp;
+
 use serde::Deserialize;
+use crate::interp::{cam_alpha, interp_gap, smooth_unwrapped, unwrap_s};
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
@@ -163,6 +166,18 @@ struct LocSeries {
     dt: i64,
     x: Vec<f64>,
     y: Vec<f64>,
+    /// Projected along-track distance at each 1 Hz sample, 0..outline_len.
+    s: Vec<f64>,
+    /// Unwrapped (nearly monotone) s, for wrap-aware interpolation.
+    s_u: Vec<f64>,
+    /// Distance from the outline at each sample (pit / off-track when large).
+    off: Vec<f64>,
+}
+
+struct GapKnots {
+    t: Vec<f64>,
+    gap_s: Vec<f64>,
+    pits: Vec<f64>,
 }
 
 struct DriverLaps {
@@ -188,8 +203,10 @@ struct Loaded {
     ref_t: Vec<f64>,
     ref_s: Vec<f64>,
     gap_t: Vec<f64>,
-    // parallel, forward-filled, same length as gap_t
+    // parallel, forward-filled pos/down (and last-known raw cs), same length as gap_t
     gap_of: HashMap<u8, Vec<GapAt>>,
+    // non-null gap-to-leader knots, seconds, for session-time interpolation
+    gap_knots: HashMap<u8, GapKnots>,
     loc: HashMap<u8, LocSeries>,
     laps: HashMap<u8, DriverLaps>,
     stints: Vec<StintIn>,
@@ -206,8 +223,10 @@ struct CarState {
     y: f64,
     heading: f64,
     pos: u8,
-    gap_cs: i32, // -1 = leader / unknown
+    gap_cs: i32, // -1 = unknown
     int_cs: i32,
+    gap_s: f64,  // seconds; -1.0 = unknown; 0.0 for the leader
+    int_s: f64,
     down: u8,
     lap: u16,
     in_pit: bool,
@@ -238,6 +257,11 @@ pub struct Engine {
     tick_dir: Vec<[f64; 2]>,   // outward normal
     last_msg: String,
     track_status: String, // GREEN / SC / VSC / YELLOW / RED
+    /// Display-time dt of the last tick, for camera follow. 0 => snap.
+    frame_dt_ms: f64,
+    cam_snap: bool,
+    /// Sticky battle-zoom pair (trailing, ahead) so switches don't flicker.
+    battle_pair: Option<(u8, u8)>,
 }
 
 #[wasm_bindgen]
@@ -264,6 +288,9 @@ impl Engine {
             tick_dir: Vec::new(),
             last_msg: String::new(),
             track_status: "GREEN".into(),
+            frame_dt_ms: 0.0,
+            cam_snap: true,
+            battle_pair: None,
         }
     }
 
@@ -279,6 +306,8 @@ impl Engine {
         self.cam.span = w.max(h) * 1.18;
         self.playhead = 0.0;
         self.pack = Some(loaded);
+        self.cam_snap = true;
+        self.battle_pair = None;
         self.rebuild();
         Ok(())
     }
@@ -296,7 +325,12 @@ impl Engine {
     #[wasm_bindgen]
     pub fn set_playhead(&mut self, t_ms: f64) {
         let d = self.duration_ms();
-        self.playhead = t_ms.clamp(0.0, d.max(0.0));
+        let t = t_ms.clamp(0.0, d.max(0.0));
+        // Scrub / jump must show the exact state at t, no camera catch-up.
+        if (t - self.playhead).abs() > 250.0 {
+            self.cam_snap = true;
+        }
+        self.playhead = t;
         self.rebuild();
     }
 
@@ -322,14 +356,17 @@ impl Engine {
 
     #[wasm_bindgen]
     pub fn tick(&mut self, dt_ms: f64) {
+        self.frame_dt_ms = dt_ms.max(0.0);
         if self.playing {
             let d = self.duration_ms();
             self.playhead = (self.playhead + dt_ms * self.speed).clamp(0.0, d);
             if self.playhead >= d && d > 0.0 {
                 self.playing = false;
+                self.cam_snap = true;
             }
         }
         self.rebuild();
+        self.cam_snap = false;
     }
 
     #[wasm_bindgen]
@@ -479,8 +516,8 @@ impl Engine {
             .iter()
             .map(|c| {
                 format!(
-                    r#"{{"n":{},"x":{:.2},"y":{:.2},"hdg":{:.4},"pos":{},"gapCs":{},"intCs":{},"down":{},"lap":{},"pit":{},"tThru":{:.3},"s":{:.2}}}"#,
-                    c.n, c.x, c.y, c.heading, c.pos, c.gap_cs, c.int_cs, c.down, c.lap, c.in_pit, c.t_through, c.s
+                    r#"{{"n":{},"x":{:.2},"y":{:.2},"hdg":{:.4},"pos":{},"gapCs":{},"intCs":{},"gapS":{:.4},"intS":{:.4},"down":{},"lap":{},"pit":{},"tThru":{:.3},"s":{:.2}}}"#,
+                    c.n, c.x, c.y, c.heading, c.pos, c.gap_cs, c.int_cs, c.gap_s, c.int_s, c.down, c.lap, c.in_pit, c.t_through, c.s
                 )
             })
             .collect();
@@ -567,7 +604,7 @@ impl Engine {
         let t = self.playhead;
         let mut cars = Vec::with_capacity(p.drivers.len());
 
-        // gaps at t
+        // discrete pos/down: hold-last on the gap grid
         let gi = ridx(&p.gap_t, t);
 
         for d in &p.drivers {
@@ -577,11 +614,20 @@ impl Engine {
                 .and_then(|v| v.get(gi))
                 .cloned()
                 .unwrap_or_default();
-            let (gx, gy, in_loc) = loc_at(&p.loc, d.n, t);
+            let gap_s = p
+                .gap_knots
+                .get(&d.n)
+                .and_then(|k| interp_gap(&k.t, &k.gap_s, &k.pits, t));
+            let tr = loc_track_at(&p.loc, d.n, t, p.outline_len);
+            let (gx, gy, in_loc) = if tr.ok {
+                (tr.x, tr.y, true)
+            } else {
+                loc_at(&p.loc, d.n, t)
+            };
             let (lap, in_pit_lap) = lap_at(&p.laps, d.n, t);
-            let mut in_pit = in_pit_lap;
-            // also: far from racing line
-            if in_loc {
+            let in_pit_stop = in_pit_window(&p.gap_knots, d.n, t);
+            let mut in_pit = in_pit_lap || in_pit_stop || (tr.ok && tr.off > 28.0);
+            if !in_pit && in_loc && !tr.ok {
                 if let Some((_, s)) = project(&p.outline, &p.outline_s, gx, gy) {
                     let pt = point_at_s(&p.outline, &p.outline_s, s);
                     if hyp(gx - pt[0], gy - pt[1]) > 28.0 {
@@ -589,8 +635,11 @@ impl Engine {
                     }
                 }
             }
-            // time-through-lap from GPS projection, fallback to gap vs leader later
-            let (s_gps, t_thru_gps) = if in_loc {
+            // Along-track s from cached 1 Hz projections, interpolated with wrap.
+            let (s_gps, t_thru_gps) = if tr.ok {
+                let tt = s_to_time(&p.ref_s, &p.ref_t, tr.s, p.t_lap_ref);
+                (tr.s, tt)
+            } else if in_loc {
                 if let Some((_, s)) = project(&p.outline, &p.outline_s, gx, gy) {
                     let tt = s_to_time(&p.ref_s, &p.ref_t, s, p.t_lap_ref);
                     (s, tt)
@@ -600,20 +649,56 @@ impl Engine {
             } else {
                 (0.0, 0.0)
             };
+            let gs = gap_s.unwrap_or(-1.0);
             cars.push(CarState {
                 n: d.n,
                 x: gx,
                 y: gy,
                 heading: 0.0,
                 pos: g.pos,
-                gap_cs: g.gap_cs.unwrap_or(-1),
+                gap_cs: if gs < 0.0 { -1 } else { (gs * 100.0).round() as i32 },
                 int_cs: g.int_cs.unwrap_or(-1),
+                gap_s: gs,
+                int_s: -1.0,
                 down: g.down,
                 lap,
                 in_pit,
                 t_through: t_thru_gps,
                 s: s_gps,
             });
+        }
+
+        // Leader gap is always 0. Recompute interval from interpolated gaps of
+        // consecutive positions so the two columns cannot disagree.
+        {
+            let mut order: Vec<usize> = (0..cars.len()).collect();
+            order.sort_by_key(|&i| (cars[i].down, cars[i].pos, cars[i].n));
+            let mut prev_gap: Option<f64> = None;
+            for &i in &order {
+                let is_leader = cars[i].pos == 1 && cars[i].down == 0;
+                if is_leader {
+                    cars[i].gap_s = 0.0;
+                    cars[i].gap_cs = 0;
+                    cars[i].int_s = 0.0;
+                    cars[i].int_cs = 0;
+                    prev_gap = Some(0.0);
+                    continue;
+                }
+                if cars[i].gap_s < 0.0 {
+                    cars[i].int_s = -1.0;
+                    cars[i].int_cs = -1;
+                    continue;
+                }
+                if let Some(pg) = prev_gap {
+                    let iv = (cars[i].gap_s - pg).max(0.0);
+                    cars[i].int_s = iv;
+                    cars[i].int_cs = (iv * 100.0).round() as i32;
+                } else {
+                    cars[i].int_s = -1.0;
+                    cars[i].int_cs = -1;
+                }
+                prev_gap = Some(cars[i].gap_s);
+            }
         }
 
         // identify leader
@@ -649,8 +734,8 @@ impl Engine {
                         c.s = ld.s;
                         continue;
                     }
-                    if c.down > 0 && c.gap_cs < 0 {
-                        // lapped with no numeric gap: keep GPS time-through
+                    if c.down > 0 && c.gap_s < 0.0 {
+                        // lapped with no numeric gap: keep along-track GPS
                         let pt = point_at_s(&p.outline, &p.outline_s, c.s);
                         let (tx, ty) = tangent_at(&p.outline, &p.outline_s, c.s);
                         c.x = pt[0];
@@ -658,11 +743,16 @@ impl Engine {
                         c.heading = ty.atan2(tx);
                         continue;
                     }
-                    let gap_s = if c.gap_cs >= 0 {
-                        c.gap_cs as f64 / 100.0
-                    } else {
-                        0.0
-                    };
+                    if c.gap_s < 0.0 {
+                        // unknown gap (e.g. DNS): keep GPS, don't invent a slot
+                        let pt = point_at_s(&p.outline, &p.outline_s, c.s);
+                        let (tx, ty) = tangent_at(&p.outline, &p.outline_s, c.s);
+                        c.x = pt[0];
+                        c.y = pt[1];
+                        c.heading = ty.atan2(tx);
+                        continue;
+                    }
+                    let gap_s = c.gap_s;
                     let t_car = wrap(ld.t_through - gap_s, p.t_lap_ref);
                     let s_car = time_to_s(&p.ref_t, &p.ref_s, t_car * 1000.0, p.outline_len);
                     let pt = point_at_s(&p.outline, &p.outline_s, s_car);
@@ -675,12 +765,19 @@ impl Engine {
                 }
             }
         } else {
-            // GPS mode: snap heading from path
+            // GPS mode: place on the outline from interpolated s when on-track;
+            // keep true GPS XY in the pit lane / off-track.
             for c in cars.iter_mut() {
-                if let Some((_, s)) = project(&p.outline, &p.outline_s, c.x, c.y) {
+                if !c.in_pit {
+                    let pt = point_at_s(&p.outline, &p.outline_s, c.s);
+                    let (tx, ty) = tangent_at(&p.outline, &p.outline_s, c.s);
+                    c.x = pt[0];
+                    c.y = pt[1];
+                    c.heading = ty.atan2(tx);
+                    c.t_through = s_to_time(&p.ref_s, &p.ref_t, c.s, p.t_lap_ref);
+                } else if let Some((_, s)) = project(&p.outline, &p.outline_s, c.x, c.y) {
                     let (tx, ty) = tangent_at(&p.outline, &p.outline_s, s);
                     c.heading = ty.atan2(tx);
-                    c.s = s;
                 }
             }
         }
@@ -733,30 +830,81 @@ impl Engine {
         );
         if self.battle_zoom {
             // closest fighting pair (interval < 1.2s, same lap-down)
-            let mut best: Option<(f64, [f64; 2], [f64; 2])> = None;
+            let mut best: Option<(f64, u8, u8, [f64; 2], [f64; 2])> = None;
             for c in &cars {
-                if c.int_cs > 0 && c.int_cs <= 120 && c.down == 0 && !c.in_pit {
-                    // car ahead is pos-1
-                    if let Some(ahead) = cars.iter().find(|a| a.pos + 1 == c.pos && a.down == 0) {
-                        let gap = c.int_cs as f64 / 100.0;
+                if c.int_s >= 0.0 && c.int_s <= 1.2 && c.down == 0 && !c.in_pit {
+                    if let Some(ahead) = cars.iter().find(|a| a.pos + 1 == c.pos && a.down == 0 && !a.in_pit)
+                    {
+                        let gap = c.int_s;
                         if best.map(|b| gap < b.0).unwrap_or(true) {
-                            best = Some((gap, [c.x, c.y], [ahead.x, ahead.y]));
+                            best = Some((gap, c.n, ahead.n, [c.x, c.y], [ahead.x, ahead.y]));
                         }
                     }
                 }
             }
-            if let Some((gap, a, b)) = best {
+            // Stick with the current pair unless it falls apart or a new fight is clearly closer.
+            if let Some((an, bn)) = self.battle_pair {
+                let ca = cars.iter().find(|c| c.n == an);
+                let cb = cars.iter().find(|c| c.n == bn);
+                let still = match (ca, cb) {
+                    (Some(a), Some(b)) if !a.in_pit && !b.in_pit && a.down == 0 && b.down == 0 => {
+                        let g = if a.pos > b.pos { a.int_s } else { b.int_s };
+                        if g >= 0.0 && g <= 1.45 {
+                            Some((g, [a.x, a.y], [b.x, b.y]))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                let switch = match (still, best) {
+                    (Some((sg, ..)), Some((bg, ..))) if bg + 0.20 < sg => true,
+                    (None, Some(_)) => true,
+                    (None, None) => {
+                        self.battle_pair = None;
+                        false
+                    }
+                    _ => false,
+                };
+                if switch {
+                    if let Some((gap, n1, n2, a, b)) = best {
+                        self.battle_pair = Some((n1, n2));
+                        tcx = (a[0] + b[0]) * 0.5;
+                        tcy = (a[1] + b[1]) * 0.5;
+                        let dist = hyp(a[0] - b[0], a[1] - b[1]).max(30.0);
+                        let metre_per_s = (p.outline_len / p.t_lap_ref).max(30.0);
+                        tspan = (dist * 3.5).max(metre_per_s * (gap + 1.4)).min(full_span * 0.7);
+                        tspan = tspan.max(120.0);
+                    }
+                } else if let Some((gap, a, b)) = still {
+                    tcx = (a[0] + b[0]) * 0.5;
+                    tcy = (a[1] + b[1]) * 0.5;
+                    let dist = hyp(a[0] - b[0], a[1] - b[1]).max(30.0);
+                    let metre_per_s = (p.outline_len / p.t_lap_ref).max(30.0);
+                    tspan = (dist * 3.5).max(metre_per_s * (gap + 1.4)).min(full_span * 0.7);
+                    tspan = tspan.max(120.0);
+                }
+            } else if let Some((gap, n1, n2, a, b)) = best {
+                self.battle_pair = Some((n1, n2));
                 tcx = (a[0] + b[0]) * 0.5;
                 tcy = (a[1] + b[1]) * 0.5;
-                // span so ~1s of track (or the pair plus margin) fills the view
                 let dist = hyp(a[0] - b[0], a[1] - b[1]).max(30.0);
                 let metre_per_s = (p.outline_len / p.t_lap_ref).max(30.0);
                 tspan = (dist * 3.5).max(metre_per_s * (gap + 1.4)).min(full_span * 0.7);
                 tspan = tspan.max(120.0);
             }
+        } else {
+            self.battle_pair = None;
         }
-        // smooth
-        let a = 0.18;
+        // Camera follow is dt-based and speeds up with playback rate.
+        // Positions themselves are exact at the playhead (no display lag).
+        // When paused, after a scrub/jump, or on first load, snap.
+        let snap = self.cam_snap || !self.playing;
+        let a = if snap {
+            1.0
+        } else {
+            cam_alpha(self.frame_dt_ms, self.speed)
+        };
         self.cam.cx += (tcx - self.cam.cx) * a;
         self.cam.cy += (tcy - self.cam.cy) * a;
         self.cam.span += (tspan - self.cam.span) * a;
@@ -895,16 +1043,70 @@ fn prepare(pack: Pack) -> Loaded {
         gap_of.insert(d.n, out);
     }
 
+    // Non-null gap knots + pit times, for session-time interpolation.
+    let mut pits_of: HashMap<u8, Vec<f64>> = HashMap::new();
+    for pit in &pack.pits {
+        if let Some(pt) = pit.t {
+            pits_of.entry(pit.n).or_default().push(pt as f64);
+        }
+    }
+    for v in pits_of.values_mut() {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    let mut gap_knots: HashMap<u8, GapKnots> = HashMap::new();
+    for d in &drivers {
+        let key = d.n.to_string();
+        let Some(series) = pack.gaps.by_drv.get(&key) else {
+            continue;
+        };
+        let mut kt = Vec::new();
+        let mut kg = Vec::new();
+        for (i, g) in series.gap.iter().enumerate() {
+            if let (Some(cs), Some(&tm)) = (g, gap_t.get(i)) {
+                // Skip obviously invalid / sentinel values.
+                if *cs >= 0 && *cs < 1000 * 60 * 30 {
+                    kt.push(tm);
+                    kg.push(*cs as f64 / 100.0);
+                }
+            }
+        }
+        gap_knots.insert(
+            d.n,
+            GapKnots {
+                t: kt,
+                gap_s: kg,
+                pits: pits_of.get(&d.n).cloned().unwrap_or_default(),
+            },
+        );
+    }
+
     let mut loc = HashMap::new();
     for (k, v) in pack.loc {
         if let Ok(n) = k.parse::<u8>() {
+            let dt = v.dt.max(1);
+            let mut s = Vec::with_capacity(v.x.len());
+            let mut off = Vec::with_capacity(v.x.len());
+            for i in 0..v.x.len() {
+                if let Some((dist, ss)) = project(&pack.outline, &outline_s, v.x[i], v.y[i]) {
+                    s.push(ss);
+                    off.push(dist);
+                } else {
+                    s.push(0.0);
+                    off.push(1e6);
+                }
+            }
+            let mut s_u = unwrap_s(&s, outline_len);
+            smooth_unwrapped(&mut s_u);
             loc.insert(
                 n,
                 LocSeries {
                     t0: v.t0,
-                    dt: v.dt.max(1),
+                    dt,
                     x: v.x,
                     y: v.y,
+                    s,
+                    s_u,
+                    off,
                 },
             );
         }
@@ -953,6 +1155,7 @@ fn prepare(pack: Pack) -> Loaded {
         ref_s: pack.ref_lap.s,
         gap_t,
         gap_of,
+        gap_knots,
         loc,
         laps,
         stints: pack.stints,
@@ -961,6 +1164,70 @@ fn prepare(pack: Pack) -> Loaded {
         neutral: pack.neutral,
         bounds,
     }
+}
+
+struct TrackAt {
+    x: f64,
+    y: f64,
+    s: f64,
+    off: f64,
+    ok: bool,
+}
+
+fn loc_track_at(loc: &HashMap<u8, LocSeries>, n: u8, t: f64, lap_len: f64) -> TrackAt {
+    let none = TrackAt {
+        x: 0.0,
+        y: 0.0,
+        s: 0.0,
+        off: 1e6,
+        ok: false,
+    };
+    let Some(s) = loc.get(&n) else {
+        return none;
+    };
+    if s.x.is_empty() || s.s_u.is_empty() {
+        return none;
+    }
+    let rel = t - s.t0 as f64;
+    if rel < 0.0 {
+        return TrackAt {
+            x: s.x[0],
+            y: s.y[0],
+            s: s.s_u[0].rem_euclid(lap_len.max(1e-6)),
+            off: s.off.first().copied().unwrap_or(0.0),
+            ok: true,
+        };
+    }
+    let idx = rel / s.dt as f64;
+    let i = idx.floor() as usize;
+    if i >= s.x.len() - 1 {
+        let j = s.x.len() - 1;
+        return TrackAt {
+            x: s.x[j],
+            y: s.y[j],
+            s: s.s_u[j].rem_euclid(lap_len.max(1e-6)),
+            off: s.off.get(j).copied().unwrap_or(0.0),
+            ok: true,
+        };
+    }
+    let a = idx - i as f64;
+    let su = s.s_u[i] + a * (s.s_u[i + 1] - s.s_u[i]);
+    TrackAt {
+        x: s.x[i] + a * (s.x[i + 1] - s.x[i]),
+        y: s.y[i] + a * (s.y[i + 1] - s.y[i]),
+        s: su.rem_euclid(lap_len.max(1e-6)),
+        off: s.off[i] + a * (s.off[i + 1] - s.off[i]),
+        ok: true,
+    }
+}
+
+fn in_pit_window(knots: &HashMap<u8, GapKnots>, n: u8, t: f64) -> bool {
+    let Some(k) = knots.get(&n) else {
+        return false;
+    };
+    // Typical pit lane + stop is ~20–40 s; use a 35 s window if we only have a timestamp.
+    const WIN: f64 = 35_000.0;
+    k.pits.iter().any(|p| t >= *p && t <= *p + WIN)
 }
 
 fn loc_at(loc: &HashMap<u8, LocSeries>, n: u8, t: f64) -> (f64, f64, bool) {

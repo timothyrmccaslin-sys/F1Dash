@@ -46,17 +46,16 @@ function setTheme(color, name) {
   try { localStorage.setItem("f1dash-theme", JSON.stringify({ color: c, name })); } catch {}
 }
 
-function fmtGap(cs, down, isLeader) {
+function fmtGap(seconds, down, isLeader) {
   if (down > 0) return `+${down} LAP${down > 1 ? "S" : ""}`;
-  if (isLeader || cs === 0) return "—";
-  if (cs < 0) return "—";
-  const s = cs / 100;
-  if (s >= 60) {
-    const m = Math.floor(s / 60);
-    const rem = (s - m * 60).toFixed(3).padStart(6, "0");
+  if (isLeader) return "—";
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds >= 60) {
+    const m = Math.floor(seconds / 60);
+    const rem = (seconds - m * 60).toFixed(3).padStart(6, "0");
     return `+${m}:${rem}`;
   }
-  return `+${s.toFixed(3)}`;
+  return `+${seconds.toFixed(3)}`;
 }
 
 function fmtClock(ms) {
@@ -367,34 +366,49 @@ function render() {
 
 function renderTower(scene) {
   const ol = $("standings");
-  const html = scene.cars.map((c) => {
-    const d = state.driverByN.get(c.n);
-    if (!d) return "";
-    const tyre = state.engine.tyre_at(c.n);
-    const tyreCh = tyre ? tyre[0] : "";
-    const on = state.engine.selected() === c.n ? "on" : "";
-    const leader = c.pos === 1 && c.down === 0;
-    const down = c.down > 0 ? `<span class="badge">+${c.down}</span>` : "";
-    return `<li class="${on}" data-n="${c.n}" style="--car:#${d.color}">
+  const structSig = sigTower(scene);
+  if (ol.dataset.sig !== structSig) {
+    const html = scene.cars.map((c) => {
+      const d = state.driverByN.get(c.n);
+      if (!d) return "";
+      const tyre = state.engine.tyre_at(c.n);
+      const tyreCh = tyre ? tyre[0] : "";
+      const on = state.engine.selected() === c.n ? "on" : "";
+      const leader = c.pos === 1 && c.down === 0;
+      const down = c.down > 0 ? `<span class="badge">+${c.down}</span>` : "";
+      return `<li class="${on}" data-n="${c.n}" style="--car:#${d.color}">
       <span class="pos">${c.pos || "–"}</span>
       <span class="chip">
         <span class="tla">${d.tla}</span>
         ${tyreCh ? `<span class="tyre ${tyre}">${tyreCh}</span>` : ""}
         ${down}
       </span>
-      <span class="intv">${leader ? "Interval" === "x" ? "" : "—" : fmtGap(c.intCs, 0, leader)}</span>
-      <span class="gap">${fmtGap(c.gapCs, c.down, leader)}</span>
+      <span class="intv">${fmtGap(leader ? -1 : c.intS, 0, leader)}</span>
+      <span class="gap">${fmtGap(c.gapS, c.down, leader)}</span>
     </li>`;
-  }).join("");
-  // Avoid full innerHTML if we can? Keep it simple; 20 rows is cheap.
-  if (ol.dataset.sig !== sigTower(scene)) {
+    }).join("");
     ol.innerHTML = html;
-    ol.dataset.sig = sigTower(scene);
+    ol.dataset.sig = structSig;
+  } else {
+    // Update only the continuous gap / interval text so the list doesn't flicker.
+    const byN = new Map(scene.cars.map((c) => [String(c.n), c]));
+    for (const li of ol.querySelectorAll("li[data-n]")) {
+      const c = byN.get(li.dataset.n);
+      if (!c) continue;
+      const leader = c.pos === 1 && c.down === 0;
+      const intv = li.querySelector(".intv");
+      const gap = li.querySelector(".gap");
+      if (intv) intv.textContent = fmtGap(leader ? -1 : c.intS, 0, leader);
+      if (gap) gap.textContent = fmtGap(c.gapS, c.down, leader);
+    }
   }
 }
 
 function sigTower(scene) {
-  return scene.cars.map((c) => `${c.n}:${c.pos}:${c.gapCs}:${c.intCs}:${c.down}:${c.lap}`).join("|") + ":" + state.engine.selected();
+  // Structural identity only — numbers update in place every frame.
+  return scene.cars.map((c) => `${c.n}:${c.pos}:${c.down}:${c.lap}:${c.pit ? 1 : 0}`).join("|")
+    + ":" + state.engine.selected()
+    + ":" + scene.cars.map((c) => state.engine.tyre_at(c.n)).join(",");
 }
 
 function renderChrome(scene) {
@@ -567,6 +581,9 @@ async function main() {
 
   engine.set_playing(true);
   requestAnimationFrame(loop);
+  if (state.showFps) {
+    window.__f1dash = { engine, getState: () => state };
+  }
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
