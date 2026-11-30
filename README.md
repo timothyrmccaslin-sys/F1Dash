@@ -1,0 +1,44 @@
+# F1Dash
+
+An unofficial, installable race-replay dashboard for Formula 1.
+
+Standings sit on the left. A large track map on the right places cars by **time gap**, not just GPS, so close racing stays readable. A **Circle of Doom** view (inspired by the pit-wall graphic and MultiViewer) shows where a driver would rejoin after a pit stop, including Safety Car and VSC marks.
+
+This is a fan project. It is **not affiliated with, endorsed by, or associated with** the Formula 1 companies. F1, FORMULA ONE, FORMULA 1 and related marks are trade marks of Formula One Licensing B.V.
+
+**Live:** https://timothyrmccaslin-sys.github.io/F1Dash/
+
+## What’s in v1
+
+- Replay of the **2024 British Grand Prix** at Silverstone
+- Timing tower with interval and gap to leader, team colours, tyre compound, and `+N` for lapped cars
+- Time-mapped track with 0.2 / 0.5 / 1.0 s gap ticks and battle zoom
+- True-GPS toggle
+- Circle of Doom with pit-now window and SC / VSC pit-loss marks, calibrated from OpenF1 pit data
+- Team-colour theme for the chrome; driver cards keep their own constructor colour
+- Rust/WebAssembly replay engine + Canvas renderer, as a fullscreen-capable PWA
+
+## Data
+
+- [OpenF1](https://openf1.org/) session data, licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Packs are derived and cached locally in the app (IndexedDB via the service worker cache). Do not treat this repo as a redistribution of the raw OpenF1 API.
+- Track left/right widths from the [TUMFTM racetrack database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0), applied as a corridor around an OpenF1 reference lap so cars sit in the same frame as the ribbon. A copy of the Silverstone files and the upstream licence is in `vendor-tum/`.
+- FastF1 and Jolpica are scaffolded for later historical / same-track comparisons.
+
+## Develop
+
+Needs Rust (wasm32-unknown-unknown), [wasm-pack](https://rustwasm.github.io/wasm-pack/), and Python 3.
+
+```bash
+# Rebuild a race pack (respects OpenF1’s 3 req/s, 30 req/min budget)
+python3 scripts/pack_session.py --session-key 9558 --tum-name Silverstone \
+  --out web/data/silverstone_2024_race.json
+
+# Compile the engine and fill docs/ for GitHub Pages
+./scripts/build.sh
+
+python3 -m http.server 8765 --directory docs
+```
+
+## Licence
+
+Application code is MIT (see `LICENSE`). OpenF1 data and TUM track geometry keep their own licences, as noted above.

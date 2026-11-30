@@ -1,0 +1,25 @@
+[package]
+name = "f1dash-core"
+version = "0.1.0"
+edition = "2021"
+description = "Replay clock, interpolation, gap placement and Circle of Doom math for F1Dash"
+license = "MIT"
+repository = "https://github.com/timothyrmccaslin-sys/F1Dash"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+opt-level = "z"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

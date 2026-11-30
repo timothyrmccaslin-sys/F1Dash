@@ -1,0 +1,15 @@
+/target
+/crates/*/target
+/logs
+*.pyc
+__pycache__/
+.DS_Store
+.idea
+web/wasm/*.d.ts
+web/wasm/package.json
+web/wasm/.gitignore
+# keep the compiled wasm + glue in repo so GitHub Pages can serve it
+F1Dash-shots/
+
+# local test shots
+*-shots/
