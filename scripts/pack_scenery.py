@@ -264,9 +264,14 @@ def simplify(pts, tol):
             continue
         p, q = a[i], a[j]
         d = q - p
-        L = math.hypot(*d) or 1e-9
+        L = math.hypot(*d)
         seg = a[i + 1:j]
-        dist = np.abs(d[0] * (seg[:, 1] - p[1]) - d[1] * (seg[:, 0] - p[0])) / L
+        if L < 1e-6:
+            # closed ring (first == last): use distance to that point, or the
+            # whole ring collapses to its endpoints
+            dist = np.hypot(seg[:, 0] - p[0], seg[:, 1] - p[1])
+        else:
+            dist = np.abs(d[0] * (seg[:, 1] - p[1]) - d[1] * (seg[:, 0] - p[0])) / L
         k = int(dist.argmax())
         if dist[k] > tol:
             keep[i + 1 + k] = True
@@ -462,6 +467,11 @@ def main():
                      "shade": shade_url, "shadeBounds": [round(x0, 1), round(y0, 1),
                                                           round(x0 + step * (H.shape[1] - 1), 1),
                                                           round(y0 + step * (H.shape[0] - 1), 1)]},
+        # raw height grid so the client can lift terrain, track, and buildings:
+        # row-major from (x0, y0), uint16 centimetres above terrain.min, base64
+        "heights": {"x0": round(x0, 1), "y0": round(y0, 1), "step": step,
+                    "w": int(H.shape[1]), "h": int(H.shape[0]),
+                    "cm": base64.b64encode(np.round((H - hmin) * 100).astype("<u2").tobytes()).decode()},
         "contours": contours,
         "buildings": buildings,
         "roads": roads,

@@ -211,7 +211,7 @@ function render() {
   const track = state.track;
   if (!scene || !track) return;
   const ctx = canvas.getContext("2d");
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1) * quality.scale);
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(1, Math.floor(rect.width * dpr));
   const h = Math.max(1, Math.floor(rect.height * dpr));
@@ -596,6 +596,7 @@ function loop(ts) {
     return;
   }
   state.lastScene = scene;
+  adaptQuality(ts);
   render();
   renderTower(scene);
   renderChrome(scene);
@@ -612,6 +613,26 @@ function loop(ts) {
     }
   }
   state.raf = requestAnimationFrame(loop);
+}
+
+// If the map can't keep up (weak GPU, software raster), render the canvas at a
+// lower pixel ratio rather than drop frames; step back up when there's headroom.
+const quality = { scale: 1, t0: 0, n: 0, good: 0 };
+function adaptQuality(ts) {
+  if (!quality.t0) { quality.t0 = ts; return; }
+  quality.n++;
+  const span = ts - quality.t0;
+  if (span < 2000) return;
+  const fps = (quality.n * 1000) / span;
+  quality.t0 = ts;
+  quality.n = 0;
+  const native = Math.min(2, window.devicePixelRatio || 1);
+  if (fps < 50 && native * quality.scale > 1.01) {
+    quality.scale = Math.max(1 / native, quality.scale - 0.25);
+    quality.good = 0;
+  } else if (fps > 58 && quality.scale < 1) {
+    if (++quality.good >= 4) { quality.scale = Math.min(1, quality.scale + 0.25); quality.good = 0; }
+  } else quality.good = 0;
 }
 
 function bind() {
