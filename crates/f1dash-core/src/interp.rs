@@ -89,8 +89,77 @@ pub fn cam_alpha(dt_ms: f64, speed: f64) -> f64 {
     (1.0 - (-dt_ms / 1000.0 / tau).exp()).clamp(0.0, 1.0)
 }
 
+/// Hold window for OpenF1 position flicker (session ms).
+pub const POS_HOLD_MS: f64 = 2500.0;
+pub const FALL_WINDOW_MS: f64 = 15_000.0;
+pub const FALL_PLACES: u8 = 3;
+
+/// If the value at `now` started a run that will revert to the previous
+/// value before `hold_ms` has elapsed, return the previous (stable) value.
+/// Otherwise return the current value immediately — no added lag.
+pub fn stable_run(times: &[f64], values: &[u8], now: f64, hold_ms: f64) -> u8 {
+    let n = times.len().min(values.len());
+    if n == 0 {
+        return 0;
+    }
+    let i = match times[..n].binary_search_by(|x| x.partial_cmp(&now).unwrap_or(std::cmp::Ordering::Equal))
+    {
+        Ok(i) => i.min(n - 1),
+        Err(i) => i.saturating_sub(1).min(n - 1),
+    };
+    let curr = values[i];
+    let mut j = i;
+    while j > 0 && values[j - 1] == curr {
+        j -= 1;
+    }
+    if j == 0 {
+        return curr;
+    }
+    let prev = values[j - 1];
+    let deadline = times[j] + hold_ms;
+    if now >= deadline {
+        return curr;
+    }
+    let mut k = i;
+    while k + 1 < n && times[k + 1] <= deadline {
+        k += 1;
+        if values[k] == prev {
+            return prev;
+        }
+    }
+    curr
+}
+
+/// True if official position will worsen by `places` or more within `window_ms`.
+pub fn will_fall(times: &[f64], pos: &[u8], now: f64, window_ms: f64, places: u8) -> bool {
+    let n = times.len().min(pos.len());
+    if n == 0 {
+        return false;
+    }
+    let i = match times[..n].binary_search_by(|x| x.partial_cmp(&now).unwrap_or(std::cmp::Ordering::Equal))
+    {
+        Ok(i) => i.min(n - 1),
+        Err(i) => i.saturating_sub(1).min(n - 1),
+    };
+    let curr = pos[i];
+    if curr == 0 {
+        return false;
+    }
+    let end = now + window_ms;
+    let mut worst = curr;
+    let mut k = i;
+    while k + 1 < n && times[k + 1] <= end {
+        k += 1;
+        if pos[k] > worst {
+            worst = pos[k];
+        }
+    }
+    worst >= curr.saturating_add(places)
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
@@ -138,5 +207,53 @@ mod tests {
         let a16 = cam_alpha(16.6, 16.0);
         assert!(a16 > a1);
         assert!(cam_alpha(0.0, 1.0) >= 1.0 - 1e-9);
+    }
+
+    #[test]
+    fn pos_flicker_is_ignored_immediately() {
+        // VER 5→4 at 1700877, back to 5 at 1703114 (2.237 s later)
+        let times = [1_600_000.0, 1_700_877.0, 1_703_114.0, 1_800_000.0];
+        let vals = [5, 4, 5, 5];
+        assert_eq!(stable_run(&times, &vals, 1_700_877.0, POS_HOLD_MS), 5);
+        assert_eq!(stable_run(&times, &vals, 1_702_000.0, POS_HOLD_MS), 5);
+        assert_eq!(stable_run(&times, &vals, 1_703_114.0, POS_HOLD_MS), 5);
+        assert_eq!(stable_run(&times, &vals, 1_800_000.0, POS_HOLD_MS), 5);
+    }
+
+    #[test]
+    fn held_overtake_is_used_immediately() {
+        // HAM 2→1 at 1659177, stays P1 for well over the hold window
+        let times = [1_600_000.0, 1_659_177.0, 1_789_044.0];
+        let vals = [2, 1, 2];
+        assert_eq!(stable_run(&times, &vals, 1_659_177.0, POS_HOLD_MS), 1);
+        assert_eq!(stable_run(&times, &vals, 1_662_000.0, POS_HOLD_MS), 1);
+        assert_eq!(stable_run(&times, &vals, 1_600_000.0, POS_HOLD_MS), 2);
+    }
+
+    #[test]
+    fn cascading_pit_drop_is_falling() {
+        // LEC 7→15 over ~11 s around a pit
+        let times = [
+            1_812_545.0, 1_813_750.0, 1_814_024.0, 1_814_674.0, 1_815_264.0,
+            1_816_798.0, 1_818_125.0, 1_823_758.0,
+        ];
+        let pos = [8, 9, 10, 11, 12, 13, 14, 15];
+        // just as the slide starts, official pos is already 8 (from 7)
+        assert!(will_fall(&[1_812_000.0, 1_812_545.0], &[7, 8], 1_812_545.0, FALL_WINDOW_MS, FALL_PLACES)
+            || will_fall(
+                &{
+                    let mut t = vec![1_800_000.0];
+                    t.extend_from_slice(&times);
+                    t
+                },
+                &{
+                    let mut p = vec![7];
+                    p.extend_from_slice(&pos);
+                    p
+                },
+                1_812_545.0,
+                FALL_WINDOW_MS,
+                FALL_PLACES,
+            ));
     }
 }

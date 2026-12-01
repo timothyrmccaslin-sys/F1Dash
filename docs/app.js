@@ -364,51 +364,338 @@ function render() {
   }
 }
 
-function renderTower(scene) {
-  const ol = $("standings");
-  const structSig = sigTower(scene);
-  if (ol.dataset.sig !== structSig) {
-    const html = scene.cars.map((c) => {
-      const d = state.driverByN.get(c.n);
-      if (!d) return "";
-      const tyre = state.engine.tyre_at(c.n);
-      const tyreCh = tyre ? tyre[0] : "";
-      const on = state.engine.selected() === c.n ? "on" : "";
-      const leader = c.pos === 1 && c.down === 0;
-      const down = c.down > 0 ? `<span class="badge">+${c.down}</span>` : "";
-      return `<li class="${on}" data-n="${c.n}" style="--car:#${d.color}">
-      <span class="pos">${c.pos || "–"}</span>
-      <span class="chip">
-        <span class="tla">${d.tla}</span>
-        ${tyreCh ? `<span class="tyre ${tyre}">${tyreCh}</span>` : ""}
-        ${down}
-      </span>
-      <span class="intv">${fmtGap(leader ? -1 : c.intS, 0, leader)}</span>
-      <span class="gap">${fmtGap(c.gapS, c.down, leader)}</span>
-    </li>`;
-    }).join("");
-    ol.innerHTML = html;
-    ol.dataset.sig = structSig;
-  } else {
-    // Update only the continuous gap / interval text so the list doesn't flicker.
-    const byN = new Map(scene.cars.map((c) => [String(c.n), c]));
-    for (const li of ol.querySelectorAll("li[data-n]")) {
-      const c = byN.get(li.dataset.n);
-      if (!c) continue;
-      const leader = c.pos === 1 && c.down === 0;
-      const intv = li.querySelector(".intv");
-      const gap = li.querySelector(".gap");
-      if (intv) intv.textContent = fmtGap(leader ? -1 : c.intS, 0, leader);
-      if (gap) gap.textContent = fmtGap(c.gapS, c.down, leader);
-    }
+const CARD_STRIDE = 36.4; // fallback px; measured after first layout (~2.27rem)
+
+const tower = {
+  ready: false,
+  cards: new Map(),
+  order: [],
+  stride: CARD_STRIDE,
+  lastT: 0,
+  reduced: false,
+};
+
+function prefersReducedMotion() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+}
+
+function ypos(slot) {
+  return slot * tower.stride;
+}
+
+function currentY(el, fallback) {
+  const tr = getComputedStyle(el).transform;
+  if (!tr || tr === "none") return fallback;
+  try {
+    return new DOMMatrixReadOnly(tr).f;
+  } catch {
+    return fallback;
   }
 }
 
-function sigTower(scene) {
-  // Structural identity only — numbers update in place every frame.
-  return scene.cars.map((c) => `${c.n}:${c.pos}:${c.down}:${c.lap}:${c.pit ? 1 : 0}`).join("|")
-    + ":" + state.engine.selected()
-    + ":" + scene.cars.map((c) => state.engine.tyre_at(c.n)).join(",");
+function cancelAnims(el) {
+  for (const a of el.getAnimations()) a.cancel();
+}
+
+function measureStride() {
+  const li = $("standings")?.querySelector(".card");
+  if (!li) return;
+  const styles = getComputedStyle(document.documentElement);
+  const gap = parseFloat(styles.fontSize) * 0.22 || 4;
+  const h = li.getBoundingClientRect().height;
+  if (h > 8) tower.stride = h + gap;
+  $("standings").style.height = `${tower.cards.size * tower.stride + 6}px`;
+}
+
+function ensureCards() {
+  if (tower.ready || !state.drivers.length) return;
+  const ol = $("standings");
+  ol.textContent = "";
+  const drivers = [...state.drivers].sort((a, b) => a.n - b.n);
+  for (const d of drivers) {
+    const li = document.createElement("li");
+    li.className = "card";
+    li.dataset.n = String(d.n);
+    li.style.setProperty("--car", `#${d.color}`);
+    li.innerHTML = `<span class="pos">–</span>
+      <span class="chip">
+        <span class="tla">${d.tla}</span>
+        <span class="tyre" hidden></span>
+        <span class="badge" hidden></span>
+      </span>
+      <span class="intv">—</span>
+      <span class="gap">—</span>`;
+    ol.appendChild(li);
+    tower.cards.set(d.n, { el: li, slot: -1, shownPos: 0 });
+  }
+  tower.ready = true;
+  tower.reduced = prefersReducedMotion();
+  try {
+    window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
+      tower.reduced = e.matches;
+    });
+  } catch { /* older Safari */ }
+  measureStride();
+}
+
+function stableCars(scene) {
+  return [...scene.cars].sort((a, b) => {
+    const da = a.sdown ?? a.down;
+    const db = b.sdown ?? b.down;
+    if (da !== db) return da - db;
+    const pa = a.spos || a.pos;
+    const pb = b.spos || b.pos;
+    if (pa !== pb) return pa - pb;
+    return a.n - b.n;
+  });
+}
+
+function updateCardContent(c) {
+  const rec = tower.cards.get(c.n);
+  if (!rec) return;
+  const el = rec.el;
+  const d = state.driverByN.get(c.n);
+  const leader = (c.spos || c.pos) === 1 && (c.sdown || c.down) === 0;
+  const selected = state.engine.selected() === c.n;
+  el.classList.toggle("leader", leader);
+  el.classList.toggle("on", selected);
+  const tyre = state.engine.tyre_at(c.n);
+  const tyreEl = el.querySelector(".tyre");
+  if (tyreEl) {
+    if (tyre) {
+      tyreEl.hidden = false;
+      tyreEl.textContent = tyre[0];
+      tyreEl.className = `tyre ${tyre}`;
+    } else {
+      tyreEl.hidden = true;
+    }
+  }
+  const badge = el.querySelector(".badge");
+  const down = c.sdown ?? c.down;
+  if (badge) {
+    if (down > 0) {
+      badge.hidden = false;
+      badge.textContent = `+${down}`;
+    } else {
+      badge.hidden = true;
+      badge.textContent = "";
+    }
+  }
+  const intv = el.querySelector(".intv");
+  const gap = el.querySelector(".gap");
+  if (intv) intv.textContent = fmtGap(leader ? -1 : c.intS, 0, leader);
+  if (gap) gap.textContent = fmtGap(c.gapS, down, leader);
+  if (!el.getAnimations().length) {
+    rec.shownPos = c.spos || c.pos;
+    const posEl = el.querySelector(".pos");
+    if (posEl) posEl.textContent = rec.shownPos || "–";
+  }
+}
+
+function animDuration(speed) {
+  if (tower.reduced) return 0;
+  const base = 600;
+  return Math.max(150, Math.round(base / Math.sqrt(Math.max(1, speed))));
+}
+
+function snapOrder(cars) {
+  tower.order = cars.map((c) => c.n);
+  $("standings").style.height = `${cars.length * tower.stride + 6}px`;
+  cars.forEach((c, i) => {
+    const rec = tower.cards.get(c.n);
+    if (!rec) return;
+    cancelAnims(rec.el);
+    rec.slot = i;
+    rec.shownPos = c.spos || c.pos;
+    rec.el.style.transform = `translate3d(0, ${ypos(i)}px, 0)`;
+    rec.el.style.zIndex = 2;
+    rec.el.classList.remove("pop", "bump", "drop", "fill", "flash");
+    const posEl = rec.el.querySelector(".pos");
+    if (posEl) posEl.textContent = rec.shownPos || "–";
+  });
+}
+
+function classifyMoves(oldOrder, newOrder, byN) {
+  const oldSlot = new Map(oldOrder.map((n, i) => [n, i]));
+  const newSlot = new Map(newOrder.map((n, i) => [n, i]));
+  const roles = new Map();
+  const losers = [];
+  const gainers = [];
+  for (const n of newOrder) {
+    const o = oldSlot.get(n);
+    const v = newSlot.get(n);
+    if (o == null || v == null || o === v) {
+      roles.set(n, { role: "stay", old: v ?? 0, new: v ?? 0 });
+      continue;
+    }
+    if (v < o) gainers.push({ n, o, v, gain: o - v });
+    else losers.push({ n, o, v, drop: v - o });
+  }
+  const bigLosers = new Set();
+  for (const L of losers) {
+    const c = byN.get(L.n);
+    if (L.drop >= 2 || c?.fall || c?.pit) {
+      bigLosers.add(L.n);
+      roles.set(L.n, { role: "drop", old: L.o, new: L.v });
+    } else {
+      roles.set(L.n, { role: "bump", old: L.o, new: L.v });
+    }
+  }
+  for (const G of gainers) {
+    const passed = oldOrder.slice(G.v, G.o);
+    const fill = passed.length > 0 && passed.every((n) => {
+      const c = byN.get(n);
+      return bigLosers.has(n) || c?.fall || c?.pit;
+    });
+    roles.set(G.n, { role: fill ? "fill" : "overtake", old: G.o, new: G.v, passed });
+  }
+  return roles;
+}
+
+function tickPos(rec, oldPos, newPos, anim, dur) {
+  if (oldPos === newPos) return;
+  const t0 = performance.now();
+  const step = () => {
+    if (anim.playState !== "running" && anim.playState !== "pending") return;
+    const p = Math.min(1, (performance.now() - t0) / dur);
+    const eased = p < 0.18 ? 0 : Math.min(1, (p - 0.18) / 0.7);
+    const shown = Math.round(oldPos + (newPos - oldPos) * eased);
+    rec.shownPos = shown;
+    const posEl = rec.el.querySelector(".pos");
+    if (posEl) posEl.textContent = shown || "–";
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function animateOvertake(rec, fromY, toY, oldPos, newPos, dur) {
+  const el = rec.el;
+  el.classList.add("pop");
+  el.style.zIndex = 40;
+  const peak = toY - 5;
+  const anim = el.animate(
+    [
+      { offset: 0, transform: `translate3d(0, ${fromY}px, 0) scale(1) rotate(0deg)` },
+      { offset: 0.15, transform: `translate3d(6px, ${fromY}px, 0) scale(1.08) rotate(-1.7deg)` },
+      { offset: 0.7, transform: `translate3d(5px, ${peak}px, 0) scale(1.07) rotate(-0.5deg)` },
+      { offset: 0.86, transform: `translate3d(0, ${toY + 4}px, 0) scale(1.02) rotate(0.5deg)` },
+      { offset: 1, transform: `translate3d(0, ${toY}px, 0) scale(1) rotate(0deg)` },
+    ],
+    { duration: dur, easing: "linear", fill: "forwards" }
+  );
+  tickPos(rec, oldPos, newPos, anim, dur);
+  anim.finished.then(() => {
+    el.style.transform = `translate3d(0, ${toY}px, 0)`;
+    el.style.zIndex = 2;
+    el.classList.remove("pop");
+    el.classList.add("flash");
+    rec.shownPos = newPos;
+    const posEl = el.querySelector(".pos");
+    if (posEl) posEl.textContent = newPos || "–";
+    setTimeout(() => el.classList.remove("flash"), 320);
+  }).catch(() => {});
+}
+
+function animateShift(rec, fromY, toY, oldPos, newPos, dur, kind, knock) {
+  const el = rec.el;
+  el.classList.add(kind);
+  const frames = knock
+    ? [
+        { offset: 0, transform: `translate3d(0, ${fromY}px, 0) scale(1)` },
+        { offset: 0.14, transform: `translate3d(4px, ${fromY + (toY - fromY) * 0.1}px, 0) scale(0.985)` },
+        { offset: 1, transform: `translate3d(0, ${toY}px, 0) scale(1)` },
+      ]
+    : [
+        { offset: 0, transform: `translate3d(0, ${fromY}px, 0) scale(${kind === "fill" ? 1.03 : 1})` },
+        { offset: 1, transform: `translate3d(0, ${toY}px, 0) scale(1)` },
+      ];
+  const anim = el.animate(frames, {
+    duration: dur,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    fill: "forwards",
+  });
+  tickPos(rec, oldPos, newPos, anim, dur);
+  anim.finished.then(() => {
+    el.style.transform = `translate3d(0, ${toY}px, 0)`;
+    el.style.zIndex = 2;
+    el.classList.remove("bump", "drop", "fill");
+    rec.shownPos = newPos;
+    const posEl = el.querySelector(".pos");
+    if (posEl) posEl.textContent = newPos || "–";
+  }).catch(() => {});
+}
+
+function playOrder(cars, roles, duration) {
+  tower.order = cars.map((c) => c.n);
+  $("standings").style.height = `${cars.length * tower.stride + 6}px`;
+  let knockN = null;
+  let bestGain = 0;
+  for (const [n, r] of roles) {
+    if (r.role === "overtake" && r.gain == null) r.gain = r.old - r.new;
+    if (r.role === "overtake" && (r.old - r.new) >= bestGain) {
+      bestGain = r.old - r.new;
+      // the card now immediately behind the mover is the one just overtaken
+      const behind = cars[r.new + 1];
+      knockN = behind ? behind.n : (r.passed && r.passed[0]) || null;
+    }
+  }
+  cars.forEach((c, i) => {
+    const rec = tower.cards.get(c.n);
+    if (!rec) return;
+    const r = roles.get(c.n) || { role: "stay", old: rec.slot < 0 ? i : rec.slot, new: i };
+    const fromY = currentY(rec.el, ypos(rec.slot < 0 ? i : rec.slot));
+    const toY = ypos(i);
+    const oldPos = rec.shownPos || c.spos || c.pos;
+    const newPos = c.spos || c.pos;
+    rec.slot = i;
+    cancelAnims(rec.el);
+    rec.el.classList.remove("pop", "bump", "drop", "fill", "flash");
+    if (duration <= 0 || Math.abs(fromY - toY) < 0.75) {
+      rec.el.style.transform = `translate3d(0, ${toY}px, 0)`;
+      rec.el.style.zIndex = 2;
+      rec.shownPos = newPos;
+      const posEl = rec.el.querySelector(".pos");
+      if (posEl) posEl.textContent = newPos || "–";
+      return;
+    }
+    if (r.role === "overtake") {
+      animateOvertake(rec, fromY, toY, oldPos, newPos, duration);
+    } else if (r.role === "fill") {
+      rec.el.style.zIndex = 8;
+      animateShift(rec, fromY, toY, oldPos, newPos, duration * 0.85, "fill", false);
+    } else if (r.role === "bump") {
+      rec.el.style.zIndex = 3;
+      animateShift(rec, fromY, toY, oldPos, newPos, duration * 0.9, "bump", c.n === knockN);
+    } else if (r.role === "drop") {
+      rec.el.style.zIndex = 4;
+      animateShift(rec, fromY, toY, oldPos, newPos, Math.round(duration * 1.05), "drop", false);
+    } else {
+      rec.el.style.zIndex = 2;
+      rec.el.style.transform = `translate3d(0, ${toY}px, 0)`;
+    }
+  });
+}
+
+function renderTower(scene) {
+  ensureCards();
+  if (!tower.ready) return;
+  const cars = stableCars(scene);
+  for (const c of scene.cars) updateCardContent(c);
+
+  const sig = cars.map((c) => c.n).join(",");
+  const t = scene.t;
+  const playing = state.engine.playing();
+  const speed = state.engine.speed();
+  const jumped = !playing || t < tower.lastT - 80 || t - tower.lastT > 900 * Math.max(1, speed);
+  const changed = sig !== tower.order.join(",");
+  if (!tower.order.length || jumped || tower.reduced) {
+    snapOrder(cars);
+  } else if (changed) {
+    const byN = new Map(cars.map((c) => [c.n, c]));
+    const roles = classifyMoves(tower.order, cars.map((c) => c.n), byN);
+    playOrder(cars, roles, animDuration(speed));
+  }
+  tower.lastT = t;
 }
 
 function renderChrome(scene) {
@@ -497,6 +784,7 @@ function bind() {
     });
     speeds.appendChild(b);
   }
+  window.addEventListener("resize", () => { if (tower.ready) measureStride(); });
   window.addEventListener("keydown", (ev) => {
     if (ev.target.matches("input, select, textarea")) return;
     if (ev.code === "Space") {
@@ -582,7 +870,7 @@ async function main() {
   engine.set_playing(true);
   requestAnimationFrame(loop);
   if (state.showFps) {
-    window.__f1dash = { engine, getState: () => state };
+    window.__f1dash = { engine, getState: () => state, tower };
   }
 
   if ("serviceWorker" in navigator) {

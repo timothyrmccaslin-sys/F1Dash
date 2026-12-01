@@ -4,7 +4,7 @@
 mod interp;
 
 use serde::Deserialize;
-use crate::interp::{cam_alpha, interp_gap, smooth_unwrapped, unwrap_s};
+use crate::interp::{cam_alpha, interp_gap, smooth_unwrapped, unwrap_s, stable_run, will_fall, POS_HOLD_MS, FALL_WINDOW_MS, FALL_PLACES};
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
@@ -205,6 +205,8 @@ struct Loaded {
     gap_t: Vec<f64>,
     // parallel, forward-filled pos/down (and last-known raw cs), same length as gap_t
     gap_of: HashMap<u8, Vec<GapAt>>,
+    pos_of: HashMap<u8, Vec<u8>>,
+    down_of: HashMap<u8, Vec<u8>>,
     // non-null gap-to-leader knots, seconds, for session-time interpolation
     gap_knots: HashMap<u8, GapKnots>,
     loc: HashMap<u8, LocSeries>,
@@ -232,6 +234,11 @@ struct CarState {
     in_pit: bool,
     t_through: f64, // seconds into current lap, 0..t_lap_ref
     s: f64,
+    /// Position/down after ignoring OpenF1 flicker (look-ahead, no lag).
+    stable_pos: u8,
+    stable_down: u8,
+    /// Official position will worsen by 3+ places in the next 15 s (typical pit).
+    falling: bool,
 }
 
 struct Camera {
@@ -516,8 +523,8 @@ impl Engine {
             .iter()
             .map(|c| {
                 format!(
-                    r#"{{"n":{},"x":{:.2},"y":{:.2},"hdg":{:.4},"pos":{},"gapCs":{},"intCs":{},"gapS":{:.4},"intS":{:.4},"down":{},"lap":{},"pit":{},"tThru":{:.3},"s":{:.2}}}"#,
-                    c.n, c.x, c.y, c.heading, c.pos, c.gap_cs, c.int_cs, c.gap_s, c.int_s, c.down, c.lap, c.in_pit, c.t_through, c.s
+                    r#"{{"n":{},"x":{:.2},"y":{:.2},"hdg":{:.4},"pos":{},"gapCs":{},"intCs":{},"gapS":{:.4},"intS":{:.4},"down":{},"lap":{},"pit":{},"tThru":{:.3},"s":{:.2},"spos":{},"sdown":{},"fall":{}}}"#,
+                    c.n, c.x, c.y, c.heading, c.pos, c.gap_cs, c.int_cs, c.gap_s, c.int_s, c.down, c.lap, c.in_pit, c.t_through, c.s, c.stable_pos, c.stable_down, if c.falling { 1 } else { 0 }
                 )
             })
             .collect();
@@ -650,6 +657,14 @@ impl Engine {
                 (0.0, 0.0)
             };
             let gs = gap_s.unwrap_or(-1.0);
+            let (spos, sdown, falling) = match (p.pos_of.get(&d.n), p.down_of.get(&d.n)) {
+                (Some(pv), Some(dv)) => (
+                    stable_run(&p.gap_t, pv, t, POS_HOLD_MS),
+                    stable_run(&p.gap_t, dv, t, POS_HOLD_MS),
+                    will_fall(&p.gap_t, pv, t, FALL_WINDOW_MS, FALL_PLACES) || in_pit,
+                ),
+                _ => (g.pos, g.down, in_pit),
+            };
             cars.push(CarState {
                 n: d.n,
                 x: gx,
@@ -665,6 +680,9 @@ impl Engine {
                 in_pit,
                 t_through: t_thru_gps,
                 s: s_gps,
+                stable_pos: if spos == 0 { g.pos } else { spos },
+                stable_down: sdown,
+                falling,
             });
         }
 
@@ -1042,6 +1060,12 @@ fn prepare(pack: Pack) -> Loaded {
         }
         gap_of.insert(d.n, out);
     }
+    let mut pos_of: HashMap<u8, Vec<u8>> = HashMap::new();
+    let mut down_of: HashMap<u8, Vec<u8>> = HashMap::new();
+    for (n, series) in &gap_of {
+        pos_of.insert(*n, series.iter().map(|a| a.pos).collect());
+        down_of.insert(*n, series.iter().map(|a| a.down).collect());
+    }
 
     // Non-null gap knots + pit times, for session-time interpolation.
     let mut pits_of: HashMap<u8, Vec<f64>> = HashMap::new();
@@ -1155,6 +1179,8 @@ fn prepare(pack: Pack) -> Loaded {
         ref_s: pack.ref_lap.s,
         gap_t,
         gap_of,
+        pos_of,
+        down_of,
         gap_knots,
         loc,
         laps,

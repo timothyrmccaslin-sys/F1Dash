@@ -85,32 +85,82 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
   overflow: auto;
   padding-bottom: 0.5rem;
 }
-.tower-head, .standings li {
+.tower-head, .standings .card {
   display: grid;
-  grid-template-columns: 1.6rem 1fr 4.4rem 4.4rem;
-  gap: 0.25rem;
+  grid-template-columns: 1.5rem 1fr 4.2rem 4.2rem;
+  gap: 0.2rem;
   align-items: center;
-  padding: 0.28rem 0.7rem;
   font-variant-numeric: tabular-nums;
 }
 .tower-head {
-  position: sticky; top: 0; z-index: 1;
+  position: sticky; top: 0; z-index: 50;
   background: var(--panel);
   color: var(--muted); font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase;
   border-bottom: 1px solid var(--line);
+  padding: 0.4rem 0.95rem 0.35rem;
 }
 .r { text-align: right; }
-.standings { list-style: none; }
-.standings li {
-  cursor: pointer; font-size: 0.92rem;
-  border-left: 3px solid var(--car, #888);
-  background: transparent;
-  transition: background 0.15s ease;
+.standings {
+  list-style: none;
+  position: relative;
+  padding: 0.28rem 0 0.4rem;
 }
-.standings li:hover { background: color-mix(in srgb, var(--car, #fff) 10%, transparent); }
-.standings li.on { background: color-mix(in srgb, var(--car, #fff) 18%, #161a22); }
-.standings .pos { font-weight: 700; color: var(--muted); }
-.standings li.on .pos { color: var(--text); }
+.standings .card {
+  position: absolute;
+  left: 0.4rem;
+  right: 0.4rem;
+  height: var(--card-h, 2.05rem);
+  padding: 0 0.5rem 0 0.45rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--car, #888) 34%, var(--line));
+  border-left: 3px solid var(--car, #888);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--car, #888) 16%, var(--panel-2)), color-mix(in srgb, var(--car, #888) 8%, var(--panel)));
+  box-shadow:
+    0 1px 0 rgba(255,255,255,0.05),
+    0 2px 5px rgba(0,0,0,0.28);
+  color: var(--text);
+  transform-origin: 30% 50%;
+  backface-visibility: hidden;
+}
+.standings .card:hover {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--car, #888) 22%, var(--panel-2)), color-mix(in srgb, var(--car, #888) 11%, var(--panel)));
+}
+.standings .card.on {
+  border-color: color-mix(in srgb, var(--car, #fff) 55%, var(--line));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--car, #fff) 45%, transparent),
+    0 2px 8px rgba(0,0,0,0.35);
+}
+.standings .card.leader {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--car, #888) 26%, var(--panel-2)), color-mix(in srgb, var(--car, #888) 12%, var(--panel)));
+  box-shadow:
+    0 1px 0 rgba(255,255,255,0.08),
+    0 3px 8px rgba(0,0,0,0.32);
+}
+.standings .card.leader .pos { color: var(--text); }
+.standings .pos { font-weight: 700; color: var(--muted); font-size: 0.86rem; }
+.standings .card.on .pos { color: var(--text); }
+.standings .card.pop {
+  box-shadow:
+    0 10px 26px rgba(0,0,0,0.5),
+    0 0 0 1px color-mix(in srgb, var(--car, #fff) 55%, transparent);
+}
+.standings .card.flash {
+  animation: card-flash 0.32s ease-out;
+}
+@keyframes card-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--car, #fff) 0%, transparent), 0 8px 22px rgba(0,0,0,0.45); }
+  35% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--car, #fff) 40%, transparent), 0 8px 22px rgba(0,0,0,0.45); }
+  100% { box-shadow: 0 1px 0 rgba(255,255,255,0.05), 0 2px 5px rgba(0,0,0,0.28); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .standings .card.flash { animation: none; }
+}
 .chip {
   display: flex; align-items: center; gap: 0.4rem; min-width: 0;
 }
