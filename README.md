@@ -22,6 +22,12 @@ This is a fan project. It is **not affiliated with, endorsed by, or associated w
 
 - [OpenF1](https://openf1.org/) session data, licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Packs are derived and cached locally in the app (IndexedDB via the service worker cache). Do not treat this repo as a redistribution of the raw OpenF1 API.
 - Track left/right widths from the [TUMFTM racetrack database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0), applied as a corridor around an OpenF1 reference lap so cars sit in the same frame as the ribbon. A copy of the Silverstone files and the upstream licence is in `vendor-tum/`.
+- Scenery (`web/data/silverstone_scenery.json`: buildings, roads, other circuits, water/woods) from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). Terrain contours and hillshade from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen; SRTM and other sources). Built by `scripts/pack_scenery.py`, which aligns the OSM circuit to the OpenF1 outline (Silverstone: 4.7 m RMS):
+
+  ```
+  python3 scripts/pack_scenery.py --pack web/data/silverstone_2024_race.json \
+    --bbox 52.050,-1.045,52.092,-0.985 --out web/data/silverstone_scenery.json
+  ```
 - FastF1 and Jolpica are scaffolded for later historical / same-track comparisons.
 
 ## Develop
@@ -41,4 +47,4 @@ python3 -m http.server 8765 --directory docs
 
 ## Licence
 
-Application code is MIT (see `LICENSE`). OpenF1 data and TUM track geometry keep their own licences, as noted above.
+Application code is MIT (see `LICENSE`). OpenF1 data, TUM track geometry, OpenStreetMap data and terrain tiles keep their own licences, as noted above.

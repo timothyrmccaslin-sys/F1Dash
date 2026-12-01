@@ -1,7 +1,8 @@
 import init, { Engine } from "./wasm/f1dash_core.js";
+import { TrackView } from "./trackview.js";
 
 const PACKS = [
-  { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json" },
+  { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json" },
 ];
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
@@ -13,6 +14,9 @@ const state = {
   drivers: [],
   driverByN: new Map(),
   track: null,
+  scenery: null,
+  trackView: null,
+  tilt3d: true,
   session: null,
   view: "track", // track | circle
   theme: "dark",
@@ -63,146 +67,6 @@ function fmtClock(ms) {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
-
-function worldToScreen(cam, canvas, x, y) {
-  const w = canvas.width;
-  const h = canvas.height;
-  const css = Math.max(1, canvas.getBoundingClientRect().width);
-  const dpr = w / css;
-  // Inset for the overlay chips at the top and a little padding around the circuit
-  const padT = 52 * dpr;
-  const pad = 18 * dpr;
-  const vw = Math.max(1, w - pad * 2);
-  const vh = Math.max(1, h - padT - pad);
-  const scale = Math.min(vw, vh) / cam.span;
-  const sx = pad + vw / 2 + (x - cam.cx) * scale;
-  const sy = padT + vh / 2 - (y - cam.cy) * scale; // y up
-  return [sx, sy, scale];
-}
-
-function drawRibbon(ctx, left, right, cam, canvas, fill) {
-  if (!left?.length || !right?.length) return;
-  ctx.beginPath();
-  left.forEach((p, i) => {
-    const [x, y] = worldToScreen(cam, canvas, p[0], p[1]);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  for (let i = right.length - 1; i >= 0; i--) {
-    const [x, y] = worldToScreen(cam, canvas, right[i][0], right[i][1]);
-    ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function drawPoly(ctx, pts, cam, canvas, stroke, width, close = true) {
-  if (!pts?.length) return;
-  ctx.beginPath();
-  pts.forEach((p, i) => {
-    const [x, y] = worldToScreen(cam, canvas, p[0], p[1]);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  if (close) ctx.closePath();
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = width;
-  ctx.lineJoin = "round";
-  ctx.stroke();
-}
-
-function drawTrack(ctx, canvas, track, scene) {
-  const cam = scene.cam;
-  // asphalt ribbon
-  drawRibbon(ctx, track.left, track.right, cam, canvas, "rgba(42,49,66,0.95)");
-  // kerb-ish outline
-  drawPoly(ctx, track.left, cam, canvas, "rgba(230,232,240,0.18)", 1.2);
-  drawPoly(ctx, track.right, cam, canvas, "rgba(230,232,240,0.18)", 1.2);
-  if (track.raceline?.length) {
-    drawPoly(ctx, track.raceline, cam, canvas, "rgba(255,255,255,0.16)", 1.0, false);
-  }
-  drawPoly(ctx, track.outline, cam, canvas, "rgba(197,204,216,0.55)", 1.4);
-
-  // S/F mark at start of outline
-  if (track.outline?.length > 2) {
-    const a = track.outline[0];
-    const b = track.outline[1];
-    const [x0, y0, sc] = worldToScreen(cam, canvas, a[0], a[1]);
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const L = Math.hypot(dx, dy) || 1;
-    const nx = -dy / L, ny = dx / L;
-    const w = 14 * Math.max(0.6, Math.min(1.6, sc / 2));
-    ctx.beginPath();
-    ctx.moveTo(x0 - nx * w, y0 + ny * w);
-    ctx.lineTo(x0 + nx * w, y0 - ny * w);
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  }
-
-  // gap ticks behind the reference car (0.2 / 0.5 / 1.0+ s)
-  const TICK_SECS = [0.2, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3];
-  (scene.ticks || []).forEach((t, i) => {
-    const [x, y, sc] = worldToScreen(cam, canvas, t.x, t.y);
-    const len = t.k === 2 ? 12 : t.k === 1 ? 9 : 6;
-    const scn = Math.max(0.8, Math.min(1.8, sc / 2.5));
-    const px = t.nx * len * scn;
-    const py = -t.ny * len * scn; // screen y flip of normal
-    ctx.beginPath();
-    ctx.moveTo(x - px, y - py);
-    ctx.lineTo(x + px, y + py);
-    ctx.strokeStyle = t.k === 2 ? "rgba(255,255,255,0.9)" : t.k === 1 ? "rgba(220,228,240,0.75)" : "rgba(200,208,220,0.45)";
-    ctx.lineWidth = t.k === 2 ? 2 : 1.2;
-    ctx.stroke();
-    if (t.k >= 1 && TICK_SECS[i] != null) {
-      const label = TICK_SECS[i] + "s";
-      ctx.fillStyle = "rgba(230,234,240,0.85)";
-      ctx.font = "11px Barlow, sans-serif";
-      ctx.fillText(label, x + px + 4, y + py + 3);
-    }
-  });
-}
-
-function drawCars(ctx, canvas, scene, cam) {
-  const inWin = new Set(scene.circle?.inWindow || []);
-  // draw in reverse position so leader is on top
-  const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
-  for (const c of cars) {
-    const d = state.driverByN.get(c.n);
-    if (!d) continue;
-    const [x, y, sc] = worldToScreen(cam, canvas, c.x, c.y);
-    const color = `#${d.color}`;
-    const selected = state.engine.selected() === c.n;
-    const r = (selected ? 11 : 9) * Math.max(0.75, Math.min(1.5, 700 / cam.span));
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-c.hdg); // heading is world atan2, screen y is flipped so rotate opposite
-    // pill
-    ctx.beginPath();
-    ctx.roundRect(-r * 1.15, -r * 0.72, r * 2.3, r * 1.44, r);
-    ctx.fillStyle = color;
-    ctx.fill();
-    if (selected) {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#fff";
-      ctx.stroke();
-    } else if (inWin.has(c.n)) {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#5ee2a8";
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.fillStyle = contrastText(color);
-    ctx.font = `700 ${Math.round(r * 1.05)}px "Barlow", "Arial Narrow", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(d.tla, x, y + 0.5);
-    if (c.down > 0) {
-      ctx.fillStyle = "rgba(200,205,215,0.9)";
-      ctx.font = "600 9px sans-serif";
-      ctx.fillText(`+${c.down}`, x, y - r - 6);
-    }
-  }
 }
 
 function drawCircle(ctx, canvas, scene) {
@@ -359,8 +223,15 @@ function render() {
   if (state.view === "circle") {
     drawCircle(ctx, canvas, scene);
   } else {
-    drawTrack(ctx, canvas, track, scene);
-    drawCars(ctx, canvas, scene, scene.cam);
+    if (!state.trackView) {
+      state.trackView = new TrackView(track, state.scenery);
+      state.trackView.setTilted(state.tilt3d);
+    }
+    state.trackView.draw(ctx, canvas, scene, {
+      driverByN: state.driverByN,
+      selected: state.engine.selected(),
+      contrastText,
+    });
   }
 }
 
@@ -758,6 +629,13 @@ function bind() {
   });
   $("tog-gps").addEventListener("change", (ev) => state.engine.set_gps_mode(ev.target.checked));
   $("tog-battle").addEventListener("change", (ev) => state.engine.set_battle_zoom(ev.target.checked));
+  try { state.tilt3d = localStorage.getItem("f1dash-3d") !== "0"; } catch {}
+  $("tog-3d").checked = state.tilt3d;
+  $("tog-3d").addEventListener("change", (ev) => {
+    state.tilt3d = ev.target.checked;
+    state.trackView?.setTilted(state.tilt3d);
+    try { localStorage.setItem("f1dash-3d", state.tilt3d ? "1" : "0"); } catch {}
+  });
   $("view-track").addEventListener("click", () => setView("track"));
   $("view-circle").addEventListener("click", () => setView("circle"));
   $("btn-tower").addEventListener("click", () => $("tower").classList.toggle("open"));
@@ -825,6 +703,10 @@ async function main() {
   const engine = new Engine();
   state.engine = engine;
   const { pack, text } = await loadFirstAvailablePack();
+  // scenery (terrain, buildings, roads) is optional: start it now, don't block on it
+  const sceneryP = pack.scenery
+    ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
   engine.load_pack(text);
   engine.set_speed(4);
@@ -834,6 +716,10 @@ async function main() {
   state.drivers = JSON.parse(engine.drivers_json());
   state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
   state.track = JSON.parse(engine.track_json());
+  sceneryP.then((sc) => {
+    state.scenery = sc;
+    state.trackView = null; // rebuilt with scenery on next frame
+  });
   $("session-title").textContent = `${session.year} ${session.name} · ${session.session}`;
   $("scrub").max = String(Math.floor(engine.duration_ms()));
   $("lap").max = String(engine.max_lap());

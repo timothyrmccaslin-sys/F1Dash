@@ -503,7 +503,7 @@ impl Engine {
             return "{}".into();
         };
         format!(
-            r#"{{"outline":{},"left":{},"right":{},"raceline":{},"bounds":[{},{},{},{}],"len":{}}}"#,
+            r#"{{"outline":{},"left":{},"right":{},"raceline":{},"bounds":[{},{},{},{}],"len":{},"tLapRef":{},"refT":[{}],"refS":[{}]}}"#,
             pts_json(&p.outline),
             pts_json(&p.left),
             pts_json(&p.right),
@@ -512,7 +512,10 @@ impl Engine {
             p.bounds[1],
             p.bounds[2],
             p.bounds[3],
-            p.outline_len
+            p.outline_len,
+            p.t_lap_ref,
+            p.ref_t.iter().map(|v| format!("{:.0}", v)).collect::<Vec<_>>().join(","),
+            p.ref_s.iter().map(|v| format!("{:.1}", v)).collect::<Vec<_>>().join(",")
         )
     }
 
