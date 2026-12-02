@@ -657,6 +657,15 @@ function bind() {
     state.trackView?.setTilted(state.tilt3d);
     try { localStorage.setItem("f1dash-3d", state.tilt3d ? "1" : "0"); } catch {}
   });
+  // tap a car dot on the map to select that driver
+  $("map").addEventListener("click", (ev) => {
+    if (state.view !== "track" || !state.trackView) return;
+    const r = $("map").getBoundingClientRect();
+    const n = state.trackView.carAt(ev.clientX - r.left, ev.clientY - r.top);
+    if (n == null) return;
+    const cur = state.engine.selected();
+    state.engine.set_selected(cur === n ? 0 : n);
+  });
   $("view-track").addEventListener("click", () => setView("track"));
   $("view-circle").addEventListener("click", () => setView("circle"));
   $("btn-tower").addEventListener("click", () => $("tower").classList.toggle("open"));

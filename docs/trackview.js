@@ -131,6 +131,7 @@ export class TrackView {
     const n = g.w * g.h;
     const H = new Float32Array(n);
     for (let i = 0; i < n; i++) H[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) / 100;
+    this.sculpt(H, g);
     // 3x Catmull-Rom upsample (18 m -> 6 m) so the terrain surface is smooth
     const F = 3;
     const w2 = (g.w - 1) * F + 1, h2 = (g.h - 1) * F + 1;
@@ -149,6 +150,62 @@ export class TrackView {
       for (let i2 = 0; i2 < w2; i2++) H2[j2 * w2 + i2] = Math.max(0, cr(tat(i2, j - 1), tat(i2, j), tat(i2, j + 1), tat(i2, j + 2), f));
     }
     this.hg = { x0: g.x0, y0: g.y0, step: g.step / F, w: w2, h: h2, H: H2 };
+  }
+
+  /**
+   * Stylised "rolling rise" on top of the real DEM, like the reference render:
+   * the land swells away from the circuit (more inside the loop than outside)
+   * in smooth contour-stepped rises, modulated by the DEM's own large-scale
+   * shape so highs stay high and lows stay low. Zero at the track, so the
+   * circuit keeps its real height profile, and nothing here is random noise.
+   */
+  sculpt(H, g) {
+    const out = this.track.outline;
+    const n = out.length;
+    const w = g.w, h = g.h;
+    // DEM large-scale shape, normalised 0..1 (box blur ~150 m)
+    const blur = (src, r) => {
+      const a = new Float32Array(src.length), b = new Float32Array(src.length);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        let s = 0, c = 0;
+        for (let k = -r; k <= r; k++) { const ii = i + k; if (ii >= 0 && ii < w) { s += src[j * w + ii]; c++; } }
+        a[j * w + i] = s / c;
+      }
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        let s = 0, c = 0;
+        for (let k = -r; k <= r; k++) { const jj = j + k; if (jj >= 0 && jj < h) { s += a[jj * w + i]; c++; } }
+        b[j * w + i] = s / c;
+      }
+      return b;
+    };
+    const B = blur(H, 4);
+    let bmin = Infinity, bmax = -Infinity;
+    for (const v of B) { bmin = Math.min(bmin, v); bmax = Math.max(bmax, v); }
+    // local relief (DEM minus its broad trend), amplified so real bumps roll
+    const B2 = blur(H, 10);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const x = g.x0 + i * g.step, y = g.y0 + j * g.step;
+        let d2 = Infinity, inside = false;
+        for (let a = 0, b = n - 1; a < n; b = a++) {
+          const ax = out[a][0], ay = out[a][1], bx = out[b][0], by = out[b][1];
+          const ex = bx - ax, ey = by - ay;
+          const tt = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1)));
+          const dx = x - ax - ex * tt, dy = y - ay - ey * tt;
+          d2 = Math.min(d2, dx * dx + dy * dy);
+          if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+        }
+        const d = Math.sqrt(d2);
+        const k = j * w + i;
+        const shape = (B[k] - bmin) / Math.max(1, bmax - bmin); // 0 low .. 1 high
+        const rise = (inside ? 7.5 : 4.5) * (0.45 + 0.75 * shape);
+        const f = d < 28 ? 0 : 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, (d - 28) / 260));
+        H[k] = Math.max(0, H[k] + rise * f + (H[k] - B2[k]) * 1.5 * Math.min(1, d / 60));
+      }
+    }
+    let mx = 0;
+    for (const v of H) mx = Math.max(mx, v);
+    this.hMax = mx;
   }
 
   /** ground height (metres above the lowest point, already exaggerated) */
@@ -265,7 +322,7 @@ export class TrackView {
     this.yawS = Math.sin(this.yaw);
     const bx = this.fitBox;
     // the terrain lifts the circuit a bit on screen; leave room for it
-    const relief = this.hg ? 12 * EXAG_TERRAIN * this.tiltSin() : 0;
+    const relief = this.hg ? Math.min(30, (this.hMax || 12) * 0.6) * EXAG_TERRAIN * this.tiltSin() : 0;
     const fitScale = Math.min(vw / (bx[2] - bx[0]), vh / (bx[3] - bx[1] + relief)) * 0.94;
     const scale = Math.max(fitScale, Math.min(vw, vh) / Math.max(1, cam.span));
     const zoom = scale / fitScale;
@@ -790,7 +847,9 @@ export class TrackView {
       const { i, d } = this.nearestIdx(c.n, c.x, c.y);
       if (d > 40) continue; // in the pits or off track: no edge light
       const col = speedColor(this.speed[i]);
-      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0));
+      const zc = this.z(c.x, c.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0);
+      if (this.occluded(c.x, c.y, zc)) continue;
+      const [x, y] = this.px(c.x, c.y, zc);
       // pre-rendered glow sprite per colour step: far cheaper than a gradient per car
       const spr = this.glowSprite(Math.min(13, Math.floor(this.speed[i] * 14)));
       const ry = R * Math.max(0.5, this.tc);
@@ -841,58 +900,156 @@ export class TrackView {
     });
   }
 
+  /** Spatial index of building blocks (world footprints + roof height). */
+  occluders() {
+    if (this._occ !== undefined) return this._occ;
+    const list = this.gls?.occluders || [];
+    const C = 40, grid = new Map();
+    let top = -Infinity;
+    for (const o of list) {
+      top = Math.max(top, o.zt);
+      for (let gx = Math.floor(o.bb[0] / C); gx <= Math.floor(o.bb[2] / C); gx++) {
+        for (let gy = Math.floor(o.bb[1] / C); gy <= Math.floor(o.bb[3] / C); gy++) {
+          const k = gx + "," + gy;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(o);
+        }
+      }
+    }
+    this._occ = list.length ? { grid, C, top } : null;
+    return this._occ;
+  }
+
+  /** Is a world point hidden behind a building, seen from the tilted camera? */
+  occluded(x, y, z) {
+    const occ = this.occluders();
+    if (!occ || !this.tilted) return false;
+    const sinT = this.tiltSin(), cosT = Math.cos(Math.asin(sinT));
+    const hx = -sinT * this.yawS, hy = -sinT * this.yawC; // toward the camera, per unit ray length
+    for (let s = 2; s < 400; s += 2.5) {
+      const zz = z + s * cosT;
+      if (zz > occ.top) return false;
+      const px = x + hx * s, py = y + hy * s;
+      const cell = occ.grid.get(Math.floor(px / occ.C) + "," + Math.floor(py / occ.C));
+      if (!cell) continue;
+      for (const o of cell) {
+        if (zz > o.zt || px < o.bb[0] || px > o.bb[2] || py < o.bb[1] || py > o.bb[3]) continue;
+        let inside = false;
+        const q = o.p;
+        for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+          if ((q[i][1] > py) !== (q[j][1] > py) && px < ((q[j][0] - q[i][0]) * (py - q[i][1])) / (q[j][1] - q[i][1]) + q[i][0]) inside = !inside;
+        }
+        if (inside) return true;
+      }
+    }
+    return false;
+  }
+
+  dotSprite(hex) {
+    if (!this.dotSprites) this.dotSprites = new Map();
+    let c = this.dotSprites.get(hex);
+    if (!c) {
+      const S = 64;
+      c = document.createElement("canvas");
+      c.width = c.height = S;
+      const g = c.getContext("2d");
+      const r = parseInt(hex.slice(0, 2), 16), gg = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+      const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+      gr.addColorStop(0, `rgba(${r},${gg},${b},0.55)`);
+      gr.addColorStop(0.35, `rgba(${r},${gg},${b},0.22)`);
+      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, S, S);
+      this.dotSprites.set(hex, c);
+    }
+    return c;
+  }
+
+  /**
+   * Cars as the reference's markers: a small solid dot on the asphalt plus a
+   * larger soft ring around it that spills past the track edges. Hidden when a
+   * building stands between the car and the camera.
+   */
   drawCars(ctx, scene, opts) {
     const T = this.T;
-    const { driverByN, selected, contrastText } = opts;
+    const { driverByN, selected } = opts;
     const inWin = new Set(scene.circle?.inWindow || []);
     const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
-    const base = Math.max(7, Math.min(12, 5.5 + 2.2 * Math.log2(T.zoom + 1))) * T.dpr;
+    const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
+    const sq = Math.max(0.5, this.tc);
+    const ringR = Math.min(26 * T.dpr, Math.max(9 * T.dpr, 11 * T.scale));
+    const dotR = Math.min(6 * T.dpr, Math.max(3.3 * T.dpr, 2.6 * T.scale));
+    const labels = T.zoom > 1.6;
+    const css = T.dpr;
+    this.hits = [];
     for (const c of cars) {
       const d = driverByN.get(c.n);
       if (!d) continue;
-      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0));
-      const col = `#${d.color}`;
+      const z = this.z(c.x, c.y) + raise;
+      if (this.occluded(c.x, c.y, z)) continue;
+      const [x, y] = this.px(c.x, c.y, z);
+      this.hits.push({ n: c.n, x: x / css, y: y / css });
+      const hex = d.color;
+      const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
       const sel = selected === c.n;
-      const r = sel ? base * 1.22 : base;
-      const gg = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
-      gg.addColorStop(0, `${col}99`);
-      gg.addColorStop(1, `${col}00`);
-      ctx.fillStyle = gg;
+      const R = sel ? ringR * 1.15 : ringR;
+      // soft halo
+      const spr = this.dotSprite(hex);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.drawImage(spr, x - R * 1.7, y - R * 1.7 * sq, R * 3.4, R * 3.4 * sq);
+      ctx.restore();
+      // outer ring, lying on the ground
       ctx.beginPath();
-      ctx.ellipse(x, y, r * 2.2, r * 2.2 * Math.max(0.55, this.tc), 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, R, R * sq, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r},${g},${b},${sel ? 0.26 : 0.17})`;
       ctx.fill();
-      const lift = this.tilted ? r * 1.6 : 0;
-      if (lift > 0) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y - lift);
-        ctx.strokeStyle = `${col}cc`;
-        ctx.lineWidth = 1.4 * T.dpr;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(x, y, r * 0.42, r * 0.42 * Math.max(0.55, this.tc), 0, 0, Math.PI * 2);
-        ctx.fillStyle = col;
-        ctx.fill();
-      }
-      const hy = y - lift;
-      ctx.beginPath();
-      ctx.roundRect(x - r * 1.25, hy - r * 0.78, r * 2.5, r * 1.56, r * 0.78);
-      ctx.fillStyle = col;
-      ctx.fill();
-      ctx.lineWidth = (sel ? 2.2 : 1) * T.dpr;
-      ctx.strokeStyle = sel ? "#ffffff" : inWin.has(c.n) ? "#5ee2a8" : "rgba(255,255,255,0.35)";
+      ctx.lineWidth = (sel ? 2 : 1.4) * T.dpr;
+      ctx.strokeStyle = `rgba(${r},${g},${b},${sel ? 1 : 0.75})`;
       ctx.stroke();
-      ctx.fillStyle = contrastText(col);
-      ctx.font = `700 ${Math.round(r * 1.02)}px "Barlow", "Arial Narrow", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(d.tla, x, hy + 0.5);
-      if (c.down > 0) {
-        ctx.fillStyle = "rgba(210,215,225,0.95)";
-        ctx.font = `600 ${Math.round(9 * T.dpr)}px sans-serif`;
-        ctx.fillText(`+${c.down}`, x, hy - r - 6 * T.dpr);
+      if (inWin.has(c.n)) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, R + 2.5 * T.dpr, (R + 2.5 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1 * T.dpr;
+        ctx.strokeStyle = "rgba(94,226,168,0.55)";
+        ctx.stroke();
+      }
+      if (sel) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, R + 1.5 * T.dpr, (R + 1.5 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1 * T.dpr;
+        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.stroke();
+      }
+      // the dot: solid team colour with a hot centre
+      const dr = sel ? dotR * 1.2 : dotR;
+      ctx.beginPath();
+      ctx.ellipse(x, y, dr, dr * Math.max(0.7, sq), 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x, y, dr * 0.45, dr * 0.45 * Math.max(0.7, sq), 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,255,255,0.75)`;
+      ctx.fill();
+      if (sel || labels) {
+        ctx.font = `700 ${Math.round((sel ? 10 : 9) * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillStyle = sel ? "rgba(255,255,255,0.95)" : "rgba(225,230,240,0.75)";
+        const label = c.down > 0 && labels ? `${d.tla} +${c.down}` : d.tla;
+        ctx.fillText(label, x, y - R * sq - 3 * T.dpr);
       }
     }
+  }
+
+  /** css-pixel hit test for taps on the map */
+  carAt(x, y) {
+    let best = null, bd = 22 * 22;
+    for (const h of this.hits || []) {
+      const d = (h.x - x) ** 2 + (h.y - y) ** 2;
+      if (d < bd) { bd = d; best = h.n; }
+    }
+    return best;
   }
 
   draw(ctx, canvas, scene, opts) {

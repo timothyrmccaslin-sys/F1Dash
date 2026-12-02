@@ -41,7 +41,7 @@ out vec4 o;
 void main() {
   vec3 n = normalize(vN);
   float lam = max(dot(n, uLight), 0.0);
-  vec3 col = mix(vec3(0.05, 0.055, 0.066), vec3(0.40, 0.415, 0.45), pow(lam, 1.4));
+  vec3 col = mix(vec3(0.045, 0.05, 0.06), vec3(0.31, 0.32, 0.35), pow(lam, 1.4));
   col *= clamp(1.0 - vCav, 0.4, 1.3);                  // valleys darker, crests lifted
   col *= 0.82 + 0.36 * clamp(vH / uHRange, 0.0, 1.0);  // higher ground a touch lighter
   // engraved contours (1 m, major every 5 m) + faint terracing between them
@@ -58,7 +58,7 @@ void main() {
   vec4 ov = texture(uOverlay, uv);
   col = mix(col, ov.rgb, ov.a);
   col *= 1.0 - 0.7 * texture(uAO, uv).r;
-  col += texture(uWash, uv).rgb * 0.34;
+  col += texture(uWash, uv).rgb * 0.45;
   col = mix(col, uFog, fogAmt(vW.xy));
   float a = edgeA(vW.xy);
   o = vec4(col * a, a);
@@ -109,33 +109,55 @@ in vec3 vW; in vec3 vCol; in float vU;
 out vec4 o;
 void main() {
   vec3 col = vCol;
-  if (uKerb > 0.5) col = mod(floor(vU / 3.5), 2.0) < 0.5 ? vec3(0.5, 0.06, 0.07) : vec3(0.5, 0.51, 0.54);
+  if (uKerb > 0.5) col = mod(floor(vU / 3.5), 2.0) < 0.5 ? vec3(0.36, 0.05, 0.06) : vec3(0.36, 0.37, 0.4);
   col = mix(col, uFog, fogAmt(vW.xy) * 0.8);
   o = vec4(col, 1.0);
 }`;
 
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
-in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol;
-out vec3 vW; out float vSide; out vec3 vCol;
+in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn;
+out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn;
 void main() {
   vec3 p = aPos + vec3(aNrm * aSide * uWidth, 0.0);
-  vW = p; vSide = aSide; vCol = aCol;
+  vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn;
   gl_Position = uM * vec4(p, 1.0);
 }`;
 
+// Painterly neon: a soft bloom whose width and intensity drift along the
+// track, brushed with streaks stretched in the direction of travel. The side
+// facing the asphalt is damped so the centre of the track stays dark.
 const FS_GLOW = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform float uCore;
-in vec3 vW; in float vSide; in vec3 vCol;
+in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
 out vec4 o;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int k = 0; k < 4; k++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+  return s;
+}
 void main() {
-  float v = abs(vSide);
-  float bloom = exp(-v * v * 6.0) * 0.38;
-  float core = 1.0 - smoothstep(uCore * 0.45, uCore, v);
-  vec3 col = vCol * bloom + mix(vCol, vec3(1.0), 0.35) * core * 0.95;
-  col *= 1.0 - fogAmt(vW.xy) * 0.45;
+  float s = vSide;
+  float inward = (s * vIn > 0.0) ? 1.0 : 0.0;
+  float wv = 0.6 + 0.65 * fbm(vec2(vAlong / 85.0, 0.37));          // breathing width
+  float v = abs(s) / wv;
+  float streak = fbm(vec2(vAlong / 16.0, s * 2.6 + 11.0));          // brush strokes
+  float flow = 0.7 + 0.6 * fbm(vec2(vAlong / 140.0, 4.1));          // slow swells of heat
+  float bloom = exp(-v * v * 4.0) * (0.3 + 0.7 * streak) * 0.62 * flow;
+  float halo = exp(-v * v * 1.1) * 0.13 * flow;
+  float damp = mix(1.0, 0.28, inward);
+  float coreW = uCore * (0.75 + 0.6 * fbm(vec2(vAlong / 38.0, 2.3)));
+  float core = 1.0 - smoothstep(coreW * 0.35, coreW, abs(s));
+  vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), 0.28) * core * (0.7 + 0.45 * streak);
+  col *= 1.0 - fogAmt(vW.xy) * 0.4;
   o = vec4(col, 0.0);
 }`;
 
@@ -510,7 +532,7 @@ export class GLScene {
         data[o] = g.x0 + i * step;
         data[o + 1] = g.y0 + j * step;
         data[o + 2] = H[k] * EX;
-        data[o + 3] = H[k] + tv.scenery.terrain.min;
+        data[o + 3] = H[k];
         data[o + 4] = nx / l; data[o + 5] = ny / l; data[o + 6] = nz / l;
         data[o + 7] = Math.max(-0.35, Math.min(0.6, (B[k] - H[k]) * 0.3));
       }
@@ -522,7 +544,7 @@ export class GLScene {
       idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = a; idx[q++] = d; idx[q++] = c;
     }
     this.terrain = makeVAO(gl, this.pTerrain, data, [["aPos", 3], ["aH", 1], ["aN", 3], ["aCav", 1]], idx);
-    this.hRange = tv.scenery.terrain.max - tv.scenery.terrain.min;
+    this.hRange = tv.hMax || (tv.scenery.terrain.max - tv.scenery.terrain.min);
   }
 
   buildBuildings() {
@@ -550,6 +572,7 @@ export class GLScene {
       const zb = gmin - SKIRT;
       const zt = Math.max(gmax + 2.5, gsum / gn + Math.max(3, b.h) * tv.EXAG_BUILDING);
       this.bldStats.n++;
+      (this.occluders ||= []).push({ p, bb: [bx0, by0, bx1, by1], zt });
       this.bldStats.maxSlope = Math.max(this.bldStats.maxSlope, gmax - gmin);
       // importance: circuit buildings (near the track, big) read first
       const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
@@ -614,7 +637,7 @@ export class GLScene {
             const l = Math.hypot(ex, ey) || 1;
             return [E[k][0] + (ex / l) * d, E[k][1] + (ey / l) * d];
           };
-          const a0 = off(i, 0.3), a1 = off(i, 1.5), b0 = off(j, 0.3), b1 = off(j, 1.5);
+          const a0 = off(i, 0.3), a1 = off(i, 1.1), b0 = off(j, 0.3), b1 = off(j, 1.1);
           const zi = E[i][2] + RAISE + 0.05, zj = E[j][2] + RAISE + 0.05;
           const c = [0, 0, 0];
           kerb.push(a0[0], a0[1], zi, ...c, along, a1[0], a1[1], zi, ...c, along, b1[0], b1[1], zj, ...c, along + seg,
@@ -625,18 +648,22 @@ export class GLScene {
     }
     this.kerbs = kerb.length ? makeVAO(gl, this.pFlat, new Float32Array(kerb), [["aPos", 3], ["aCol", 3], ["aU", 1]]) : null;
 
-    // glow strips centred on each edge
+    // glow strips centred on each edge, with distance along the lap and which
+    // side faces the asphalt
     const gv = [];
-    for (const E of [L, R]) {
+    for (const [E, F] of [[L, R], [R, L]]) {
+      let along = 0;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const pi = E[(i - 1 + n) % n], pj = E[j];
         let tx = pj[0] - pi[0], ty = pj[1] - pi[1];
         const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
         const nx = -ty, ny = tx;
+        const inw = (F[i][0] - E[i][0]) * nx + (F[i][1] - E[i][1]) * ny > 0 ? 1 : -1;
         const c = tv.edgeColor(i).map((v) => v / 255);
         const z = E[i][2] + RAISE + 0.15;
-        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, E[i][0], E[i][1], z, nx, ny, 1, ...c);
+        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw);
+        along += Math.hypot(E[j][0] - E[i][0], E[j][1] - E[i][1]);
       }
     }
     const gi = [];
@@ -648,7 +675,7 @@ export class GLScene {
       }
     }
     this.glow = makeVAO(gl, this.pGlow, new Float32Array(gv),
-      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3]], new Uint32Array(gi));
+      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1]], new Uint32Array(gi));
   }
 
   /** Render the scene for a TrackView transform T into this.canvas. */
@@ -734,7 +761,7 @@ export class GLScene {
       gl.depthMask(false);
       common(this.pGlow);
       const d = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(Math.max(1, T.zoom)));
-      const bloomPx = 7 * d * zf, corePx = 1.3 * d * zf;
+      const bloomPx = 15 * d * zf, corePx = 1.7 * d * zf;
       gl.uniform1f(this.pGlow.u.uWidth, bloomPx / S);
       gl.uniform1f(this.pGlow.u.uCore, corePx / bloomPx);
       draw(this.glow);
