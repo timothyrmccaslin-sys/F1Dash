@@ -1,0 +1,16 @@
+name = "f1dash-live"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://timothyrmccaslin-sys.github.io"
+ALLOW_LOCALHOST = "0"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "LiveHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveHub"]

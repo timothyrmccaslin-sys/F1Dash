@@ -1,6 +1,7 @@
 import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
+import { LiveFeed, LiveEngine, Geo, trackFromOutline, SIM, RELAY } from "./live.js";
 
 const PACKS = [
   { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json" },
@@ -769,7 +770,8 @@ function renderChrome(scene) {
   const pill = $("status-pill");
   pill.textContent = st;
   pill.className = "status-pill " + st.toLowerCase();
-  $("clock").textContent = fmtClock(scene.t);
+  const tot = live.mode === "live" ? state.engine.max_lap() : 0;
+  $("clock").textContent = live.mode === "live" ? `${fmtClock(scene.t)} · LAP ${scene.lap || 1}${tot > 1 ? ` / ${tot}` : ""}` : fmtClock(scene.t);
   $("scrub").value = String(Math.round(scene.t));
   $("lap").value = String(scene.lap || 1);
   $("btn-play").textContent = state.engine.playing() ? "❚❚" : "▶";
@@ -868,6 +870,10 @@ function loop(ts) {
   render();
   renderTower(scene);
   renderChrome(scene);
+  if (live.mode === "live") {
+    showRaceControl();
+    if (doppler && doppler.weather !== live.engine.weather && live.engine.weather.samples.length) doppler.setWeather(live.engine.weather);
+  }
   if (state.layers.performance) updatePerf(ts);
   if (state.layers.doppler && doppler) {
     placeDoppler();
@@ -978,6 +984,180 @@ function setView(v) {
   $("view-circle").setAttribute("aria-selected", String(v === "circle"));
 }
 
+
+// ---- live mode ------------------------------------------------------------
+// LIVE pill in the header. When F1's live timing is streaming (relay /status),
+// the app swaps the replay Engine for a LiveEngine fed by the f1dash-live
+// relay; everything downstream (tower, cards, track, circle, Doppler) is shared.
+const live = {
+  feed: null, engine: null, status: null, mode: "replay", replay: null, available: false,
+  wantLive: true, rcSeen: 0, rcTimer: 0, pollTimer: 0, circuitKey: 0, photos: {}, building: false,
+};
+function fmtNext(n) {
+  if (!n) return "";
+  const d = new Date(n.start);
+  const when = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  return `${n.event.replace("Grand Prix", "GP")} · ${n.session} · ${when}`;
+}
+function liveUi() {
+  const b = $("live-btn"), note = $("live-note");
+  const on = live.mode === "live";
+  b.classList.toggle("avail", live.available);
+  b.classList.toggle("on", on);
+  b.querySelector(".lv-txt").textContent = SIM ? "SIM" : "LIVE";
+  b.setAttribute("aria-pressed", String(on));
+  let msg = "";
+  if (on) msg = SIM ? "Simulated live feed (2024 British GP) through the relay" : "Live timing from F1";
+  else if (live.available) msg = "A session is live: tap LIVE to follow it";
+  else if (live.status) msg = `No live session${live.status.next ? ` — next: ${fmtNext(live.status.next)}` : ""}`;
+  else msg = "Live timing relay unreachable";
+  b.title = msg;
+  note.textContent = msg;
+  note.hidden = on || !msg;
+  document.body.classList.toggle("is-live", on);
+}
+async function pollStatus() {
+  clearTimeout(live.pollTimer);
+  if (!SIM) {
+    try {
+      live.status = await live.feed.status();
+      live.available = !!live.status.live;
+    } catch { live.status = null; live.available = false; }
+    if (live.available && !live.feed.ws && live.wantLive) live.feed.open();
+    if (!live.available && live.mode === "live") exitLive();
+  }
+  liveUi();
+  live.pollTimer = setTimeout(pollStatus, live.available ? 60_000 : 5 * 60_000);
+}
+function swapIn(b) {
+  state.engine = b.engine;
+  state.drivers = b.drivers;
+  state.driverByN = new Map(b.drivers.map((d) => [d.n, d]));
+  state.track = b.track;
+  state.scenery = b.scenery;
+  state.trackView = null;
+  state.laps = b.laps;
+  for (const rec of tower.cards.values()) rec.el.remove();
+  tower.cards.clear(); tower.order = []; tower.ready = false; tower.lastT = 0;
+  spot.n = 0; spot.sel = 0; spot.dismissed = false;
+  $("spot").classList.remove("open");
+  if (doppler) { doppler.setTrack(b.track.outline); doppler.setWeather(b.weather); }
+  $("session-title").textContent = b.title;
+  const note = $("dop-note"); if (note) note.textContent = b.dopNote;
+}
+async function liveTrackFor(si) {
+  const key = si?.Meeting?.Circuit?.Key;
+  const year = Number((si?.StartDate || "").slice(0, 4)) || new Date().getFullYear();
+  const rp = live.replay;
+  if (key === 2) {
+    // Silverstone: reuse the replay pack's aligned outline + scenery (same F1 coordinate frame, /10 = metres)
+    return { track: rp.track, scenery: rp.scenery, pit: JSON.parse(rp.engine.pit_loss_json()), sectors: [28.55, 64.169] };
+  }
+  try {
+    const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${key}/${year}`);
+    const c = await r.json();
+    const tr = trackFromOutline(c.x, c.y, 90);
+    const pl = c.pitLoss || {};
+    const pit = { green: Number(pl.normal) || 21, sc: Number(pl.sc) || 12, vsc: Number(pl.vsc) || 14 };
+    return { track: tr, scenery: null, pit, sectors: null };
+  } catch {
+    return null;
+  }
+}
+async function enterLive(snapState) {
+  if (live.building) return;
+  live.building = true;
+  try {
+    const si = snapState?.SessionInfo;
+    const key = si?.Meeting?.Circuit?.Key || 0;
+    if (!live.engine || live.circuitKey !== key) {
+      const t = await liveTrackFor(si);
+      if (!t) { live.building = false; return; }
+      const meta = {};
+      for (const d of live.replay.drivers) meta[d.n] = d;
+      live.engine = new LiveEngine({ track: t.track, geo: new Geo(t.track), pitLoss: t.pit, sectors: t.sectors, localPhotos: live.photos, meta });
+      live.engine.scenery = t.scenery;
+      live.circuitKey = key;
+    }
+    live.engine.snapshot(snapState, live.snapClock);
+    live.rcSeen = 0;
+    live.engine.rc = [];
+    const title = `${si?.Meeting?.Name || "Live session"} · ${si?.Name || ""}${SIM ? " · simulated" : ""}`;
+    swapIn({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
+      laps: live.engine.laps, weather: live.engine.weather, title, dopNote: "Live track weather (radar cells are stylized)" });
+    live.mode = "live";
+  } finally { live.building = false; }
+  liveUi();
+}
+function exitLive() {
+  if (live.mode !== "live") return;
+  live.mode = "replay";
+  swapIn(live.replay);
+  liveUi();
+}
+function onLiveMessage(m) {
+  if (m.type === "hello") {
+    live.status = m.status; live.available = m.mode === "live" || m.mode === "sim";
+    liveUi();
+  } else if (m.type === "status") {
+    live.status = m.status; liveUi();
+  } else if (m.type === "snap") {
+    live.snapClock = m.clock;
+    live.lastSnap = m.state;
+    if (live.mode === "live" && live.engine) live.engine.snapshot(m.state, m.clock);
+    else if (live.wantLive) enterLive(m.state);
+  } else if (m.type === "d" && live.engine) {
+    live.engine.delta(m.items, m.clock);
+    if (m.items.some((i) => i[0] === "DriverList") && live.mode === "live") {
+      const ds = live.engine.drivers();
+      if (ds.map((d) => d.n).join() !== state.drivers.map((d) => d.n).join()) swapIn({ ...live.replayLike(), drivers: ds });
+    }
+  } else if (m.type === "d" && live.lastSnap) {
+    for (const [t, d] of m.items) live.lastSnap[t] = d; // keep a usable snapshot until we switch in
+  }
+}
+live.replayLike = () => ({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
+  laps: live.engine.laps, weather: live.engine.weather, title: $("session-title").textContent, dopNote: $("dop-note")?.textContent || "" });
+function showRaceControl() {
+  if (live.mode !== "live" || !live.engine) return;
+  const rc = live.engine.rc;
+  if (rc.length <= live.rcSeen) return;
+  const m = rc[rc.length - 1];
+  live.rcSeen = rc.length;
+  const el = $("rc-toast");
+  el.querySelector(".rc-msg").textContent = m.Message;
+  el.querySelector(".rc-lap").textContent = m.Lap ? `LAP ${m.Lap}` : "RACE CONTROL";
+  el.dataset.flag = (m.Flag || m.Category || "").toLowerCase().replace(/\s+/g, "-");
+  el.hidden = false;
+  el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
+  clearTimeout(live.rcTimer);
+  live.rcTimer = setTimeout(() => { el.classList.remove("show"); }, 9000);
+}
+function bindLive() {
+  live.feed = new LiveFeed({ onMessage: onLiveMessage, onDrop: () => { if (!SIM) pollStatus(); } });
+  fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; }).catch(() => {});
+  $("live-btn").addEventListener("click", () => {
+    if (live.mode === "live") { live.wantLive = false; exitLive(); return; }
+    live.wantLive = true;
+    if (!live.available) {
+      liveUi();
+      const el = $("rc-toast");
+      el.querySelector(".rc-lap").textContent = "LIVE";
+      el.querySelector(".rc-msg").textContent = $("live-note").textContent;
+      el.dataset.flag = "";
+      el.hidden = false;
+      el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
+      clearTimeout(live.rcTimer);
+      live.rcTimer = setTimeout(() => el.classList.remove("show"), 6000);
+      return;
+    }
+    if (live.lastSnap) enterLive(live.lastSnap);
+    else if (!live.feed.ws) live.feed.open();
+  });
+  if (SIM) live.feed.open();
+  pollStatus();
+}
+
 async function loadFirstAvailablePack() {
   const title = $("session-title");
   for (const p of PACKS) {
@@ -1024,6 +1204,7 @@ async function main() {
   state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
   state.track = JSON.parse(engine.track_json());
   sceneryP.then((sc) => {
+    if (live.mode === "live") return; // the live bundle owns the map right now
     state.scenery = sc;
     state.trackView = null; // rebuilt with scenery on next frame
   });
@@ -1042,8 +1223,14 @@ async function main() {
   doppler.setWeather(await weatherP);
   doppler.setVisible(state.layers.doppler);
 
+  live.replay = {
+    engine, drivers: state.drivers, track: state.track, scenery: null, laps: state.laps, weather: await weatherP,
+    title: $("session-title").textContent, dopNote: $("dop-note")?.textContent || "",
+  };
+  sceneryP.then((sc) => { live.replay.scenery = sc; });
   engine.set_playing(true);
   requestAnimationFrame(loop);
+  bindLive();
   if (DEBUG) {
     window.__f1dash = { engine, getState: () => state, tower };
   }

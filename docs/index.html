@@ -28,8 +28,10 @@
             <img class="brand-logo" src="./img/logo.png" alt="F1Dashboard" width="1484" height="96" />
           </picture>
           <p id="session-title" class="sub">Loading session…</p>
+          <p id="live-note" class="sub live-note" hidden></p>
         </div>
       </div>
+      <button id="live-btn" class="live-btn" type="button" aria-pressed="false" title="Live timing"><span class="lv-dot" aria-hidden="true"></span><span class="lv-txt">LIVE</span></button>
       <div class="status-pill" id="status-pill">—</div>
       <div class="top-actions">
         <div class="layers" id="layers">
@@ -77,6 +79,7 @@
         <div class="dop-legend"><span>Light</span><i></i><span>Heavy</span></div>
         <span class="dop-note" id="dop-note">Stylized from track weather</span>
       </section>
+      <div id="rc-toast" class="rc-toast" hidden role="status" aria-live="polite"><span class="rc-lap"></span><span class="rc-msg"></span></div>
       <aside id="spot" class="spot" aria-hidden="true" aria-label="Selected driver"></aside>
     </main>
 
@@ -96,7 +99,7 @@
       Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0).
       Track widths: <a href="https://github.com/TUMFTM/racetrack-database" target="_blank" rel="noopener">TUMFTM</a> (LGPL-3.0).
       Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).
-      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL).
+      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Live mode: unofficial use of F1's live timing feed via a personal relay; circuit outlines for non-replay tracks from <a href="https://api.multiviewer.app" target="_blank" rel="noopener">MultiViewer</a>. Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL).
     </p>
   </div>
   <script type="module" src="./app.js"></script>

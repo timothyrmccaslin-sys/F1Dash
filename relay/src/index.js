@@ -1,0 +1,385 @@
+// F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
+// stream, fanned out to browser WebSockets through a Durable Object.
+import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession } from "./core.js";
+let SIM = null; // simulator recording, fetched on first use (keeps the Worker bundle small)
+async function loadSim(env) {
+  if (SIM) return SIM;
+  const url = env.SIM_URL || "https://raw.githubusercontent.com/timothyrmccaslin-sys/F1Dash/main/relay/sim/silverstone-2024.json";
+  const r = await fetch(url, { cf: { cacheTtl: 86400, cacheEverything: true } });
+  if (!r.ok) throw new Error(`sim recording ${r.status}`);
+  SIM = await r.json();
+  return SIM;
+}
+
+const UA = "BestHTTP";
+const F1_ORIGIN = "https://www.formula1.com";
+const STATUS_TTL = 30_000;
+const POS_EVERY_MS = 1000;   // Position fan-out throttle (only if the topic is ever delivered)
+const PING_MS = 15_000;      // SignalR keep-alive (server drops silent clients after ~30 s)
+const IDLE_CLOSE_MS = 60_000;
+
+function allowedOrigin(origin, env) {
+  if (!origin) return false;
+  const list = (env.ALLOWED_ORIGINS || "https://timothyrmccaslin-sys.github.io").split(",").map((s) => s.trim());
+  if (list.includes(origin)) return true;
+  return env.ALLOW_LOCALHOST === "1" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+function cors(req, env, extra = {}) {
+  const o = req.headers.get("Origin");
+  const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", Vary: "Origin", ...extra };
+  if (allowedOrigin(o, env)) h["Access-Control-Allow-Origin"] = o;
+  return h;
+}
+const json = (req, env, body, status = 200) => new Response(JSON.stringify(body), { status, headers: cors(req, env) });
+
+async function getJSON(url, ttl) {
+  const r = await fetch(url, { headers: { "User-Agent": UA }, cf: { cacheTtl: ttl, cacheEverything: true } });
+  if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+  const t = await r.text();
+  return JSON.parse(t.replace(/^\uFEFF/, ""));
+}
+async function liveStatus() {
+  const now = Date.now();
+  const [streaming, session, sched] = await Promise.all([
+    getJSON(`${F1_STATIC}/StreamingStatus.json`, 30).then((j) => j.Status).catch(() => "Unknown"),
+    getJSON(`${F1_STATIC}/SessionInfo.json`, 30).catch(() => null),
+    getJSON(`https://api.jolpi.ca/ergast/f1/${new Date(now).getUTCFullYear()}/races/?limit=40`, 6 * 3600)
+      .then((j) => j.MRData.RaceTable.Races).catch(() => []),
+  ]);
+  const year = new Date(now).getUTCFullYear();
+  let source = "jolpica";
+  let next = nextSession(sched, now);
+  if (!next) {
+    // fallback: the community sportstimes/f1 calendar (GitHub), mapped to the Ergast shape
+    source = "sportstimes";
+    for (const y of [year, year + 1]) {
+      const races = await getJSON(`https://raw.githubusercontent.com/sportstimes/f1/main/_db/f1/${y}.json`, 6 * 3600)
+        .then((j) => (j.races || []).map(fromSportstimes)).catch(() => []);
+      next = nextSession(races, now);
+      if (next) break;
+    }
+  }
+  const s = session ? {
+    key: session.Key, type: session.Type, name: session.Name, meeting: session.Meeting?.Name,
+    circuitKey: session.Meeting?.Circuit?.Key, circuit: session.Meeting?.Circuit?.ShortName,
+    start: session.StartDate, end: session.EndDate, gmtOffset: session.GmtOffset, status: session.SessionStatus,
+  } : null;
+  return { live: streaming === "Available", streaming, session: s, next, scheduleSource: next ? source : null, checkedAt: new Date(now).toISOString() };
+}
+function fromSportstimes(r) {
+  const S = r.sessions || {};
+  const split = (iso) => (iso ? { date: iso.slice(0, 10), time: iso.slice(11) } : undefined);
+  const gp = split(S.gp) || {};
+  return {
+    round: r.round, raceName: `${r.name} Grand Prix`, Circuit: { circuitName: r.location },
+    FirstPractice: split(S.fp1), SecondPractice: split(S.fp2), ThirdPractice: split(S.fp3),
+    SprintQualifying: split(S.sprintQualifying), Sprint: split(S.sprint), Qualifying: split(S.qualifying),
+    date: gp.date, time: gp.time,
+  };
+}
+
+/** One-shot negotiate + websocket + Subscribe from the edge; returns what each topic delivered. */
+async function upstreamOpen(env) {
+  const pre = await fetch(`${F1_HTTP}/negotiate`, { method: "OPTIONS", headers: { "User-Agent": UA, Origin: F1_ORIGIN } });
+  const neg = await fetch(`${F1_HTTP}/negotiate?negotiateVersion=1`, {
+    method: "POST", headers: { "User-Agent": UA, Origin: F1_ORIGIN, "Content-Type": "text/plain", ...authHdr(env) },
+  });
+  if (!neg.ok) throw new Error(`negotiate ${neg.status}`);
+  const cookies = [...(pre.headers.getSetCookie?.() || []), ...(neg.headers.getSetCookie?.() || [])]
+    .map((c) => c.split(";")[0]).filter((c) => /^AWSALB/.test(c));
+  const { connectionToken } = await neg.json();
+  const resp = await fetch(`${F1_HTTP}?id=${encodeURIComponent(connectionToken)}`, {
+    headers: { Upgrade: "websocket", "User-Agent": UA, Origin: F1_ORIGIN, Cookie: [...new Set(cookies)].join("; "), ...authHdr(env) },
+  });
+  const ws = resp.webSocket;
+  if (!ws) throw new Error(`websocket upgrade ${resp.status}`);
+  ws.accept();
+  ws.send(JSON.stringify({ protocol: "json", version: 1 }) + RS);
+  return { ws, negotiateStatus: neg.status, upgradeStatus: resp.status };
+}
+// Optional F1 TV subscription token (Worker secret F1TV_TOKEN, unset by default).
+// Since Aug 2025 Position.z / CarData.z are only delivered with one.
+const authHdr = (env) => (env.F1TV_TOKEN ? { Authorization: `Bearer ${env.F1TV_TOKEN}` } : {});
+
+async function probe(env) {
+  const t0 = Date.now();
+  const { ws, negotiateStatus, upgradeStatus } = await upstreamOpen(env);
+  return await new Promise((resolve) => {
+    let subscribed = false;
+    const done = (r) => { try { ws.close(1000, "probe"); } catch {} resolve({ negotiateStatus, upgradeStatus, ms: Date.now() - t0, ...r }); };
+    const timer = setTimeout(() => done({ error: "timeout waiting for Subscribe result" }), 12000);
+    ws.addEventListener("message", (ev) => {
+      for (const f of splitFrames(ev.data)) {
+        if (!subscribed) {
+          subscribed = true;
+          ws.send(JSON.stringify({ type: 1, target: "Subscribe", arguments: [TOPICS], invocationId: "0" }) + RS);
+          continue;
+        }
+        if (f.type === 3) {
+          clearTimeout(timer);
+          const res = f.result || {};
+          const topics = {};
+          for (const k of TOPICS) topics[k] = res[k] === undefined ? "missing" : `${JSON.stringify(res[k]).length} bytes`;
+          return done({ handshake: "ok", subscribeError: f.error || null, topics, session: res.SessionInfo?.Meeting?.Name + " · " + res.SessionInfo?.Name, sessionStatus: res.SessionStatus });
+        }
+      }
+    });
+    ws.addEventListener("close", (ev) => { clearTimeout(timer); done({ error: `closed ${ev.code} ${ev.reason}` }); });
+  });
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
+    }
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024&speed=4&lap=10", "/probe"] });
+    if (url.pathname === "/status") return json(req, env, await liveStatus());
+    if (url.pathname === "/health") {
+      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      const h = await hub.fetch("https://hub/health").then((r) => r.json()).catch((e) => ({ error: String(e) }));
+      const st = await liveStatus().catch((e) => ({ error: String(e) }));
+      return json(req, env, { ok: true, worker: "f1dash-live", hub: h, status: st });
+    }
+    if (url.pathname === "/probe") {
+      // rate-limited through the hub so the edge doesn't hammer F1
+      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      return new Response(await hub.fetch("https://hub/probe").then((r) => r.text()), { headers: cors(req, env) });
+    }
+    if (url.pathname === "/ws") {
+      if (req.headers.get("Upgrade") !== "websocket") return json(req, env, { error: "expected websocket" }, 426);
+      if (!allowedOrigin(req.headers.get("Origin"), env)) return new Response("origin not allowed", { status: 403 });
+      const sim = url.searchParams.get("sim");
+      const id = sim ? env.HUB.newUniqueId() : env.HUB.idFromName("live");
+      return env.HUB.get(id).fetch(req);
+    }
+    return json(req, env, { error: "not found" }, 404);
+  },
+};
+
+export class LiveHub {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.state = {};          // merged topic state
+    this.up = null;           // upstream WebSocket
+    this.upState = "idle";    // idle | connecting | open | closed
+    this.upSince = 0;
+    this.lastMsg = 0;
+    this.msgCount = 0;
+    this.topicsSeen = {};
+    this.posPending = null;
+    this.posSentAt = 0;
+    this.status = null;
+    this.statusAt = 0;
+    this.lastProbe = 0;
+    this.noClientsSince = 0;
+    this.sim = null;          // { events, i, t, speed }
+  }
+
+  clients() { return this.ctx.getWebSockets(); }
+  send(ws, obj) { try { ws.send(typeof obj === "string" ? obj : JSON.stringify(obj)); } catch {} }
+  broadcast(obj) { const s = JSON.stringify(obj); for (const ws of this.clients()) this.send(ws, s); }
+
+  async getStatus(force = false) {
+    if (force || !this.status || Date.now() - this.statusAt > STATUS_TTL) {
+      try { this.status = await liveStatus(); this.statusAt = Date.now(); } catch (e) { this.status ||= { live: false, error: String(e) }; }
+    }
+    return this.status;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/health") {
+      return Response.json({
+        clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
+        lastMessage: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, messages: this.msgCount, topics: this.topicsSeen,
+      });
+    }
+    if (url.pathname === "/probe") {
+      if (Date.now() - this.lastProbe < 60_000) return Response.json({ error: "probe rate-limited to once a minute" }, { status: 429 });
+      this.lastProbe = Date.now();
+      try { return Response.json(await probe(this.env)); } catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
+    }
+    // client websocket
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    const sim = url.searchParams.get("sim");
+    this.ctx.acceptWebSocket(server, [sim ? "sim" : "live"]);
+    if (sim) await this.startSim(server, url);
+    else await this.joinLive(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // ---------------------------------------------------------------- live
+  async joinLive(ws) {
+    const st = await this.getStatus();
+    this.noClientsSince = 0;
+    const live = st.live || this.upState === "open";
+    this.send(ws, { type: "hello", mode: live ? "live" : "offline", status: st, now: Date.now() });
+    if (this.upState === "open" && Object.keys(this.state).length) {
+      this.send(ws, { type: "snap", clock: Date.now(), state: this.state });
+    } else if (live && this.upState !== "connecting") {
+      this.connectUpstream();
+    }
+    await this.ensureAlarm(live ? PING_MS : 5 * 60_000);
+  }
+
+  async connectUpstream() {
+    if (this.upState === "connecting" || this.upState === "open") return;
+    this.upState = "connecting";
+    try {
+      const { ws } = await upstreamOpen(this.env);
+      this.up = ws;
+      this.upState = "open";
+      this.upSince = Date.now();
+      this.lastMsg = Date.now();
+      let subscribed = false;
+      ws.addEventListener("message", (ev) => {
+        this.lastMsg = Date.now();
+        for (const f of splitFrames(ev.data)) {
+          if (!subscribed) {
+            subscribed = true;
+            ws.send(JSON.stringify({ type: 1, target: "Subscribe", arguments: [TOPICS], invocationId: "0" }) + RS);
+            continue;
+          }
+          this.onFrame(f).catch(() => {});
+        }
+      });
+      const gone = () => {
+        if (this.up !== ws) return;
+        this.up = null;
+        this.upState = "closed";
+        this.broadcast({ type: "upstream", state: "closed" });
+      };
+      ws.addEventListener("close", gone);
+      ws.addEventListener("error", gone);
+    } catch (e) {
+      this.upState = "closed";
+      this.broadcast({ type: "upstream", state: "error", error: String(e) });
+    }
+  }
+
+  async onFrame(f) {
+    if (f.type === 3 && f.invocationId === "0") {
+      this.state = {};
+      for (const [k, v] of Object.entries(f.result || {})) {
+        const [topic, data] = await decodeTopic(k, v);
+        this.topicsSeen[topic] = (this.topicsSeen[topic] || 0) + 1;
+        if (DROP.has(topic)) continue;
+        if (topic === "Position") { const p = latestPositions(data); if (p) this.state.Position = p; continue; }
+        this.state[topic] = data;
+      }
+      this.msgCount++;
+      this.broadcast({ type: "snap", clock: Date.now(), state: this.state });
+      return;
+    }
+    if (f.type === 1 && f.target === "feed" && Array.isArray(f.arguments)) {
+      const [rawTopic, payload] = f.arguments;
+      const [topic, data] = await decodeTopic(rawTopic, payload);
+      this.msgCount++;
+      this.topicsSeen[topic] = (this.topicsSeen[topic] || 0) + 1;
+      if (DROP.has(topic)) return;
+      if (topic === "Position") {
+        const p = latestPositions(data);
+        if (!p) return;
+        this.state.Position = p;
+        const now = Date.now();
+        if (now - this.posSentAt >= POS_EVERY_MS) { this.posSentAt = now; this.broadcast({ type: "d", clock: now, items: [["Position", p, true]] }); }
+        return;
+      }
+      this.state[topic] = merge(this.state[topic] ?? (Array.isArray(data) ? [] : {}), data);
+      this.broadcast({ type: "d", clock: Date.now(), items: [[topic, data]] });
+    }
+  }
+
+  async ensureAlarm(ms) {
+    const cur = await this.ctx.storage.getAlarm();
+    const want = Date.now() + ms;
+    if (!cur || cur > want) await this.ctx.storage.setAlarm(want);
+  }
+
+  async alarm() {
+    if (this.sim || this.clients().some((ws) => this.ctx.getTags(ws).includes("sim"))) return this.simTick();
+    const n = this.clients().length;
+    if (!n) {
+      if (!this.noClientsSince) this.noClientsSince = Date.now();
+      if (this.up && Date.now() - this.noClientsSince > IDLE_CLOSE_MS) {
+        try { this.up.close(1000, "no clients"); } catch {}
+        this.up = null; this.upState = "idle"; this.state = {};
+        return;
+      }
+      if (this.up) await this.ctx.storage.setAlarm(Date.now() + PING_MS);
+      return;
+    }
+    this.noClientsSince = 0;
+    if (this.upState === "open" && this.up) {
+      try { this.up.send(JSON.stringify({ type: 6 }) + RS); } catch {}
+      if (Date.now() - this.lastMsg > 90_000) { try { this.up.close(1000, "stale"); } catch {} this.up = null; this.upState = "closed"; }
+      await this.ctx.storage.setAlarm(Date.now() + PING_MS);
+      return;
+    }
+    const st = await this.getStatus(true);
+    if (st.live) {
+      this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
+      await this.connectUpstream();
+      await this.ctx.storage.setAlarm(Date.now() + PING_MS);
+    } else {
+      this.broadcast({ type: "status", status: st, now: Date.now() });
+      await this.ctx.storage.setAlarm(Date.now() + 5 * 60_000);
+    }
+  }
+
+  webSocketMessage(ws, msg) {
+    if (msg === "ping") this.send(ws, "pong");
+  }
+  webSocketClose(ws) {
+    try { ws.close(); } catch {}
+    if (!this.clients().length) this.noClientsSince = Date.now();
+  }
+  webSocketError() {}
+
+  // ---------------------------------------------------------------- simulator
+  async startSim(ws, url) {
+    try { await loadSim(this.env); } catch (e) { this.send(ws, { type: "error", error: String(e) }); return; }
+    const ev = SIM.events;
+    const speed = Math.max(0.25, Math.min(16, Number(url.searchParams.get("speed")) || 1));
+    let t = SIM.meta.start - 20_000;
+    const lap = Number(url.searchParams.get("lap"));
+    if (lap > 1) {
+      const lc = ev.find((e) => e[1] === "LapCount" && e[2].CurrentLap === lap);
+      if (lc) t = lc[0] - 5000;
+    }
+    const state = {};
+    let i = 0;
+    for (; i < ev.length && ev[i][0] <= t; i++) {
+      const [, topic, d] = ev[i];
+      state[topic] = merge(state[topic] ?? {}, d);
+    }
+    this.sim = { i, t, speed, wall: Date.now() };
+    ws.serializeAttachment({ sim: true, speed });
+    const st = { live: true, streaming: "Simulated", session: { key: 9558, type: "Race", name: "Race", meeting: "British Grand Prix", circuitKey: 2, circuit: "Silverstone" }, sim: SIM.meta };
+    this.send(ws, { type: "hello", mode: "sim", status: st, now: Date.now(), speed });
+    this.send(ws, { type: "snap", clock: SIM.meta.t0 + t, state });
+    await this.ctx.storage.setAlarm(Date.now() + 500);
+  }
+
+  async simTick() {
+    const s = this.sim;
+    if (!SIM) return;
+    const socks = this.clients();
+    if (!s || !socks.length) { this.sim = null; return; }
+    const now = Date.now();
+    const t1 = s.t + (now - s.wall) * s.speed;
+    s.wall = now;
+    const ev = SIM.events;
+    const items = [];
+    while (s.i < ev.length && ev[s.i][0] <= t1) { items.push([ev[s.i][1], ev[s.i][2]]); s.i++; }
+    s.t = t1;
+    const msg = JSON.stringify({ type: "d", clock: SIM.meta.t0 + t1, items });
+    for (const ws of socks) this.send(ws, msg);
+    if (s.i >= ev.length) { for (const ws of socks) this.send(ws, { type: "end" }); return; }
+    await this.ctx.storage.setAlarm(now + 500);
+  }
+}
