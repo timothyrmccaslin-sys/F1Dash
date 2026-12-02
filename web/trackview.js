@@ -6,14 +6,16 @@
 // oversized cache canvas and re-used with a cheap scale/translate while the
 // camera moves. Only the per-car light, gap ticks and cars draw every frame.
 
+import { GLScene } from "./glscene.js";
+
 const SLOW = [255, 128, 36];  // corners: amber/orange
 const FAST = [40, 210, 255];  // straights: cyan
 const TILT_DEG = 52;
 // SRTM puts ~35 m of relief in this window (the track itself spans ~13 m, 145-158 m). That is
 // real but too subtle to read at circuit scale, so terrain gets a modest,
 // honest vertical exaggeration; buildings a smaller one so they read as blocks.
-const EXAG_TERRAIN = 6;
-const EXAG_BUILDING = 2.2;
+const EXAG_TERRAIN = 8;
+const EXAG_BUILDING = 1.2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -96,6 +98,22 @@ export class TrackView {
     this.prepHeights();
     this.prepTrack();
     this.prepScenery();
+    this.EXAG_TERRAIN = EXAG_TERRAIN;
+    this.EXAG_BUILDING = EXAG_BUILDING;
+    this.TRACK_RAISE = 1.2;
+    // WebGL2 scene (depth-tested terrain + buildings + track); 2D path is the fallback
+    this.gls = this.scenery && this.hg && !/[?&]gl=0/.test(location.search) ? GLScene.create(this) : null;
+  }
+
+  edgeColor(i) { return speedColor(this.speed[i]); }
+
+  /** world-space light: from the back-left of the screen, ~40 degrees up */
+  lightDir() {
+    const lv = [-0.55, 0.62];
+    const c = Math.cos(-this.yaw), s = Math.sin(-this.yaw);
+    const lx = c * lv[0] - s * lv[1], ly = s * lv[0] + c * lv[1];
+    const L = Math.hypot(lx, ly, 0.7);
+    return [lx / L, ly / L, 0.7 / L];
   }
 
   setTilted(on) {
@@ -113,7 +131,24 @@ export class TrackView {
     const n = g.w * g.h;
     const H = new Float32Array(n);
     for (let i = 0; i < n; i++) H[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) / 100;
-    this.hg = { ...g, H };
+    // 3x Catmull-Rom upsample (18 m -> 6 m) so the terrain surface is smooth
+    const F = 3;
+    const w2 = (g.w - 1) * F + 1, h2 = (g.h - 1) * F + 1;
+    const cr = (p0, p1, p2, p3, t) =>
+      0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+    const at = (i, j) => H[Math.max(0, Math.min(g.h - 1, j)) * g.w + Math.max(0, Math.min(g.w - 1, i))];
+    const tmp = new Float32Array(w2 * g.h);
+    for (let j = 0; j < g.h; j++) for (let i2 = 0; i2 < w2; i2++) {
+      const i = Math.floor(i2 / F), f = (i2 % F) / F;
+      tmp[j * w2 + i2] = cr(at(i - 1, j), at(i, j), at(i + 1, j), at(i + 2, j), f);
+    }
+    const H2 = new Float32Array(w2 * h2);
+    const tat = (i2, j) => tmp[Math.max(0, Math.min(g.h - 1, j)) * w2 + i2];
+    for (let j2 = 0; j2 < h2; j2++) {
+      const j = Math.floor(j2 / F), f = (j2 % F) / F;
+      for (let i2 = 0; i2 < w2; i2++) H2[j2 * w2 + i2] = Math.max(0, cr(tat(i2, j - 1), tat(i2, j), tat(i2, j + 1), tat(i2, j + 2), f));
+    }
+    this.hg = { x0: g.x0, y0: g.y0, step: g.step / F, w: w2, h: h2, H: H2 };
   }
 
   /** ground height (metres above the lowest point, already exaggerated) */
@@ -206,7 +241,14 @@ export class TrackView {
     this.yaw = (best.deg * Math.PI) / 180;
     this.fitBox = best.box;
     this.cacheInfo = null;
-    this.prepTerrainMesh();
+    // depth range of the circuit along the view axis (for distance fog)
+    const ys = Math.sin(this.yaw), yc = Math.cos(this.yaw);
+    let r0 = Infinity, r1 = -Infinity;
+    for (const p of pts) { const r = ys * p[0] + yc * p[1]; r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
+    this.ryRange = [r0, r1];
+    const bb = this.track.bounds;
+    this.circuitCenter = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, 0.5 * Math.hypot(bb[2] - bb[0], bb[3] - bb[1])];
+    if (!this.gls) this.prepTerrainMesh();
   }
 
   setup(canvas, cam) {
@@ -538,6 +580,37 @@ export class TrackView {
     ctx.restore();
   }
 
+  drawStaticGL(ctx) {
+    const T = this.T;
+    const W = T.w, H = T.h;
+    ctx.fillStyle = "#0b0c10";
+    ctx.fillRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(W * 0.5, H * 0.55, Math.min(W, H) * 0.05, W * 0.5, H * 0.5, Math.max(W, H) * 0.6);
+    g.addColorStop(0, "#15171c");
+    g.addColorStop(1, "#08090c");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(this.gls.render(T, this), 0, 0);
+    // start / finish chequer on the raised ribbon
+    const o = this.track.outline;
+    const a = o[0], b = o[1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L, ny = dx / L;
+    const za = this.out3[0][2] + this.TRACK_RAISE + 0.2;
+    const p0 = this.px(a[0] - nx * 6.5, a[1] - ny * 6.5, za);
+    const p1 = this.px(a[0] + nx * 6.5, a[1] + ny * 6.5, za);
+    ctx.lineCap = "butt";
+    for (let k = 0; k < 6; k++) {
+      ctx.beginPath();
+      ctx.moveTo(lerp(p0[0], p1[0], k / 6), lerp(p0[1], p1[1], k / 6));
+      ctx.lineTo(lerp(p0[0], p1[0], (k + 1) / 6), lerp(p0[1], p1[1], (k + 1) / 6));
+      ctx.strokeStyle = k % 2 ? "#0b0c10" : "#e8eaf0";
+      ctx.lineWidth = Math.max(2.5 * T.dpr, 3 * T.scale);
+      ctx.stroke();
+    }
+  }
+
   drawCircuit(ctx, edges) {
     const T = this.T;
     const m = T.scale;
@@ -652,7 +725,7 @@ export class TrackView {
       const sy = Math.max(-0.8 * M, Math.min(0.8 * M, v[1] * 700));
       const saved = this.T;
       this.T = { ...T, ox: T.ox + M + sx, oy: T.oy + M + sy, w: cw, h: ch };
-      this.drawStatic(c2);
+      if (this.gls) this.drawStaticGL(c2); else this.drawStatic(c2);
       this.T = saved;
       this.cacheInfo = {
         yaw: this.yaw, tilted: this.tilted, w: T.w, h: T.h,
@@ -693,7 +766,7 @@ export class TrackView {
       const g = c.getContext("2d");
       const col = speedColor((bin + 0.5) / 14);
       const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-      gr.addColorStop(0, rgba(col, 0.17));
+      gr.addColorStop(0, rgba(col, 0.22));
       gr.addColorStop(0.5, rgba(col, 0.06));
       gr.addColorStop(1, rgba(col, 0));
       g.fillStyle = gr;
@@ -717,12 +790,14 @@ export class TrackView {
       const { i, d } = this.nearestIdx(c.n, c.x, c.y);
       if (d > 40) continue; // in the pits or off track: no edge light
       const col = speedColor(this.speed[i]);
-      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y));
+      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0));
       // pre-rendered glow sprite per colour step: far cheaper than a gradient per car
       const spr = this.glowSprite(Math.min(13, Math.floor(this.speed[i] * 14)));
       const ry = R * Math.max(0.5, this.tc);
       ctx.drawImage(spr, x - R, y - ry, R * 2, ry * 2);
-      // brighten the edges for a short stretch around the car
+      // (2D path only) brighten the edges near the car; the WebGL path keeps the
+      // edges depth-tested, so drawing strokes on top would leak over buildings
+      if (this.gls) continue;
       ctx.lineWidth = Math.min(6 * T.dpr, Math.max(2 * T.dpr, 3 * T.scale));
       for (let k = -5; k <= 4; k++) {
         const a = (i + k + N) % N, b = (a + 1) % N;
@@ -744,7 +819,7 @@ export class TrackView {
     const TICK_SECS = [0.2, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3];
     (scene.ticks || []).forEach((t, i) => {
       const len = (t.k === 2 ? 13 : t.k === 1 ? 10 : 7) * T.dpr;
-      const z = this.z(t.x, t.y) + 0.6;
+      const z = this.z(t.x, t.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0);
       const [x, y] = this.px(t.x, t.y, z);
       const q = this.px(t.x + t.nx, t.y + t.ny, z);
       let ux = q[0] - x, uy = q[1] - y;
@@ -775,7 +850,7 @@ export class TrackView {
     for (const c of cars) {
       const d = driverByN.get(c.n);
       if (!d) continue;
-      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y) + 0.6);
+      const [x, y] = this.px(c.x, c.y, this.z(c.x, c.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0));
       const col = `#${d.color}`;
       const sel = selected === c.n;
       const r = sel ? base * 1.22 : base;

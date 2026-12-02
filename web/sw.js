@@ -1,10 +1,11 @@
-const CACHE = "f1dash-v7";
+const CACHE = "f1dash-v8";
 const PRECACHE = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./trackview.js",
+  "./glscene.js",
   "./data/silverstone_scenery.json",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
