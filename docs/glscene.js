@@ -40,10 +40,12 @@ in vec3 vW; in float vH; in vec3 vN; in float vCav;
 out vec4 o;
 void main() {
   vec3 n = normalize(vN);
-  float lam = max(dot(n, uLight), 0.0);
-  vec3 col = mix(vec3(0.045, 0.05, 0.06), vec3(0.31, 0.32, 0.35), pow(lam, 1.4));
-  col *= clamp(1.0 - vCav, 0.4, 1.3);                  // valleys darker, crests lifted
-  col *= 0.82 + 0.36 * clamp(vH / uHRange, 0.0, 1.0);  // higher ground a touch lighter
+  float ndl = dot(n, uLight);
+  float wrap = pow(clamp(ndl * 0.75 + 0.25, 0.0, 1.0), 1.15);
+  // quiet up-left key: flats stay dark, faces toward the key lift, backs drop
+  vec3 col = mix(vec3(0.038, 0.042, 0.05), vec3(0.225, 0.23, 0.245), wrap);
+  col *= clamp(1.0 - vCav, 0.45, 1.25);
+  col *= 0.86 + 0.22 * clamp(vH / uHRange, 0.0, 1.0);
   // engraved contours (1 m, major every 5 m) + faint terracing between them
   float hv = vH;
   float fw = fwidth(hv);
@@ -81,9 +83,9 @@ void main() {
   float lam = max(dot(n, uLight), 0.0);
   vec3 col;
   if (n.z > 0.5) {
-    col = vec3(0.13, 0.135, 0.148) + lam * 0.05 + vImp * vec3(0.025, 0.026, 0.03);
+    col = vec3(0.11, 0.115, 0.128) + lam * 0.07 + vImp * vec3(0.025, 0.026, 0.03);
   } else {
-    col = mix(vec3(0.045, 0.048, 0.057), vec3(0.15, 0.155, 0.17), lam) * (0.92 + 0.12 * vImp);
+    col = mix(vec3(0.038, 0.041, 0.05), vec3(0.17, 0.175, 0.19), pow(lam, 1.05)) * (0.92 + 0.12 * vImp);
     col *= mix(0.3, 1.0, smoothstep(0.0, 14.0, vAbove));      // contact AO at the base
     col += smoothstep(0.965, 1.0, vFrac) * 0.035;               // crisp roof rim
   }
@@ -116,11 +118,12 @@ void main() {
 
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
-in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn;
-out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn;
+in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost;
+out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn; out float vBoost;
 void main() {
-  vec3 p = aPos + vec3(aNrm * aSide * uWidth, 0.0);
-  vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn;
+  float w = uWidth * mix(1.0, 1.4, aBoost);
+  vec3 p = aPos + vec3(aNrm * aSide * w, 0.0);
+  vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn; vBoost = aBoost;
   gl_Position = uM * vec4(p, 1.0);
 }`;
 
@@ -131,7 +134,7 @@ const FS_GLOW = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform float uCore;
-in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
+in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn; in float vBoost;
 out vec4 o;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -146,18 +149,22 @@ float fbm(vec2 p) {
 }
 void main() {
   float s = vSide;
+  float boost = vBoost;
   float inward = (s * vIn > 0.0) ? 1.0 : 0.0;
-  float wv = 0.6 + 0.65 * fbm(vec2(vAlong / 85.0, 0.37));          // breathing width
+  float wv = 0.6 + 0.65 * fbm(vec2(vAlong / 85.0, 0.37)) + 0.28 * boost;
   float v = abs(s) / wv;
-  float streak = fbm(vec2(vAlong / 16.0, s * 2.6 + 11.0));          // brush strokes
-  float flow = 0.7 + 0.6 * fbm(vec2(vAlong / 140.0, 4.1));          // slow swells of heat
-  float bloom = exp(-v * v * 4.0) * (0.3 + 0.7 * streak) * 0.62 * flow;
-  float halo = exp(-v * v * 1.1) * 0.13 * flow;
-  float damp = mix(1.0, 0.28, inward);
-  float coreW = uCore * (0.75 + 0.6 * fbm(vec2(vAlong / 38.0, 2.3)));
+  float streak = fbm(vec2(vAlong / 16.0, s * 2.6 + 11.0));
+  float flow = 0.7 + 0.6 * fbm(vec2(vAlong / 140.0, 4.1));
+  float bloom = exp(-v * v * 4.0) * (0.3 + 0.7 * streak) * (0.62 + 0.38 * boost) * flow;
+  float halo = exp(-v * v * mix(1.1, 0.7, boost)) * (0.13 + 0.12 * boost) * flow;
+  // straights: inward side stays dim so the asphalt centre stays dark (two
+  // strokes, not a centreline). Corners: the inner (boosted) stroke blooms
+  // further in, so a tight S almost joins, like the photo.
+  float damp = mix(1.0, mix(0.26, 0.78, boost), inward);
+  float coreW = uCore * (0.75 + 0.6 * fbm(vec2(vAlong / 38.0, 2.3)) + 0.2 * boost);
   float core = 1.0 - smoothstep(coreW * 0.35, coreW, abs(s));
   vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), 0.28) * core * (0.7 + 0.45 * streak);
-  col *= 1.0 - fogAmt(vW.xy) * 0.4;
+  col *= (1.0 + 0.4 * boost) * (1.0 - fogAmt(vW.xy) * 0.4);
   o = vec4(col, 0.0);
 }`;
 
@@ -648,8 +655,10 @@ export class GLScene {
     }
     this.kerbs = kerb.length ? makeVAO(gl, this.pFlat, new Float32Array(kerb), [["aPos", 3], ["aCol", 3], ["aU", 1]]) : null;
 
-    // glow strips centred on each edge, with distance along the lap and which
-    // side faces the asphalt
+    // Glow strips on the two track edges only — never a third centreline.
+    // Through corners the racing line (outline) hugs the inside; that edge
+    // gets a brighter, more painterly stroke so it reads as the race line,
+    // matching the photo. Straights stay two parallel strokes with a dark gap.
     const gv = [];
     for (const [E, F] of [[L, R], [R, L]]) {
       let along = 0;
@@ -660,9 +669,17 @@ export class GLScene {
         const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
         const nx = -ty, ny = tx;
         const inw = (F[i][0] - E[i][0]) * nx + (F[i][1] - E[i][1]) * ny > 0 ? 1 : -1;
-        const c = tv.edgeColor(i).map((v) => v / 255);
+        const dL = Math.hypot(O[i][0] - L[i][0], O[i][1] - L[i][1]);
+        const dR = Math.hypot(O[i][0] - R[i][0], O[i][1] - R[i][1]);
+        const tw = dL + dR || 1;
+        const dE = Math.hypot(O[i][0] - E[i][0], O[i][1] - E[i][1]);
+        const inner = Math.max(0, (0.5 - dE / tw) * 2);
+        const corner = Math.max(0, 1 - sp[i] / 0.42);
+        const boost = corner * (0.28 + 0.72 * inner);
+        const c = tv.edgeColor(i).map((v) => (v / 255) * (1 + 0.3 * boost));
         const z = E[i][2] + RAISE + 0.15;
-        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw);
+        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, boost,
+                E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw, boost);
         along += Math.hypot(E[j][0] - E[i][0], E[j][1] - E[i][1]);
       }
     }
@@ -675,7 +692,7 @@ export class GLScene {
       }
     }
     this.glow = makeVAO(gl, this.pGlow, new Float32Array(gv),
-      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1]], new Uint32Array(gi));
+      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1], ["aBoost", 1]], new Uint32Array(gi));
   }
 
   /** Render the scene for a TrackView transform T into this.canvas. */

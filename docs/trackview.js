@@ -109,11 +109,14 @@ export class TrackView {
 
   /** world-space light: from the back-left of the screen, ~40 degrees up */
   lightDir() {
-    const lv = [-0.55, 0.62];
+    // Screen up-left key, like the photo: upper-left slopes lit, lower-right
+    // in shade. Kept relatively low so flat ground stays dark and the track pops.
+    const lv = [-0.74, 0.68];
     const c = Math.cos(-this.yaw), s = Math.sin(-this.yaw);
     const lx = c * lv[0] - s * lv[1], ly = s * lv[0] + c * lv[1];
-    const L = Math.hypot(lx, ly, 0.7);
-    return [lx / L, ly / L, 0.7 / L];
+    const z = 0.46;
+    const L = Math.hypot(lx, ly, z);
+    return [lx / L, ly / L, z / L];
   }
 
   setTilted(on) {
@@ -378,12 +381,7 @@ export class TrackView {
     const S = 2; // mesh every 2 DEM samples (36 m); shading from full-res normals
     const nx = Math.floor((g.w - 1) / S) + 1, ny = Math.floor((g.h - 1) / S) + 1;
     const H = g.H, w = g.w;
-    // light comes from the back-left of the *screen*, so rotate it into world
-    const lv = [-0.55, 0.62]; // view-plane direction
-    const c = Math.cos(-this.yaw), s = Math.sin(-this.yaw);
-    const lx = c * lv[0] - s * lv[1], ly = s * lv[0] + c * lv[1];
-    const L = Math.hypot(lx, ly, 0.75);
-    const Lx = lx / L, Ly = ly / L, Lz = 0.75 / L;
+    const [Lx, Ly, Lz] = this.lightDir();
     const range = Math.max(1, (this.scenery.terrain.max - this.scenery.terrain.min));
     const nodes = new Array(nx * ny);
     const b = this.scenery.terrain.shadeBounds || [g.x0, g.y0, g.x0 + g.step * (g.w - 1), g.y0 + g.step * (g.h - 1)];
@@ -919,46 +917,51 @@ export class TrackView {
   }
 
   /**
-   * Cached marker: a slightly soft, glowing team-colour disc, a clear empty
-   * gap, and a distinct same-colour ring with a hint of softness — matching
-   * the close-up, not a hard diagram and not a filled halo.
+   * Cached marker matched to the F1 TV close-up: a slightly soft, luminous
+   * team-colour disc, a clear empty gap (asphalt shows through), and a
+   * moderate same-colour ring that is a bit soft and luminous — not a thick
+   * hard sticker and not a filled halo.
    */
   markerSprite(hex) {
     if (!this._markers) this._markers = new Map();
     let c = this._markers.get(hex);
     if (c) return c;
-    const S = 192, cx = S / 2, cy = S / 2, Ro = S * 0.40;
-    const tRing = Ro * 0.22, dot = Ro * 0.52, mid = Ro - tRing / 2;
+    const S = 256, cx = S / 2, cy = S / 2, Ro = S * 0.38;
+    const tRing = Ro * 0.13, feather = tRing * 0.85, dot = Ro * 0.50;
     const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    const lr = Math.min(255, Math.round(r * 0.5 + 255 * 0.5));
+    const lg = Math.min(255, Math.round(g * 0.5 + 255 * 0.5));
+    const lb = Math.min(255, Math.round(b * 0.5 + 255 * 0.5));
     c = document.createElement("canvas");
     c.width = c.height = S;
     const x = c.getContext("2d");
-    // tight bloom around the ring only — must not wash the gap
-    x.save();
-    x.shadowColor = `rgba(${r},${g},${b},0.7)`;
-    x.shadowBlur = tRing * 0.85;
+    // soft luminous annulus: a gaussian-ish band, not a hard stroke, gap left empty
+    const inner = (Ro - tRing - feather) / Ro;
+    const i0 = (Ro - tRing) / Ro;
+    const peak = (Ro - tRing * 0.5) / Ro;
+    const o0 = Ro / Ro;
+    const outer = (Ro + feather) / Ro;
+    const ring = x.createRadialGradient(cx, cy, 0, cx, cy, Ro + feather);
+    ring.addColorStop(0, "rgba(0,0,0,0)");
+    ring.addColorStop(Math.max(0, inner - 0.001), "rgba(0,0,0,0)");
+    ring.addColorStop(inner, `rgba(${r},${g},${b},0)`);
+    ring.addColorStop(i0, `rgba(${r},${g},${b},0.45)`);
+    ring.addColorStop(peak, `rgba(${lr},${lg},${lb},0.95)`);
+    ring.addColorStop(o0, `rgba(${r},${g},${b},0.45)`);
+    ring.addColorStop(Math.min(1, outer), `rgba(${r},${g},${b},0)`);
+    if (outer < 1) ring.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = ring;
     x.beginPath();
-    x.arc(cx, cy, mid, 0, Math.PI * 2);
-    x.lineWidth = tRing;
-    x.strokeStyle = `rgba(${r},${g},${b},0.95)`;
-    x.stroke();
-    x.restore();
-    // the distinct ring stroke, slightly soft at the edge
-    x.beginPath();
-    x.arc(cx, cy, mid, 0, Math.PI * 2);
-    x.lineWidth = tRing * 1.15;
-    x.strokeStyle = `rgba(${r},${g},${b},0.45)`;
-    x.stroke();
-    x.beginPath();
-    x.arc(cx, cy, mid, 0, Math.PI * 2);
-    x.lineWidth = tRing;
-    x.strokeStyle = `rgb(${r},${g},${b})`;
-    x.stroke();
+    x.arc(cx, cy, Ro + feather, 0, Math.PI * 2);
+    x.fill();
     // solid disc, slightly luminous in the middle, soft rim; no white speck
-    const lr = Math.min(255, r + 36), lg = Math.min(255, g + 36), lb = Math.min(255, b + 36);
+    const cr = Math.min(255, Math.round(r * 0.68 + 255 * 0.32));
+    const cg = Math.min(255, Math.round(g * 0.68 + 255 * 0.32));
+    const cb = Math.min(255, Math.round(b * 0.68 + 255 * 0.32));
     const grd = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
-    grd.addColorStop(0, `rgb(${lr},${lg},${lb})`);
-    grd.addColorStop(0.72, `rgb(${r},${g},${b})`);
+    grd.addColorStop(0, `rgb(${cr},${cg},${cb})`);
+    grd.addColorStop(0.58, `rgb(${r},${g},${b})`);
+    grd.addColorStop(0.82, `rgb(${r},${g},${b})`);
     grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
     x.beginPath();
     x.arc(cx, cy, dot, 0, Math.PI * 2);
@@ -969,9 +972,9 @@ export class TrackView {
   }
 
   /**
-   * Cars as a filled team-colour dot, a clear gap, and a same-colour ring
-   * that sits on the ground and spills past both track edges. Hidden when a
-   * building stands between the car and the camera.
+   * Cars as a filled team-colour disc, a clear gap, and a same-colour ring
+   * that sits on the ground and just spills past both track edges. Hidden
+   * when a building stands between the car and the camera.
    */
   drawCars(ctx, scene, opts) {
     const T = this.T;
@@ -979,15 +982,12 @@ export class TrackView {
     const inWin = new Set(scene.circle?.inWindow || []);
     const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
     const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
-    const sq = Math.max(0.5, this.tc);
-    // Outer radius to the outside of the ring (plus a little padding for the
-    // ring's soft edge). Floor is high enough that the dot, the gap and the
-    // ring all resolve at full view; 11 m in world space keeps the ring wider
-    // than the ribbon once you zoom in.
-    const outerR = Math.min(28 * T.dpr, Math.max(11 * T.dpr, 11 * T.scale));
-    const labels = T.zoom > 1.6;
+    const sq = Math.max(0.55, this.tc);
+    // Compact disc-and-ring: just wider than the ribbon in world space, with
+    // a screen floor so the gap still reads at full view.
+    const outerR = Math.min(20 * T.dpr, Math.max(8.5 * T.dpr, 8.5 * T.scale));
     const css = T.dpr;
-    const pad = 1 / 0.40; // sprite radius is 0.40 of the canvas
+    const pad = 1 / 0.38; // sprite radius is 0.38 of the canvas
     this.hits = [];
     ctx.save();
     ctx.lineCap = "butt";
@@ -1002,30 +1002,29 @@ export class TrackView {
       const sel = selected === c.n;
       const Ro = sel ? outerR * 1.08 : outerR;
       this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro + 4 * T.dpr) / css });
-      // faint green treatment for a pit window — outside the team ring, never instead of it
       if (inWin.has(c.n)) {
         ctx.beginPath();
-        ctx.ellipse(x, y, Ro + 2.4 * T.dpr, (Ro + 2.4 * T.dpr) * sq, 0, 0, Math.PI * 2);
-        ctx.lineWidth = 1.2 * T.dpr;
-        ctx.strokeStyle = "rgba(94,226,168,0.7)";
+        ctx.ellipse(x, y, Ro + 2.2 * T.dpr, (Ro + 2.2 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1.1 * T.dpr;
+        ctx.strokeStyle = "rgba(94,226,168,0.65)";
         ctx.stroke();
       }
       if (sel) {
         ctx.beginPath();
-        ctx.ellipse(x, y, Ro + 1.6 * T.dpr, (Ro + 1.6 * T.dpr) * sq, 0, 0, Math.PI * 2);
-        ctx.lineWidth = 1.1 * T.dpr;
+        ctx.ellipse(x, y, Ro + 1.5 * T.dpr, (Ro + 1.5 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1 * T.dpr;
         ctx.strokeStyle = "rgba(255,255,255,0.85)";
         ctx.stroke();
       }
       const spr = this.markerSprite(hex);
       const rw = Ro * pad, rh = Ro * pad * sq;
       ctx.drawImage(spr, x - rw, y - rh, rw * 2, rh * 2);
-      if (sel || labels) {
-        ctx.font = `700 ${Math.round((sel ? 10 : 9) * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
+      if (sel) {
+        ctx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
-        ctx.fillStyle = sel ? "rgba(255,255,255,0.95)" : "rgba(225,230,240,0.75)";
-        const label = c.down > 0 && labels ? `${d.tla} +${c.down}` : d.tla;
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
+        const label = c.down > 0 ? `${d.tla} +${c.down}` : d.tla;
         ctx.fillText(label, x, y - Ro * sq - 3 * T.dpr);
       }
     }

@@ -648,14 +648,15 @@ function bind() {
   $("lap").addEventListener("change", (ev) => {
     state.engine.jump_to_lap(Number(ev.target.value) || 1);
   });
-  $("tog-gps").addEventListener("change", (ev) => state.engine.set_gps_mode(ev.target.checked));
-  $("tog-battle").addEventListener("change", (ev) => state.engine.set_battle_zoom(ev.target.checked));
-  try { state.tilt3d = localStorage.getItem("f1dash-3d") !== "0"; } catch {}
+  try {
+    const v = localStorage.getItem("f1dash-3d-v11");
+    state.tilt3d = v == null ? true : v !== "0";
+  } catch {}
   $("tog-3d").checked = state.tilt3d;
   $("tog-3d").addEventListener("change", (ev) => {
     state.tilt3d = ev.target.checked;
     state.trackView?.setTilted(state.tilt3d);
-    try { localStorage.setItem("f1dash-3d", state.tilt3d ? "1" : "0"); } catch {}
+    try { localStorage.setItem("f1dash-3d-v11", state.tilt3d ? "1" : "0"); } catch {}
   });
   // tap a car dot on the map to select that driver
   $("map").addEventListener("click", (ev) => {
@@ -740,7 +741,8 @@ async function main() {
   $("session-title").textContent = `Parsing ${pack.label}…`;
   engine.load_pack(text);
   engine.set_speed(4);
-  engine.set_battle_zoom(true);
+  engine.set_battle_zoom(false);
+  engine.set_gps_mode(false);
   const session = JSON.parse(engine.session_json());
   state.session = session;
   state.drivers = JSON.parse(engine.drivers_json());
