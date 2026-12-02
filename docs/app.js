@@ -794,21 +794,73 @@ function updatePerf(ts) {
   state.perfN = 0; state.perfT = ts; state.perfWorst = 0;
 }
 
-/** keep the Doppler panel clear of the driver card (beside it, or above the phone sheet) */
-const dopPos = { r: -1, b: -1 };
+/** Desktop: scale the Doppler pane into the right column, under the driver card.
+ *  Phone / iPad: keep the existing bottom-sheet / side-shift placement. */
+const dopPos = { r: -1, b: -1, w: -1, reserve: -1 };
+const DOP_ASPECT = 1.5; // width / height, matches CSS
 function placeDoppler() {
-  const dop = $("doppler"), stage = document.querySelector(".stage");
-  const margin = 14;
-  let r = margin, b = margin;
-  if (spot.n) {
-    const s = $("spot");
-    const dh = dop.offsetHeight, sh = stage.clientHeight;
-    if (s.offsetWidth > stage.clientWidth * 0.7) b = sh - s.offsetTop + 8;
-    else if (s.offsetTop + s.offsetHeight + 10 + dh > sh - margin) r = stage.clientWidth - s.offsetLeft + 12;
+  const dop = $("doppler"), stage = document.querySelector(".stage"), card = $("spot");
+  const margin = 14, gap = 12;
+  const mobile = window.matchMedia("(max-width: 860px)").matches;
+  if (mobile) {
+    if (dopPos.w !== 0) { dopPos.w = 0; dop.style.removeProperty("--dop-w"); }
+    if (dopPos.reserve) { dopPos.reserve = 0; if (card) card.style.removeProperty("--spot-reserve"); }
+    let r = margin, b = margin;
+    if (spot.n && card) {
+      const dh = dop.offsetHeight, sh = stage.clientHeight;
+      if (card.offsetWidth > stage.clientWidth * 0.7) b = sh - card.offsetTop + 8;
+      else if (card.offsetTop + card.offsetHeight + 10 + dh > sh - margin) r = stage.clientWidth - card.offsetLeft + 12;
+    }
+    r = Math.round(r); b = Math.round(b);
+    if (r !== dopPos.r) { dopPos.r = r; dop.style.setProperty("--dop-r", `${r}px`); }
+    if (b !== dopPos.b) { dopPos.b = b; dop.style.setProperty("--dop-b", `${b}px`); }
+    return;
   }
-  r = Math.round(r); b = Math.round(b);
+
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const sh = stage.clientHeight, sw = stage.clientWidth;
+  // Use the layout box, not getBoundingClientRect: the closed card is slightly scaled.
+  const cardW = card ? card.offsetWidth : Math.min(17.5 * rem, Math.max(14.5 * rem, sw * 0.21));
+  const cardRight = card ? Math.max(0, sw - card.offsetLeft - card.offsetWidth) : Math.round(0.9 * rem);
+  const cardTop = card ? card.offsetTop : Math.round(3.5 * rem);
+  const minDopW = 12 * rem;
+  const minCardH = 16 * rem;
+  const cssBase = Math.max(0, sh - 4.5 * rem); // the card's CSS "100% - 4.5rem" term
+  const preferredCardH = Math.min(33 * rem, cssBase);
+
+  // Width is chosen for this viewport so opening the card doesn't change the pane's size.
+  // Prefer the card's width; shrink only if even a shortened card can't leave enough height.
+  let dopW = cardW;
+  const neededIfFull = dopW / DOP_ASPECT + gap + margin;
+  if (sh - cardTop - preferredCardH < neededIfFull) {
+    const maxH = sh - cardTop - minCardH - gap - margin;
+    if (maxH < dopW / DOP_ASPECT) dopW = Math.min(cardW, Math.max(minDopW, maxH * DOP_ASPECT));
+  }
+  const dopH = dopW / DOP_ASPECT;
+
+  // Shorten the card when it's open so the pane fits just underneath (CSS --spot-reserve).
+  let reserve = 0;
+  if (spot.n) {
+    const desiredCardH = sh - cardTop - dopH - gap - margin;
+    if (desiredCardH < preferredCardH) reserve = Math.max(0, cssBase - desiredCardH);
+  }
+  const cardH = Math.min(preferredCardH, cssBase - reserve);
+
+  // Sit directly under the card when it's open; otherwise anchor bottom-right in the same column.
+  let b = margin;
+  if (spot.n) b = Math.max(margin, Math.round(sh - (cardTop + cardH + gap + dopH)));
+
+  const r = Math.round(cardRight), w = Math.round(dopW), resv = Math.round(reserve);
   if (r !== dopPos.r) { dopPos.r = r; dop.style.setProperty("--dop-r", `${r}px`); }
   if (b !== dopPos.b) { dopPos.b = b; dop.style.setProperty("--dop-b", `${b}px`); }
+  if (w !== dopPos.w) { dopPos.w = w; dop.style.setProperty("--dop-w", `${w}px`); }
+  if (resv !== dopPos.reserve) {
+    dopPos.reserve = resv;
+    if (card) {
+      if (resv) card.style.setProperty("--spot-reserve", `${resv}px`);
+      else card.style.removeProperty("--spot-reserve");
+    }
+  }
 }
 
 // ---- layers dropdown -----------------------------------------------------
@@ -825,6 +877,14 @@ function applyLayers() {
   if (!L.performance) { state.perfT = 0; state.perfN = 0; state.prevTs = 0; state.perfWorst = 0; }
   if (doppler) doppler.setVisible(L.doppler);
   else $("doppler").hidden = !L.doppler;
+  if (!L.doppler) {
+    const d = $("doppler"), c = $("spot");
+    d?.style.removeProperty("--dop-w");
+    d?.style.removeProperty("--dop-r");
+    d?.style.removeProperty("--dop-b");
+    c?.style.removeProperty("--spot-reserve");
+    dopPos.r = dopPos.b = dopPos.w = dopPos.reserve = -1;
+  }
   $("layer-performance").checked = L.performance;
   $("layer-doppler").checked = L.doppler;
   $("layers").classList.toggle("has-on", L.performance || L.doppler);
