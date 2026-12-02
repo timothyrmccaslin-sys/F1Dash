@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v17";
+const CACHE = "f1dash-v18";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -34,9 +34,15 @@ const PRECACHE = [
   "./img/drivers/77.webp",
   "./img/drivers/81.webp",
   "./manifest.webmanifest",
+  "./img/logo.webp",
+  "./img/logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./icons/icon-512-maskable.png",
   "./icons/apple-touch-icon.png",
+  "./icons/favicon-32.png",
+  "./icons/favicon-16.png",
+  "./icons/favicon.ico",
   "./wasm/f1dash_core.js",
   "./wasm/f1dash_core_bg.wasm"
 ];

@@ -55,18 +55,16 @@ body { overflow: hidden; }
   border-bottom: 1px solid var(--line);
 }
 .icon-btn { display: none; }
-.brand { display: flex; align-items: center; gap: 0.7rem; min-width: 0; flex: 1; }
-.logo-mark {
-  width: 1.7rem; height: 1.7rem; border-radius: 50%;
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
-  background:
-    radial-gradient(circle at 50% 18%, var(--accent) 0 2px, transparent 2.5px),
-    conic-gradient(from -20deg, var(--accent), transparent 40%);
-  flex-shrink: 0;
+.brand { display: flex; align-items: center; min-width: 0; flex: 1; }
+.brand-lockup {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  gap: 0.1rem; min-width: 0; max-width: 100%;
 }
-h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; line-height: 1; }
-.sub { font-size: 0.75rem; color: var(--muted); margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+.brand-logo {
+  display: block; width: auto; height: auto;
+  max-height: 1.8rem; max-width: 100%;
+}
+.sub { font-size: 0.72rem; color: var(--muted); margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
 .status-pill {
   font-size: 0.7rem; font-weight: 700; letter-spacing: 0.14em;
   padding: 0.28rem 0.6rem; border-radius: 999px;
@@ -509,6 +507,7 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
   .clock { min-width: 3.4rem; font-size: 0.8rem; }
   .lap-jump input { width: 2.6rem; }
   .speeds button { padding: 0.25rem 0.28rem; }
+  .brand-logo { max-height: 1.2rem; }
   .sub { max-width: 32vw; }
   /* Keep the chrome inside the viewport; 0.25× / 16× remain available on desktop */
   @media (max-width: 430px) {
