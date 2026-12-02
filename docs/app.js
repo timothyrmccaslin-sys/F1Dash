@@ -857,7 +857,7 @@ function loop(ts) {
   eng.tick(dt);
   let scene;
   try {
-    scene = JSON.parse(eng.scene_json());
+    scene = eng.scene ? eng.scene() : JSON.parse(eng.scene_json());
   } catch (e) {
     console.error(e);
     state.raf = requestAnimationFrame(loop);
@@ -1122,8 +1122,9 @@ function showRaceControl() {
   if (live.mode !== "live" || !live.engine) return;
   const rc = live.engine.rc;
   if (rc.length <= live.rcSeen) return;
-  const m = rc[rc.length - 1];
   live.rcSeen = rc.length;
+  const m = [...rc].reverse().find((x) => x.Flag !== "BLUE"); // blue flags are constant noise in a race
+  if (!m) return;
   const el = $("rc-toast");
   el.querySelector(".rc-msg").textContent = m.Message;
   el.querySelector(".rc-lap").textContent = m.Lap ? `LAP ${m.Lap}` : "RACE CONTROL";

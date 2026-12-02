@@ -218,6 +218,7 @@ export class LiveEngine {
       if (topic === "SessionStatus" && data?.Status === "Started" && !this.startClock) this.startClock = this.now();
       this.S[topic] = replace ? data : merge(this.S[topic] ?? {}, data);
       if (topic === "Position") this.markPositions();
+      if (topic === "DriverList") this._drv = null;
       if (topic === "WeatherData") this.pushWeather();
     }
   }
@@ -298,6 +299,12 @@ export class LiveEngine {
   }
   isRace() { const t = this.S.SessionInfo?.Type || ""; return /Race|Sprint/i.test(t) && !/Qualifying|Shootout/i.test(this.S.SessionInfo?.Name || ""); }
   drivers() {
+    if (this._dl === this.S.DriverList && this._drv) return this._drv;
+    this._dl = this.S.DriverList;
+    this._drv = this.buildDrivers();
+    return this._drv;
+  }
+  buildDrivers() {
     const out = [];
     for (const [k, d] of Object.entries(this.S.DriverList || {})) {
       if (!isObj(d) || !d.Tla) continue;
