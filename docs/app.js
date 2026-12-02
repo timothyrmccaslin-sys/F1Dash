@@ -1,5 +1,6 @@
 import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
+import { Doppler, lapPace } from "./doppler.js";
 
 const PACKS = [
   { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json" },
@@ -21,16 +22,22 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  theme: "dark",
-  teamTheme: null,
+  layers: { performance: false, doppler: false },
+  circleHits: [],
   lastScene: null,
   raf: 0,
   lastTs: 0,
   frames: 0,
   fpsT: 0,
   fps: 0,
-  showFps: new URLSearchParams(location.search).has("fps"),
+  perfT: 0,
+  perfN: 0,
+  perfWorst: 0,
+  prevTs: 0,
 };
+// ?fps only exposes the debug hook (window.__f1dash); the FPS counter itself is the Performance layer
+const DEBUG = new URLSearchParams(location.search).has("fps");
+let doppler = null;
 
 function contrastText(hex) {
   const h = hex.replace("#", "");
@@ -39,17 +46,6 @@ function contrastText(hex) {
   const b = parseInt(h.slice(4, 6), 16) / 255;
   const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return l > 0.62 ? "#111218" : "#ffffff";
-}
-
-function setTheme(color, name) {
-  const c = color.startsWith("#") ? color : `#${color}`;
-  document.documentElement.style.setProperty("--accent", c);
-  document.documentElement.style.setProperty("--on-accent", contrastText(c));
-  document.documentElement.style.setProperty("--accent-2", c);
-  const themeColor = "#07080c";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
-  state.teamTheme = { color: c, name };
-  try { localStorage.setItem("f1dash-theme", JSON.stringify({ color: c, name })); } catch {}
 }
 
 function fmtGap(seconds, down, isLeader) {
@@ -73,8 +69,12 @@ function fmtClock(ms) {
 
 function drawCircle(ctx, canvas, scene) {
   const w = canvas.width, h = canvas.height;
-  const cx = w / 2, cy = h / 2 + 8;
-  const R = Math.min(w, h) * 0.34;
+  // fit the ring into the area the driver card leaves free (same idea as the track view's inset)
+  const k = w / Math.max(1, canvas.getBoundingClientRect().width);
+  const aw = Math.max(80, w - state.inset[0] * k), ah = Math.max(80, h - state.inset[1] * k);
+  const cx = aw / 2, cy = ah / 2 + 8;
+  const R = Math.min(aw, ah) * 0.34;
+  state.circleHits = [];
   const tlap = state.engine.t_lap_ref();
   const pit = JSON.parse(state.engine.pit_loss_json());
 
@@ -138,6 +138,7 @@ function drawCircle(ctx, canvas, scene) {
     const y = cy + Math.sin(a) * R;
     const selected = c.n === sel;
     const r = selected ? 13 : 10;
+    state.circleHits.push({ n: c.n, x: x / k, y: y / k, r: Math.max(r + 6, 16) });
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = `#${d.color}`;
@@ -619,7 +620,28 @@ function renderTower(scene) {
 }
 
 // ---- selected-driver card ------------------------------------------------
-const spot = { n: 0, shown: "", el: null, q: {} };
+const spot = { n: 0, shown: "", el: null, q: {}, dismissed: false, sel: 0 };
+
+/** Selection model: the engine's selected driver is the highlight; the card is a separate open/closed flag.
+ *  Returns true if the card ends up open. */
+function tapDriver(n) {
+  const eng = state.engine;
+  if (eng.selected() !== n) {            // new driver: select + open
+    eng.set_selected(n);
+    spot.dismissed = false;
+    return true;
+  }
+  if (spot.dismissed) {                  // same driver, card was closed: reopen
+    spot.dismissed = false;
+    return true;
+  }
+  clearSelection();                      // same driver with card open: deselect
+  return false;
+}
+function clearSelection() {
+  if (state.engine.selected()) state.engine.set_selected(0);
+  spot.dismissed = false;
+}
 function fmtLapTime(sec) {
   const m = Math.floor(sec / 60);
   const s = (sec - m * 60).toFixed(3).padStart(6, "0");
@@ -662,7 +684,7 @@ function ensureSpot() {
   const img = el.querySelector(".spot-img");
   img.addEventListener("error", () => { img.hidden = true; });
   img.addEventListener("load", () => { img.hidden = false; });
-  el.querySelector(".spot-x").addEventListener("click", () => state.engine.set_selected(0));
+  el.querySelector(".spot-x").addEventListener("click", () => { spot.dismissed = true; });
   spot.el = el;
   return el;
 }
@@ -671,7 +693,8 @@ function renderSpot(scene) {
   const n = state.engine.selected();
   const c = n ? scene.cars.find((x) => x.n === n) : null;
   const d = c ? state.driverByN.get(n) : null;
-  if (!c || !d) {
+  if (n !== spot.sel) { spot.sel = n; if (!n) spot.dismissed = false; }
+  if (!c || !d || spot.dismissed) {
     if (spot.n) {
       spot.n = 0;
       el.classList.remove("open");
@@ -728,7 +751,7 @@ function renderSpot(scene) {
 function updateInset() {
   const stage = document.querySelector(".stage");
   let tr = 0, tb = 0;
-  if (spot.n && state.view === "track") {
+  if (spot.n) {
     const s = $("spot").getBoundingClientRect(), st = stage.getBoundingClientRect();
     if (s.width > st.width * 0.7) tb = Math.max(0, st.bottom - s.top);
     else tr = Math.max(0, st.right - s.left);
@@ -753,6 +776,77 @@ function renderChrome(scene) {
   $("pit-legend").classList.toggle("hidden", state.view !== "circle");
 }
 
+/** Performance layer: rolling FPS + frame time, coloured like a game HUD */
+function updatePerf(ts) {
+  const el = $("perf");
+  if (state.prevTs) state.perfWorst = Math.max(state.perfWorst, ts - state.prevTs);
+  state.prevTs = ts;
+  state.perfN++;
+  if (!state.perfT) state.perfT = ts;
+  const span = ts - state.perfT;
+  if (span < 500) return;
+  const fps = (state.perfN * 1000) / span;
+  state.fps = fps;
+  el.querySelector(".pf-fps").textContent = String(Math.round(fps));
+  el.querySelector(".pf-ms").textContent = `${(1000 / fps).toFixed(1)} ms · max ${state.perfWorst.toFixed(0)}`;
+  el.classList.toggle("warn", fps < 55 && fps >= 30);
+  el.classList.toggle("bad", fps < 30);
+  state.perfN = 0; state.perfT = ts; state.perfWorst = 0;
+}
+
+/** keep the Doppler panel clear of the driver card (beside it, or above the phone sheet) */
+const dopPos = { r: -1, b: -1 };
+function placeDoppler() {
+  const dop = $("doppler"), stage = document.querySelector(".stage");
+  const margin = 14;
+  let r = margin, b = margin;
+  if (spot.n) {
+    const s = $("spot");
+    const dh = dop.offsetHeight, sh = stage.clientHeight;
+    if (s.offsetWidth > stage.clientWidth * 0.7) b = sh - s.offsetTop + 8;
+    else if (s.offsetTop + s.offsetHeight + 10 + dh > sh - margin) r = stage.clientWidth - s.offsetLeft + 12;
+  }
+  r = Math.round(r); b = Math.round(b);
+  if (r !== dopPos.r) { dopPos.r = r; dop.style.setProperty("--dop-r", `${r}px`); }
+  if (b !== dopPos.b) { dopPos.b = b; dop.style.setProperty("--dop-b", `${b}px`); }
+}
+
+// ---- layers dropdown -----------------------------------------------------
+const LAYERS_KEY = "f1dash-layers-v1";
+function loadLayers() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
+    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; }
+  } catch {}
+}
+function applyLayers() {
+  const L = state.layers;
+  $("perf").hidden = !L.performance;
+  if (!L.performance) { state.perfT = 0; state.perfN = 0; state.prevTs = 0; state.perfWorst = 0; }
+  if (doppler) doppler.setVisible(L.doppler);
+  else $("doppler").hidden = !L.doppler;
+  $("layer-performance").checked = L.performance;
+  $("layer-doppler").checked = L.doppler;
+  $("layers").classList.toggle("has-on", L.performance || L.doppler);
+}
+function bindLayers() {
+  const btn = $("layers-btn"), menu = $("layers-menu");
+  const open = (v) => { menu.hidden = !v; btn.setAttribute("aria-expanded", String(v)); };
+  btn.addEventListener("click", (ev) => { ev.stopPropagation(); open(menu.hidden); });
+  menu.addEventListener("click", (ev) => ev.stopPropagation());
+  document.addEventListener("click", () => open(false));
+  window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
+  for (const k of ["performance", "doppler"]) {
+    $(`layer-${k}`).addEventListener("change", (ev) => {
+      state.layers[k] = ev.target.checked;
+      try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
+      applyLayers();
+    });
+  }
+  loadLayers();
+  applyLayers();
+}
+
 function loop(ts) {
   const eng = state.engine;
   if (!eng) return;
@@ -774,17 +868,10 @@ function loop(ts) {
   render();
   renderTower(scene);
   renderChrome(scene);
-  if (state.showFps) {
-    state.frames++;
-    if (!state.fpsT) state.fpsT = ts;
-    if (ts - state.fpsT > 500) {
-      state.fps = (state.frames * 1000) / (ts - state.fpsT);
-      state.frames = 0;
-      state.fpsT = ts;
-      const el = $("fps");
-      el.hidden = false;
-      el.textContent = `${state.fps.toFixed(0)} fps`;
-    }
+  if (state.layers.performance) updatePerf(ts);
+  if (state.layers.doppler && doppler) {
+    placeDoppler();
+    doppler.update(ts, scene.t, lapPace(state.laps, scene.t, state.engine.t_lap_ref()));
   }
   state.raf = requestAnimationFrame(loop);
 }
@@ -834,12 +921,21 @@ function bind() {
   });
   // tap a car dot on the map to select that driver
   $("map").addEventListener("click", (ev) => {
-    if (state.view !== "track" || !state.trackView) return;
     const r = $("map").getBoundingClientRect();
+    if (state.view === "circle") {
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      let best = null, bd = Infinity;
+      for (const h of state.circleHits) {
+        const d = Math.hypot(h.x - x, h.y - y);
+        if (d <= h.r && d < bd) { best = h; bd = d; }
+      }
+      if (best) tapDriver(best.n); else clearSelection(); // tap empty circle = deselect
+      return;
+    }
+    if (state.view !== "track" || !state.trackView) return;
     const n = state.trackView.carAt(ev.clientX - r.left, ev.clientY - r.top);
-    if (n == null) return;
-    const cur = state.engine.selected();
-    state.engine.set_selected(cur === n ? 0 : n);
+    if (n == null) clearSelection(); // tap empty track = deselect
+    else tapDriver(n);
   });
   $("view-track").addEventListener("click", () => setView("track"));
   $("view-circle").addEventListener("click", () => setView("circle"));
@@ -848,14 +944,10 @@ function bind() {
     const li = ev.target.closest("li[data-n]");
     if (!li) return;
     const n = Number(li.dataset.n);
-    const cur = state.engine.selected();
-    state.engine.set_selected(cur === n ? 0 : n);
-    if (cur !== n && window.matchMedia("(max-width: 860px)").matches) $("tower").classList.remove("open");
+    const opened = tapDriver(n);
+    if (opened && window.matchMedia("(max-width: 860px)").matches) $("tower").classList.remove("open");
   });
-  $("theme").addEventListener("change", (ev) => {
-    const [color, ...rest] = ev.target.value.split("|");
-    setTheme(color, rest.join("|"));
-  });
+  bindLayers();
   const speeds = $("speeds");
   for (const s of SPEEDS) {
     const b = document.createElement("button");
@@ -914,6 +1006,7 @@ async function main() {
     ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
+  const weatherP = fetch("./data/weather.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const metaP = fetch("./data/drivers_meta.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   engine.load_pack(text);
   engine.set_speed(4);
@@ -938,38 +1031,20 @@ async function main() {
   $("scrub").max = String(Math.floor(engine.duration_ms()));
   $("lap").max = String(engine.max_lap());
 
-  // theme options: unique teams + default dark
-  const sel = $("theme");
-  const seen = new Set();
-  const opts = [];
-  opts.push({ color: "E81131", name: "F1Dash red" });
-  for (const d of state.drivers) {
-    const key = d.team || d.color;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    opts.push({ color: d.color, name: d.team || d.tla });
-  }
-  sel.innerHTML = opts.map((o) => `<option value="${o.color}|${o.name}">${o.name}</option>`).join("");
-  try {
-    const saved = JSON.parse(localStorage.getItem("f1dash-theme") || "null");
-    if (saved?.color) {
-      const match = opts.find((o) => `#${o.color}`.replace("##","#").toUpperCase().endsWith(saved.color.replace("#","").toUpperCase()));
-      if (match) {
-        sel.value = `${match.color}|${match.name}`;
-        setTheme(match.color, match.name);
-      } else {
-        setTheme(saved.color, saved.name);
-      }
-    } else {
-      setTheme(opts[0].color, opts[0].name);
-    }
-  } catch {
-    setTheme(opts[0].color, opts[0].name);
-  }
+  // the theme picker is gone: always F1Dash red (clear any saved pick)
+  try { localStorage.removeItem("f1dash-theme"); } catch {}
+
+  doppler = new Doppler({
+    root: $("doppler"), canvas: $("dop-canvas"), moist: $("dop-moist"), rain: $("dop-rain"),
+    rainLbl: $("dop-rain-lbl"), rainSub: $("dop-rain-sub"), note: $("dop-note"),
+  });
+  doppler.setTrack(state.track.outline);
+  doppler.setWeather(await weatherP);
+  doppler.setVisible(state.layers.doppler);
 
   engine.set_playing(true);
   requestAnimationFrame(loop);
-  if (state.showFps) {
+  if (DEBUG) {
     window.__f1dash = { engine, getState: () => state, tower };
   }
 

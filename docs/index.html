@@ -28,10 +28,15 @@
       </div>
       <div class="status-pill" id="status-pill">—</div>
       <div class="top-actions">
-        <label class="theme-wrap">
-          <span>Theme</span>
-          <select id="theme" aria-label="Team theme"></select>
-        </label>
+        <div class="layers" id="layers">
+          <button id="layers-btn" class="layers-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
+            <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span><span class="layers-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="layers-menu" class="layers-menu" role="group" aria-label="Data layers" hidden>
+            <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
+            <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -58,8 +63,16 @@
           <span class="swatch vsc"></span> VSC
           <span class="swatch sc"></span> Safety car
         </div>
-        <div id="fps" class="fps" hidden></div>
+        <div id="perf" class="perf" hidden aria-live="off"><span class="pf-fps">--</span><span class="pf-unit">FPS</span><span class="pf-ms">-- ms</span></div>
       </div>
+      <section id="doppler" class="doppler" hidden aria-label="Doppler weather radar">
+        <canvas id="dop-canvas"></canvas>
+        <h2 class="dop-title">Doppler Weather Radar</h2>
+        <div class="dop-box dop-moist"><span class="dop-lbl">Moisture:</span><span class="dop-val" id="dop-moist">--</span></div>
+        <div class="dop-box dop-rain"><span class="dop-lbl" id="dop-rain-lbl">Rain incoming:</span><span class="dop-val" id="dop-rain">--</span><span class="dop-sub" id="dop-rain-sub">laps</span></div>
+        <div class="dop-legend"><span>Light</span><i></i><span>Heavy</span></div>
+        <span class="dop-note" id="dop-note">Stylized from track weather</span>
+      </section>
       <aside id="spot" class="spot" aria-hidden="true" aria-label="Selected driver"></aside>
     </main>
 
@@ -79,7 +92,7 @@
       Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0).
       Track widths: <a href="https://github.com/TUMFTM/racetrack-database" target="_blank" rel="noopener">TUMFTM</a> (LGPL-3.0).
       Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).
-      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL).
+      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL).
     </p>
   </div>
   <script type="module" src="./app.js"></script>

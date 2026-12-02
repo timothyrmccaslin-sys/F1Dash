@@ -30,6 +30,9 @@ This is a fan project. It is **not affiliated with, endorsed by, or associated w
 - FastF1 and Jolpica are scaffolded for later historical / same-track comparisons.
 - Driver cards (`web/data/drivers_meta.json`, built by `scripts/pack_drivers.py`): first/last name and `country_code` from the OpenF1 drivers endpoint plus per-lap times from the race pack. Headshots are downloaded from the F1 media CDN URL OpenF1 returns (the current image for that driver id) and stored locally as WebP in `web/img/drivers/` (built by the same script). Images are © Formula 1, used here only for this unofficial non-commercial fan project. The app serves those local files and falls back to initials only if a file is missing. No official F1 or team logos are used (team-colour emblem with a short code instead). Fonts: self-hosted [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) (SIL OFL 1.1, `web/fonts/OFL-BarlowCondensed.txt`).
 
+- Layers menu (header, upper right; choices persist in `localStorage`, both default off): **Performance** is a game-style FPS / frame-time counter; **Doppler** is a small rain-radar panel (`web/doppler.js`). Its numbers are real OpenF1 weather (`web/data/weather.json`, built by `scripts/pack_weather.py`: rainfall flag, humidity, wind direction and speed, re-timed to the replay clock); the cloud cells are a stylized visualization, not radar imagery. "Rain incoming" is the time to the next `rainfall=1` sample divided by the field's recent lap pace.
+- Selecting a driver: the card's × closes the card but keeps the driver selected; tap the driver's list card or car again to reopen it; tap them once more with the card open, or tap empty track / circle, to deselect.
+
 ## Develop
 
 Needs Rust (wasm32-unknown-unknown), [wasm-pack](https://rustwasm.github.io/wasm-pack/), and Python 3.
