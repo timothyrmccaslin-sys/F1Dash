@@ -223,7 +223,7 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
 /* selected driver: the "middle" card */
 .spot {
   position: absolute; z-index: 20; right: 0.9rem; top: 3.5rem;
-  width: clamp(14.5rem, 21vw, 17.5rem); height: min(33rem, calc(100% - 4.5rem - var(--spot-reserve, 0px)));
+  width: clamp(14.5rem, 21vw, 17.5rem); height: min(33rem, calc(100% - 4.5rem));
   display: flex; flex-direction: column; overflow: hidden;
   border-radius: 18px; color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--car, #c00) 94%, #000) 0%, color-mix(in srgb, var(--car, #c00) 70%, #000) 100%);
@@ -374,7 +374,7 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
 .doppler {
   position: absolute; z-index: 15;
   right: var(--dop-r, 0.9rem); bottom: var(--dop-b, 0.9rem);
-  width: var(--dop-w, clamp(14.5rem, 21vw, 17.5rem)); aspect-ratio: 1.5; container-type: inline-size;
+  width: clamp(15.5rem, 25vw, 25rem); aspect-ratio: 1.5; container-type: inline-size;
   border-radius: 16px; overflow: hidden; pointer-events: none;
   background:
     linear-gradient(145deg, rgba(255,255,255,0.16) 0%, rgba(210,235,255,0.05) 34%, rgba(20,36,58,0.22) 100%),
@@ -387,7 +387,7 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
     0 0 0 1px rgba(255,255,255,0.06),
     inset 1px 1px 0 rgba(255,255,255,0.5),
     inset -1px -1px 0 rgba(0,0,0,0.18);
-  transition: right 0.25s ease, bottom 0.25s ease, width 0.25s ease;
+  transition: right 0.25s ease, bottom 0.25s ease;
 }
 .doppler::before {
   content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none;
@@ -502,7 +502,6 @@ h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.16em; text-transfor
   .spot-num { font-size: 1.7rem; top: 2.5rem; }
 
   .doppler { width: min(15rem, 62vw); }
-  .spot { --spot-reserve: 0px; }
   .layers-txt { display: none; }
   .layers-btn { padding: 0.45rem 0.55rem; }
   .disclaimer { font-size: 0.55rem; }
