@@ -1,11 +1,16 @@
 import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
-import { LiveFeed, LiveEngine, Geo, trackFromOutline, SIM, RELAY } from "./live.js";
+import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 
 const PACKS = [
-  { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json" },
+  { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json",
+    meta: "./data/drivers_meta.json", weather: "./data/weather.json" },
+  // ?track=yas previews Yas Marina (2025 Abu Dhabi race replay) with the same scenery, 3D and overlays
+  { id: "yas_marina_2025_race", alias: "yas", label: "2025 Abu Dhabi Grand Prix", url: "./data/yas_marina_2025_race.json", scenery: "./data/yas_marina_scenery.json",
+    meta: "./data/drivers_meta_yas_2025.json", weather: "./data/weather_yas_2025.json" },
 ];
+const TRACK_PARAM = new URLSearchParams(location.search).get("track");
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
@@ -1045,14 +1050,20 @@ function swapIn(b) {
   $("session-title").textContent = b.title;
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
 }
+let circuitReg = null;
 async function liveTrackFor(si) {
   const key = si?.Meeting?.Circuit?.Key;
   const year = Number((si?.StartDate || "").slice(0, 4)) || new Date().getFullYear();
-  const rp = live.replay;
-  if (key === 2) {
-    // Silverstone: reuse the replay pack's aligned outline + scenery (same F1 coordinate frame, /10 = metres)
-    return { track: rp.track, scenery: rp.scenery, pit: JSON.parse(rp.engine.pit_loss_json()), sectors: [28.55, 64.169] };
-  }
+  // circuits we ship a full treatment for (outline, ribbon, reference lap, pit loss and scenery),
+  // in the same F1 coordinate frame the live feed uses (Silverstone, Yas Marina)
+  try {
+    circuitReg ||= await fetch("./data/circuits.json").then((r) => r.json());
+    const c = circuitReg.circuits?.[key];
+    if (c) {
+      const scenery = c.scenery ? await fetch(c.scenery).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+      return { track: c.track, scenery, pit: c.pit, sectors: c.sectors };
+    }
+  } catch { /* fall through to the generic outline */ }
   try {
     const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${key}/${year}`);
     const c = await r.json();
@@ -1113,7 +1124,7 @@ function onLiveMessage(m) {
       if (ds.map((d) => d.n).join() !== state.drivers.map((d) => d.n).join()) swapIn({ ...live.replayLike(), drivers: ds });
     }
   } else if (m.type === "d" && live.lastSnap) {
-    for (const [t, d] of m.items) live.lastSnap[t] = d; // keep a usable snapshot until we switch in
+    for (const [t, d, rep] of m.items) live.lastSnap[t] = rep ? d : mergeState(live.lastSnap[t] ?? {}, d); // keep a usable snapshot until we switch in
   }
 }
 live.replayLike = () => ({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
@@ -1161,7 +1172,8 @@ function bindLive() {
 
 async function loadFirstAvailablePack() {
   const title = $("session-title");
-  for (const p of PACKS) {
+  const want = TRACK_PARAM ? PACKS.filter((p) => p.alias === TRACK_PARAM || p.id === TRACK_PARAM) : [];
+  for (const p of [...want, ...PACKS]) {
     try {
       const res = await fetch(p.url, { cache: "force-cache" });
       if (!res.ok) continue;
@@ -1187,8 +1199,8 @@ async function main() {
     ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
-  const weatherP = fetch("./data/weather.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const metaP = fetch("./data/drivers_meta.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const weatherP = fetch(pack.weather).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const metaP = fetch(pack.meta).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   engine.load_pack(text);
   engine.set_speed(4);
   engine.set_battle_zoom(false);

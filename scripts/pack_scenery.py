@@ -163,7 +163,7 @@ def fetch_dem(bbox, z=14):
     for ty in range(ty0, ty1 + 1):
         row = []
         for tx in range(tx0, tx1 + 1):
-            p = CACHE / f"terrarium_{z}_{tx}_{ty}.png"
+            p = CACHE / f"terrarium_{z}_{tx}_{ty}.png"  # tiles are keyed by x/y so they never collide
             if not p.exists():
                 p.write_bytes(http(TERRAIN.format(z=z, x=tx, y=ty)))
                 time.sleep(0.4)
@@ -319,6 +319,9 @@ def main():
     ap.add_argument("--bbox", required=True, help="south,west,north,east")
     ap.add_argument("--out", required=True)
     ap.add_argument("--margin", type=float, default=420.0)
+    ap.add_argument("--floor", type=float, default=None, help="clamp terrain at/above this height (m); hides sea-floor bathymetry on coastal circuits")
+    ap.add_argument("--smooth", type=int, default=2, help="terrain smoothing passes (more for flat circuits)")
+    ap.add_argument("--tag", default="", help="cache-file prefix for this circuit (keeps circuits' caches apart)")
     ap.add_argument("--gp-ways", default="Abbey,Farm Curve,Village,The Loop,Aintree,Wellington Straight,"
                     "Brooklands,Luffield,Woodcote,Copse,Maggotts,Becketts,Chapel Curve,Hangar Straight,"
                     "Stowe,Vale,Club,Hamilton Straight",
@@ -331,12 +334,12 @@ def main():
     pack = json.loads(Path(args.pack).read_text())
     outline = pack["outline"]
 
-    race = overpass(f'[out:json][timeout:60];way["highway"="raceway"]{bb};out geom;', "raceways.json")
+    race = overpass(f'[out:json][timeout:60];way["highway"="raceway"]{bb};out geom;', f"{args.tag}raceways.json")
     osm = overpass(
         "[out:json][timeout:160];("
         f'way["building"]{bb};way["highway"]{bb};way["natural"="water"]{bb};'
         f'way["landuse"]{bb};way["natural"="wood"]{bb};);out geom;',
-        "osm.json",
+        f"{args.tag}osm.json",
     )
     proj = LocalProj((s + n) / 2, (w + e) / 2)
 
@@ -427,10 +430,13 @@ def main():
     # light smoothing to avoid DEM stair-steps
     k = np.array([1, 4, 6, 4, 1], float)
     k /= k.sum()
-    for _ in range(2):
+    if args.floor is not None:
+        H = np.maximum(H, args.floor)
+    for _ in range(args.smooth):
         H = np.apply_along_axis(lambda v: np.convolve(np.pad(v, 2, mode="edge"), k, "valid"), 1, H)
         H = np.apply_along_axis(lambda v: np.convolve(np.pad(v, 2, mode="edge"), k, "valid"), 0, H)
     hmin, hmax = float(H.min()), float(H.max())
+    print("terrain percentiles 5/50/95:", np.percentile(H, [5, 50, 95]).round(1))
     print(f"terrain {hmin:.1f}..{hmax:.1f} m on {H.shape}")
     interval = 1.0 if hmax - hmin < 40 else 2.0
     contours = []

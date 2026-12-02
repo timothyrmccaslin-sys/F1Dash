@@ -87,7 +87,7 @@ def main():
                 if nbytes < 8000:
                     dest.unlink(missing_ok=True)
                     raise RuntimeError(f"optimized image too small ({nbytes} bytes)")
-                rec["photo"] = f"img/drivers/{n}.webp"
+                rec["photo"] = (img_dir.relative_to("web") if img_dir.parts[:1] == ("web",) else img_dir).as_posix() + f"/{n}.webp"
                 print(f"  {n} {rec['last']}: {size[0]}x{size[1]} {nbytes}B")
             except Exception as e:
                 print(f"  {n} {rec['last']}: FAILED {e}")

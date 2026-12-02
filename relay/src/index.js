@@ -1,14 +1,17 @@
 // F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
 // stream, fanned out to browser WebSockets through a Durable Object.
 import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession } from "./core.js";
-let SIM = null; // simulator recording, fetched on first use (keeps the Worker bundle small)
-async function loadSim(env) {
-  if (SIM) return SIM;
-  const url = env.SIM_URL || "https://raw.githubusercontent.com/timothyrmccaslin-sys/F1Dash/main/relay/sim/silverstone-2024.json";
-  const r = await fetch(url, { cf: { cacheTtl: 86400, cacheEverything: true } });
+const SIMS = new Map(); // simulator recordings by name, fetched on first use (keeps the Worker bundle small)
+const SIM_NAMES = ["silverstone-2024", "yas-2025"];
+async function loadSim(env, name) {
+  if (SIMS.has(name)) return SIMS.get(name);
+  if (!SIM_NAMES.includes(name)) throw new Error("unknown sim");
+  const base = env.SIM_BASE || "https://raw.githubusercontent.com/timothyrmccaslin-sys/F1Dash/main/relay/sim";
+  const r = await fetch(`${base}/${name}.json`, { cf: { cacheTtl: 86400, cacheEverything: true } });
   if (!r.ok) throw new Error(`sim recording ${r.status}`);
-  SIM = await r.json();
-  return SIM;
+  const j = await r.json();
+  SIMS.set(name, j);
+  return j;
 }
 
 const UA = "BestHTTP";
@@ -134,7 +137,7 @@ export default {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024&speed=4&lap=10", "/probe"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10", "/probe"] });
     if (url.pathname === "/status") return json(req, env, await liveStatus());
     if (url.pathname === "/health") {
       const hub = env.HUB.get(env.HUB.idFromName("live"));
@@ -342,7 +345,9 @@ export class LiveHub {
 
   // ---------------------------------------------------------------- simulator
   async startSim(ws, url) {
-    try { await loadSim(this.env); } catch (e) { this.send(ws, { type: "error", error: String(e) }); return; }
+    const name = url.searchParams.get("sim");
+    let SIM;
+    try { SIM = await loadSim(this.env, name); } catch (e) { this.send(ws, { type: "error", error: String(e) }); return; }
     const ev = SIM.events;
     const speed = Math.max(0.25, Math.min(16, Number(url.searchParams.get("speed")) || 1));
     let t = SIM.meta.start - 20_000;
@@ -357,9 +362,10 @@ export class LiveHub {
       const [, topic, d] = ev[i];
       state[topic] = merge(state[topic] ?? {}, d);
     }
-    this.sim = { i, t, speed, wall: Date.now() };
+    this.sim = { i, t, speed, wall: Date.now(), data: SIM };
     ws.serializeAttachment({ sim: true, speed });
-    const st = { live: true, streaming: "Simulated", session: { key: 9558, type: "Race", name: "Race", meeting: "British Grand Prix", circuitKey: 2, circuit: "Silverstone" }, sim: SIM.meta };
+    const m = SIM.meta;
+    const st = { live: true, streaming: "Simulated", session: { key: m.sessionKey, type: "Race", name: "Race", meeting: m.meeting, circuitKey: m.circuitKey, circuit: m.circuit }, sim: m };
     this.send(ws, { type: "hello", mode: "sim", status: st, now: Date.now(), speed });
     this.send(ws, { type: "snap", clock: SIM.meta.t0 + t, state });
     await this.ctx.storage.setAlarm(Date.now() + 500);
@@ -367,7 +373,8 @@ export class LiveHub {
 
   async simTick() {
     const s = this.sim;
-    if (!SIM) return;
+    if (!s) return;
+    const SIM = s.data;
     const socks = this.clients();
     if (!s || !socks.length) { this.sim = null; return; }
     const now = Date.now();

@@ -310,7 +310,7 @@ export class LiveEngine {
       if (!isObj(d) || !d.Tla) continue;
       const n = Number(k);
       const rp = this.meta[n] && this.meta[n].tla === d.Tla ? this.meta[n] : null; // same driver as the replay pack
-      const local = this.localPhotos[d.Reference] || rp?.photo || null;
+      const local = d.HeadshotLocal || this.localPhotos[d.Reference] || rp?.photo || null;
       out.push({ n, tla: d.Tla, name: d.BroadcastName || d.FullName || d.Tla, team: d.TeamName || "", color: (d.TeamColour || "888888").replace("#", ""),
         first: d.FirstName || rp?.first || "", last: d.LastName || rp?.last || "", cc: d.CountryCode || rp?.cc || COUNTRY_BY_TLA[d.Tla] || "", photo: local || d.HeadshotUrl || "" });
     }

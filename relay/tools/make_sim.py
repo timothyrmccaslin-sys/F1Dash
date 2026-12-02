@@ -7,13 +7,26 @@ in the same shape F1's live feed uses (TimingData, TimingAppData, LapCount,
 TrackStatus, RaceControlMessages, WeatherData, DriverList, SessionInfo...).
 Output: relay/sim/silverstone-2024.json  {meta, events:[[tMs, topic, delta], ...]}
 """
-import json, os
+import argparse, json, os
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-P = json.load(open(os.path.join(ROOT, "web/data/silverstone_2024_race.json")))
-W = json.load(open(os.path.join(ROOT, "web/data/weather.json")))
-M = json.load(open(os.path.join(ROOT, "web/data/drivers_meta.json")))
+ap = argparse.ArgumentParser()
+ap.add_argument("--pack", default="web/data/silverstone_2024_race.json")
+ap.add_argument("--weather", default="web/data/weather.json")
+ap.add_argument("--meta", default="web/data/drivers_meta.json")
+ap.add_argument("--name", default="silverstone-2024")
+ap.add_argument("--meeting", default="British Grand Prix")
+ap.add_argument("--official", default="FORMULA 1 QATAR AIRWAYS BRITISH GRAND PRIX 2024")
+ap.add_argument("--circuit-key", type=int, default=2)
+ap.add_argument("--country", default="GBR,Great Britain,2")
+ap.add_argument("--gmt", default="01:00:00")
+ap.add_argument("--number", type=int, default=12)
+A = ap.parse_args()
+P = json.load(open(os.path.join(ROOT, A.pack)))
+W = json.load(open(os.path.join(ROOT, A.weather)))
+M = json.load(open(os.path.join(ROOT, A.meta)))
+CC = A.country.split(",")
 T0 = P["t0"]
 ev = []
 
@@ -29,16 +42,19 @@ def add(t, topic, d):
 
 TOTAL = max(l["lap"] for l in P["laps"] if l["lap"])
 start = min(l["t"] for l in P["laps"])
-add(-60000, "SessionInfo", {"Meeting": {"Key": 1240, "Name": "British Grand Prix", "OfficialName": "FORMULA 1 QATAR AIRWAYS BRITISH GRAND PRIX 2024", "Location": "Silverstone", "Number": 12,
-    "Country": {"Key": 2, "Code": "GBR", "Name": "Great Britain"}, "Circuit": {"Key": 2, "ShortName": "Silverstone"}},
-    "SessionStatus": "Inactive", "ArchiveStatus": {"Status": "Generating"}, "Key": 9558, "Type": "Race", "Name": "Race",
-    "StartDate": "2024-07-07T15:00:00", "EndDate": "2024-07-07T17:00:00", "GmtOffset": "01:00:00", "Path": "2024/2024-07-07_British_Grand_Prix/2024-07-07_Race/"})
+S = P["session"]
+_h, _m = (int(x) for x in A.gmt.split(":")[:2])
+LOCAL = datetime.fromtimestamp(datetime.fromisoformat(S["start"]).timestamp() + _h * 3600 + _m * 60, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")  # F1 StartDate is local time
+add(-60000, "SessionInfo", {"Meeting": {"Key": S["meetingKey"], "Name": A.meeting, "OfficialName": A.official, "Location": S["location"], "Number": A.number,
+    "Country": {"Key": int(CC[2]), "Code": CC[0], "Name": CC[1]}, "Circuit": {"Key": A.circuit_key, "ShortName": S["circuit"]}},
+    "SessionStatus": "Inactive", "ArchiveStatus": {"Status": "Generating"}, "Key": S["key"], "Type": "Race", "Name": "Race",
+    "StartDate": LOCAL, "EndDate": LOCAL, "GmtOffset": A.gmt, "Path": ""})
 dl = {}
 for i, d in enumerate(P["drivers"]):
     m = M["drivers"].get(str(d["n"]), {})
     dl[str(d["n"])] = {"RacingNumber": str(d["n"]), "BroadcastName": d["name"], "FullName": f'{m.get("first","")} {m.get("last","").upper()}'.strip(),
         "Tla": d["tla"], "Line": i + 1, "TeamName": d["team"], "TeamColour": d["color"], "FirstName": m.get("first", ""),
-        "LastName": m.get("last", ""), "CountryCode": m.get("cc", "")}
+        "LastName": m.get("last", ""), "CountryCode": m.get("cc", ""), "HeadshotLocal": m.get("photo", "")}
 add(-60000, "DriverList", dl)
 add(-60000, "TrackStatus", {"Status": "1", "Message": "AllClear"})
 add(-60000, "LapCount", {"CurrentLap": 1, "TotalLaps": TOTAL})
@@ -180,8 +196,8 @@ add(end - 60000, "SessionStatus", {"Status": "Finished"})
 for t in range(0, end, 30000):
     add(t, "Heartbeat", {"Utc": utc(t)})
 ev.sort(key=lambda e: e[0])
-meta = {"name": "silverstone-2024", "label": "2024 British Grand Prix · Race (simulated feed)", "t0": T0, "start": start, "end": end,
+meta = {"name": A.name, "label": f'{S["year"]} {A.meeting} · Race (simulated feed)', "circuitKey": A.circuit_key, "circuit": S["circuit"], "meeting": A.meeting, "sessionKey": S["key"], "t0": T0, "start": start, "end": end,
         "source": "Re-created from the F1Dash OpenF1 pack (CC BY-NC-SA 4.0) in F1 live-timing topic shape"}
-out = os.path.join(ROOT, "relay/sim/silverstone-2024.json")
+out = os.path.join(ROOT, f"relay/sim/{A.name}.json")
 json.dump({"meta": meta, "events": ev}, open(out, "w"), separators=(",", ":"))
 print(out, len(ev), os.path.getsize(out))
