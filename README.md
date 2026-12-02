@@ -28,6 +28,7 @@ This is a fan project. It is **not affiliated with, endorsed by, or associated w
     --bbox 52.050,-1.045,52.092,-0.985 --out web/data/silverstone_scenery.json
   ```
 - FastF1 and Jolpica are scaffolded for later historical / same-track comparisons.
+- Driver cards (`web/data/drivers_meta.json`, built by `scripts/pack_drivers.py`): first/last name and `country_code` from the OpenF1 drivers endpoint plus per-lap times from the race pack. Headshots are **not** stored in the repo; the app hot-links OpenF1's `headshot_url` (F1 media CDN) at runtime, caches them in the service worker image cache, and falls back to initials. No official F1 or team logos are used (team-colour emblem with a short code instead). Fonts: self-hosted [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) (SIL OFL 1.1, `web/fonts/OFL-BarlowCondensed.txt`).
 
 ## Develop
 

@@ -17,6 +17,8 @@ const state = {
   scenery: null,
   trackView: null,
   tilt3d: true,
+  laps: new Map(),
+  inset: [0, 0],
   session: null,
   view: "track", // track | circle
   theme: "dark",
@@ -278,6 +280,32 @@ function measureStride() {
   $("standings").style.height = `${tower.cards.size * tower.stride + 6}px`;
 }
 
+const COUNTRY2 = { NED: "NL", USA: "US", AUS: "AU", GBR: "GB", FRA: "FR", MEX: "MX", ESP: "ES", MON: "MC", CAN: "CA", DEN: "DK", JPN: "JP", THA: "TH", CHN: "CN", GER: "DE", FIN: "FI", ITA: "IT", BRA: "BR", AUT: "AT", SUI: "CH", POL: "PL", NZL: "NZ", ARG: "AR", BEL: "BE", RUS: "RU", SWE: "SE", IND: "IN", IDN: "ID", UAE: "AE" };
+const TEAM_SHORT = { "Red Bull Racing": "RBR", Mercedes: "MER", Ferrari: "FER", McLaren: "MCL", "Aston Martin": "AMR", Alpine: "ALP", Williams: "WIL", RB: "RB", "Kick Sauber": "SAU", "Haas F1 Team": "HAAS" };
+let regionNames = null;
+function countryOf(cc) {
+  const a2 = COUNTRY2[cc];
+  if (!a2) return { flag: "", name: cc || "" };
+  const flag = String.fromCodePoint(...[...a2].map((ch) => 0x1f1a5 + ch.charCodeAt(0)));
+  try {
+    regionNames ||= new Intl.DisplayNames(["en"], { type: "region" });
+    return { flag, name: regionNames.of(a2) || cc };
+  } catch {
+    return { flag, name: cc };
+  }
+}
+/** F1 media CDN headshot at a given width ("2col" ~206px, "4col" ~432px) */
+function photoUrl(d, cols) {
+  if (!d?.photo) return "";
+  return d.photo.replace(/\.transform\/[^/]+\/image\.png$/, "") + `.transform/${cols}/image.png`;
+}
+function initials(d) {
+  return ((d.first?.[0] || "") + (d.last?.[0] || "")).toUpperCase() || d.tla.slice(0, 2);
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
 function ensureCards() {
   if (tower.ready || !state.drivers.length) return;
   const ol = $("standings");
@@ -288,14 +316,25 @@ function ensureCards() {
     li.className = "card";
     li.dataset.n = String(d.n);
     li.style.setProperty("--car", `#${d.color}`);
-    li.innerHTML = `<span class="pos">–</span>
-      <span class="chip">
-        <span class="tla">${d.tla}</span>
+    const src = photoUrl(d, "2col");
+    li.innerHTML = `<div class="c-strip">
+        <span class="tla">${esc(d.tla)}</span>
+        <span class="c-lap">LAP <span class="lapn">–</span></span>
         <span class="tyre" hidden></span>
         <span class="badge" hidden></span>
-      </span>
-      <span class="intv">—</span>
-      <span class="gap">—</span>`;
+        <span class="c-tab"><span class="pos">–</span></span>
+      </div>
+      <div class="c-body">
+        <div class="c-time">
+          <span class="c-lbl">Interval</span>
+          <span class="intv">—</span>
+          <span class="c-sub">To leader <span class="gap">—</span></span>
+        </div>
+        <div class="c-photo"><span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" crossorigin="anonymous" src="${esc(src)}">` : ""}</div>
+        <div class="c-id"><span class="num">${d.n}</span><span class="team">${esc(d.team || "")}</span></div>
+      </div>`;
+    const img = li.querySelector("img");
+    if (img) img.addEventListener("error", () => img.remove());
     ol.appendChild(li);
     tower.cards.set(d.n, { el: li, slot: -1, shownPos: 0 });
   }
@@ -319,6 +358,10 @@ function stableCars(scene) {
     if (pa !== pb) return pa - pb;
     return a.n - b.n;
   });
+}
+
+function setText(el, s) {
+  if (el && el.textContent !== s) el.textContent = s;
 }
 
 function updateCardContent(c) {
@@ -354,8 +397,15 @@ function updateCardContent(c) {
   }
   const intv = el.querySelector(".intv");
   const gap = el.querySelector(".gap");
-  if (intv) intv.textContent = fmtGap(leader ? -1 : c.intS, 0, leader);
-  if (gap) gap.textContent = fmtGap(c.gapS, down, leader);
+  const lblI = el.querySelector(".c-lbl");
+  const sub = el.querySelector(".c-sub");
+  const lapEl = el.querySelector(".lapn");
+  const lapNow = String(state.lastScene?.lap || "–");
+  if (lapEl && lapEl.textContent !== lapNow) lapEl.textContent = lapNow;
+  setText(intv, leader ? "LEADER" : fmtGap(c.intS, 0, false));
+  setText(gap, leader ? "" : fmtGap(c.gapS, down, false));
+  if (lblI) setText(lblI, leader ? "Race lead" : "Interval");
+  if (sub) sub.style.visibility = leader ? "hidden" : "";
   if (!el.getAnimations().length) {
     rec.shownPos = c.spos || c.pos;
     const posEl = el.querySelector(".pos");
@@ -569,6 +619,129 @@ function renderTower(scene) {
   tower.lastT = t;
 }
 
+// ---- selected-driver card ------------------------------------------------
+const spot = { n: 0, shown: "", el: null, q: {} };
+function fmtLapTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = (sec - m * 60).toFixed(3).padStart(6, "0");
+  return `${m}:${s}`;
+}
+function lastLapOf(n, tMs) {
+  const arr = state.laps.get(n);
+  if (!arr) return null;
+  let best = null;
+  for (const l of arr) {
+    if (l[1] <= tMs) best = l; else break;
+  }
+  return best;
+}
+function splitGap(s) {
+  const i = s.lastIndexOf(".");
+  return i > 0 ? [s.slice(0, i), s.slice(i)] : [s, ""];
+}
+function ensureSpot() {
+  if (spot.el) return spot.el;
+  const el = $("spot");
+  el.innerHTML = `<button class="spot-x" type="button" aria-label="Close driver card">×</button>
+    <div class="spot-hero">
+      <span class="spot-ini"></span>
+      <img class="spot-img" alt="" decoding="async" crossorigin="anonymous" hidden>
+      <span class="spot-pos"></span>
+      <span class="spot-num"></span>
+    </div>
+    <div class="spot-times">
+      <span class="s-lbl s-biglbl">Gap to leader</span>
+      <div class="s-big"><span class="s-int">—</span><span class="s-ms"></span></div>
+      <div class="s-row"><span class="s-lbl">Interval</span><span class="s-v s-intv">—</span></div>
+      <div class="s-row"><span class="s-lbl">Last lap</span><span class="s-v s-last">—</span></div>
+    </div>
+    <div class="spot-id">
+      <div class="s-name"><span class="s-first"></span><span class="s-last-name"></span></div>
+      <div class="s-team"><span class="s-emblem"></span><span class="s-teamname"></span></div>
+      <div class="s-ctry"><span class="s-flag"></span><span class="s-cname"></span></div>
+    </div>`;
+  const img = el.querySelector(".spot-img");
+  img.addEventListener("error", () => { img.hidden = true; });
+  img.addEventListener("load", () => { img.hidden = false; });
+  el.querySelector(".spot-x").addEventListener("click", () => state.engine.set_selected(0));
+  spot.el = el;
+  return el;
+}
+function renderSpot(scene) {
+  const el = ensureSpot();
+  const n = state.engine.selected();
+  const c = n ? scene.cars.find((x) => x.n === n) : null;
+  const d = c ? state.driverByN.get(n) : null;
+  if (!c || !d) {
+    if (spot.n) {
+      spot.n = 0;
+      el.classList.remove("open");
+      el.setAttribute("aria-hidden", "true");
+    }
+    return;
+  }
+  if (spot.n !== n) {
+    spot.n = n;
+    spot.q = {};
+    el.style.setProperty("--car", `#${d.color}`);
+    const r = parseInt(d.color.slice(0, 2), 16), g = parseInt(d.color.slice(2, 4), 16), b = parseInt(d.color.slice(4, 6), 16);
+    el.style.setProperty("--on-car", (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 ? "#0b0c0e" : "#ffffff");
+    el.querySelector(".spot-ini").textContent = initials(d);
+    const img = el.querySelector(".spot-img");
+    const src = photoUrl(d, "4col");
+    img.hidden = true;
+    if (src) img.src = src; else img.removeAttribute("src");
+    el.querySelector(".spot-num").textContent = d.n;
+    el.querySelector(".s-first").textContent = (d.first || d.name.split(" ")[0] || "").toUpperCase();
+    el.querySelector(".s-last-name").textContent = (d.last || d.name.split(" ").slice(1).join(" ")).toUpperCase();
+    el.querySelector(".s-emblem").textContent = TEAM_SHORT[d.team] || (d.team || "").slice(0, 3).toUpperCase();
+    el.querySelector(".s-teamname").textContent = d.team || "";
+    const ct = countryOf(d.cc);
+    el.querySelector(".s-flag").textContent = ct.flag;
+    el.querySelector(".s-cname").textContent = ct.name;
+    el.classList.add("open");
+    el.setAttribute("aria-hidden", "false");
+  }
+  const down = c.sdown ?? c.down;
+  const leader = (c.spos || c.pos) === 1 && down === 0;
+  const q = spot.q;
+  const set = (k, sel, s) => {
+    if (q[k] === s) return;
+    q[k] = s;
+    el.querySelector(sel).textContent = s;
+  };
+  set("pos", ".spot-pos", `P${c.spos || c.pos}`);
+  if (leader) {
+    set("int", ".s-int", "LEADER");
+    set("ms", ".s-ms", "");
+    set("intv", ".s-intv", "—");
+  } else {
+    const [a, ms] = splitGap(fmtGap(c.gapS, down, false));
+    set("int", ".s-int", a);
+    set("ms", ".s-ms", ms);
+    set("intv", ".s-intv", fmtGap(c.intS, 0, false));
+  }
+  const ll = lastLapOf(n, scene.t);
+  set("last", ".s-last", ll ? fmtLapTime(ll[2]) + (ll[3] ? " · PIT" : "") : "—");
+}
+
+/** keep the track clear of the card: ease a right/bottom inset into the map */
+function updateInset() {
+  const stage = document.querySelector(".stage");
+  let tr = 0, tb = 0;
+  if (spot.n && state.view === "track") {
+    const s = $("spot").getBoundingClientRect(), st = stage.getBoundingClientRect();
+    if (s.width > st.width * 0.7) tb = Math.max(0, st.bottom - s.top);
+    else tr = Math.max(0, st.right - s.left);
+  }
+  const k = 0.2, i = state.inset;
+  i[0] += (tr - i[0]) * k;
+  i[1] += (tb - i[1]) * k;
+  if (Math.abs(i[0] - tr) < 0.5) i[0] = tr;
+  if (Math.abs(i[1] - tb) < 0.5) i[1] = tb;
+  if (state.trackView) state.trackView.inset = [i[0], i[1]];
+}
+
 function renderChrome(scene) {
   const st = scene.status || "GREEN";
   const pill = $("status-pill");
@@ -597,6 +770,8 @@ function loop(ts) {
   }
   state.lastScene = scene;
   adaptQuality(ts);
+  renderSpot(scene);
+  updateInset();
   render();
   renderTower(scene);
   renderChrome(scene);
@@ -676,6 +851,7 @@ function bind() {
     const n = Number(li.dataset.n);
     const cur = state.engine.selected();
     state.engine.set_selected(cur === n ? 0 : n);
+    if (cur !== n && window.matchMedia("(max-width: 860px)").matches) $("tower").classList.remove("open");
   });
   $("theme").addEventListener("change", (ev) => {
     const [color, ...rest] = ev.target.value.split("|");
@@ -739,6 +915,7 @@ async function main() {
     ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
+  const metaP = fetch("./data/drivers_meta.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   engine.load_pack(text);
   engine.set_speed(4);
   engine.set_battle_zoom(false);
@@ -746,6 +923,12 @@ async function main() {
   const session = JSON.parse(engine.session_json());
   state.session = session;
   state.drivers = JSON.parse(engine.drivers_json());
+  const meta = await metaP;
+  for (const d of state.drivers) {
+    const m = meta?.drivers?.[d.n];
+    if (m) Object.assign(d, { first: m.first, last: m.last, cc: m.cc, photo: m.photo });
+  }
+  for (const [n, arr] of Object.entries(meta?.laps || {})) state.laps.set(Number(n), arr);
   state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
   state.track = JSON.parse(engine.track_json());
   sceneryP.then((sc) => {

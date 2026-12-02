@@ -316,11 +316,13 @@ export class TrackView {
     const css = Math.max(1, canvas.getBoundingClientRect().width);
     const dpr = w / css;
     const padT = 58 * dpr, pad = 22 * dpr;
-    const vw = Math.max(1, w - pad * 2), vh = Math.max(1, h - padT - pad);
+    const ins = this.inset || [0, 0];
+    const vw = Math.max(1, w - pad * 2 - ins[0] * dpr), vh = Math.max(1, h - padT - pad - ins[1] * dpr);
     this.yawC = Math.cos(this.yaw);
     this.yawS = Math.sin(this.yaw);
     this.tc = this.tiltCos();
-    this.chooseYaw(vw, vh);
+    // orientation is chosen for the full stage so opening the driver card never spins the map
+    this.chooseYaw(Math.max(1, w - pad * 2), Math.max(1, h - padT - pad));
     this.yawC = Math.cos(this.yaw);
     this.yawS = Math.sin(this.yaw);
     const bx = this.fitBox;
