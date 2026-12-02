@@ -28,7 +28,7 @@ This is a fan project. It is **not affiliated with, endorsed by, or associated w
     --bbox 52.050,-1.045,52.092,-0.985 --out web/data/silverstone_scenery.json
   ```
 - FastF1 and Jolpica are scaffolded for later historical / same-track comparisons.
-- Driver cards (`web/data/drivers_meta.json`, built by `scripts/pack_drivers.py`): first/last name and `country_code` from the OpenF1 drivers endpoint plus per-lap times from the race pack. Headshots are **not** stored in the repo; the app hot-links OpenF1's `headshot_url` (F1 media CDN) at runtime, caches them in the service worker image cache, and falls back to initials. No official F1 or team logos are used (team-colour emblem with a short code instead). Fonts: self-hosted [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) (SIL OFL 1.1, `web/fonts/OFL-BarlowCondensed.txt`).
+- Driver cards (`web/data/drivers_meta.json`, built by `scripts/pack_drivers.py`): first/last name and `country_code` from the OpenF1 drivers endpoint plus per-lap times from the race pack. Headshots are downloaded from the F1 media CDN URL OpenF1 returns (the current image for that driver id) and stored locally as WebP in `web/img/drivers/` (built by the same script). Images are © Formula 1, used here only for this unofficial non-commercial fan project. The app serves those local files and falls back to initials only if a file is missing. No official F1 or team logos are used (team-colour emblem with a short code instead). Fonts: self-hosted [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) (SIL OFL 1.1, `web/fonts/OFL-BarlowCondensed.txt`).
 
 ## Develop
 
@@ -47,4 +47,4 @@ python3 -m http.server 8765 --directory docs
 
 ## Licence
 
-Application code is MIT (see `LICENSE`). OpenF1 data, TUM track geometry, OpenStreetMap data and terrain tiles keep their own licences, as noted above.
+Application code is MIT (see `LICENSE`). OpenF1 data, TUM track geometry, OpenStreetMap data, terrain tiles and Formula 1 driver photographs keep their own licences, as noted above.

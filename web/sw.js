@@ -1,5 +1,4 @@
-const CACHE = "f1dash-v12";
-const IMG_CACHE = "f1dash-img-v1";
+const CACHE = "f1dash-v13";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -12,6 +11,26 @@ const PRECACHE = [
   "./fonts/BarlowCondensed-600.woff2",
   "./fonts/BarlowCondensed-700.woff2",
   "./fonts/BarlowCondensed-800.woff2",
+  "./img/drivers/1.webp",
+  "./img/drivers/2.webp",
+  "./img/drivers/3.webp",
+  "./img/drivers/4.webp",
+  "./img/drivers/10.webp",
+  "./img/drivers/11.webp",
+  "./img/drivers/14.webp",
+  "./img/drivers/16.webp",
+  "./img/drivers/18.webp",
+  "./img/drivers/20.webp",
+  "./img/drivers/22.webp",
+  "./img/drivers/23.webp",
+  "./img/drivers/24.webp",
+  "./img/drivers/27.webp",
+  "./img/drivers/31.webp",
+  "./img/drivers/44.webp",
+  "./img/drivers/55.webp",
+  "./img/drivers/63.webp",
+  "./img/drivers/77.webp",
+  "./img/drivers/81.webp",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -29,7 +48,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE && k !== IMG_CACHE).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -37,19 +56,6 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  // driver headshots (F1 media CDN, hot-linked): cache-first, kept across app updates
-  if (url.hostname === "media.formula1.com") {
-    e.respondWith(
-      caches.open(IMG_CACHE).then(async (c) => {
-        const hit = await c.match(e.request);
-        if (hit) return hit;
-        const res = await fetch(e.request);
-        if (res && (res.ok || res.type === "opaque")) c.put(e.request, res.clone());
-        return res;
-      })
-    );
-    return;
-  }
   if (url.origin !== location.origin) return;
   // App shell: cache-first. Data packs: stale-while-revalidate.
   e.respondWith(

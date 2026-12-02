@@ -294,10 +294,9 @@ function countryOf(cc) {
     return { flag, name: cc };
   }
 }
-/** F1 media CDN headshot at a given width ("2col" ~206px, "4col" ~432px) */
-function photoUrl(d, cols) {
-  if (!d?.photo) return "";
-  return d.photo.replace(/\.transform\/[^/]+\/image\.png$/, "") + `.transform/${cols}/image.png`;
+/** Local headshot path from drivers_meta.json, or empty for the initials fallback. */
+function photoUrl(d) {
+  return d?.photo || "";
 }
 function initials(d) {
   return ((d.first?.[0] || "") + (d.last?.[0] || "")).toUpperCase() || d.tla.slice(0, 2);
@@ -316,7 +315,7 @@ function ensureCards() {
     li.className = "card";
     li.dataset.n = String(d.n);
     li.style.setProperty("--car", `#${d.color}`);
-    const src = photoUrl(d, "2col");
+    const src = photoUrl(d);
     li.innerHTML = `<div class="c-strip">
         <span class="tla">${esc(d.tla)}</span>
         <span class="c-lap">LAP <span class="lapn">–</span></span>
@@ -330,7 +329,7 @@ function ensureCards() {
           <span class="intv">—</span>
           <span class="c-sub">To leader <span class="gap">—</span></span>
         </div>
-        <div class="c-photo"><span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" crossorigin="anonymous" src="${esc(src)}">` : ""}</div>
+        <div class="c-photo"><span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" src="${esc(src)}">` : ""}</div>
         <div class="c-id"><span class="num">${d.n}</span><span class="team">${esc(d.team || "")}</span></div>
       </div>`;
     const img = li.querySelector("img");
@@ -645,7 +644,7 @@ function ensureSpot() {
   el.innerHTML = `<button class="spot-x" type="button" aria-label="Close driver card">×</button>
     <div class="spot-hero">
       <span class="spot-ini"></span>
-      <img class="spot-img" alt="" decoding="async" crossorigin="anonymous" hidden>
+      <img class="spot-img" alt="" decoding="async" hidden>
       <span class="spot-pos"></span>
       <span class="spot-num"></span>
     </div>
@@ -688,7 +687,7 @@ function renderSpot(scene) {
     el.style.setProperty("--on-car", (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 ? "#0b0c0e" : "#ffffff");
     el.querySelector(".spot-ini").textContent = initials(d);
     const img = el.querySelector(".spot-img");
-    const src = photoUrl(d, "4col");
+    const src = photoUrl(d);
     img.hidden = true;
     if (src) img.src = src; else img.removeAttribute("src");
     el.querySelector(".spot-num").textContent = d.n;
