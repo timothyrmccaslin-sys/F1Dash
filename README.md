@@ -12,7 +12,7 @@ This is a fan project. It is **not affiliated with, endorsed by, or associated w
 
 - Replay of the **2024 British Grand Prix** at Silverstone
 - Timing tower with interval and gap to leader, team colours, tyre compound, and `+N` for lapped cars
-- Time-mapped track with 0.2 / 0.5 / 1.0 s gap ticks and battle zoom
+- Time-mapped track with team-colour car markers (solid dot, clear gap, hard outer ring) and battle zoom
 - True-GPS toggle
 - Circle of Doom with pit-now window and SC / VSC pit-loss marks, calibrated from OpenF1 pit data
 - Team-colour theme for the chrome; driver cards keep their own constructor colour

@@ -4,7 +4,7 @@
 // heights by sin(tilt)). It is affine, so everything static (terrain mesh,
 // contours, buildings, the track and its edge glow) is rendered once into an
 // oversized cache canvas and re-used with a cheap scale/translate while the
-// camera moves. Only the per-car light, gap ticks and cars draw every frame.
+// camera moves. Only the per-car light and cars draw every frame.
 
 import { GLScene } from "./glscene.js";
 
@@ -873,33 +873,6 @@ export class TrackView {
     ctx.restore();
   }
 
-  drawTicks(ctx, scene) {
-    const T = this.T;
-    const TICK_SECS = [0.2, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3];
-    (scene.ticks || []).forEach((t, i) => {
-      const len = (t.k === 2 ? 13 : t.k === 1 ? 10 : 7) * T.dpr;
-      const z = this.z(t.x, t.y) + 0.6 + (this.gls ? this.TRACK_RAISE : 0);
-      const [x, y] = this.px(t.x, t.y, z);
-      const q = this.px(t.x + t.nx, t.y + t.ny, z);
-      let ux = q[0] - x, uy = q[1] - y;
-      const ul = Math.hypot(ux, uy) || 1;
-      ux /= ul; uy /= ul;
-      ctx.beginPath();
-      ctx.moveTo(x - ux * len, y - uy * len);
-      ctx.lineTo(x + ux * len, y + uy * len);
-      ctx.strokeStyle = t.k === 2 ? "rgba(255,255,255,0.95)" : t.k === 1 ? "rgba(225,232,245,0.8)" : "rgba(210,218,232,0.5)";
-      ctx.lineWidth = (t.k === 2 ? 2 : 1.2) * T.dpr;
-      ctx.stroke();
-      if (t.k >= 1 && TICK_SECS[i] != null) {
-        ctx.fillStyle = "rgba(236,240,248,0.9)";
-        ctx.font = `600 ${Math.round(11 * T.dpr)}px Barlow, sans-serif`;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(TICK_SECS[i] + "s", x + ux * (len + 4 * T.dpr), y + uy * (len + 4 * T.dpr));
-      }
-    });
-  }
-
   /** Spatial index of building blocks (world footprints + roof height). */
   occluders() {
     if (this._occ !== undefined) return this._occ;
@@ -945,29 +918,59 @@ export class TrackView {
     return false;
   }
 
-  dotSprite(hex) {
-    if (!this.dotSprites) this.dotSprites = new Map();
-    let c = this.dotSprites.get(hex);
-    if (!c) {
-      const S = 64;
-      c = document.createElement("canvas");
-      c.width = c.height = S;
-      const g = c.getContext("2d");
-      const r = parseInt(hex.slice(0, 2), 16), gg = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
-      const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-      gr.addColorStop(0, `rgba(${r},${gg},${b},0.55)`);
-      gr.addColorStop(0.35, `rgba(${r},${gg},${b},0.22)`);
-      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
-      g.fillStyle = gr;
-      g.fillRect(0, 0, S, S);
-      this.dotSprites.set(hex, c);
-    }
+  /**
+   * Cached marker: a slightly soft, glowing team-colour disc, a clear empty
+   * gap, and a distinct same-colour ring with a hint of softness — matching
+   * the close-up, not a hard diagram and not a filled halo.
+   */
+  markerSprite(hex) {
+    if (!this._markers) this._markers = new Map();
+    let c = this._markers.get(hex);
+    if (c) return c;
+    const S = 192, cx = S / 2, cy = S / 2, Ro = S * 0.40;
+    const tRing = Ro * 0.22, dot = Ro * 0.52, mid = Ro - tRing / 2;
+    const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    c = document.createElement("canvas");
+    c.width = c.height = S;
+    const x = c.getContext("2d");
+    // tight bloom around the ring only — must not wash the gap
+    x.save();
+    x.shadowColor = `rgba(${r},${g},${b},0.7)`;
+    x.shadowBlur = tRing * 0.85;
+    x.beginPath();
+    x.arc(cx, cy, mid, 0, Math.PI * 2);
+    x.lineWidth = tRing;
+    x.strokeStyle = `rgba(${r},${g},${b},0.95)`;
+    x.stroke();
+    x.restore();
+    // the distinct ring stroke, slightly soft at the edge
+    x.beginPath();
+    x.arc(cx, cy, mid, 0, Math.PI * 2);
+    x.lineWidth = tRing * 1.15;
+    x.strokeStyle = `rgba(${r},${g},${b},0.45)`;
+    x.stroke();
+    x.beginPath();
+    x.arc(cx, cy, mid, 0, Math.PI * 2);
+    x.lineWidth = tRing;
+    x.strokeStyle = `rgb(${r},${g},${b})`;
+    x.stroke();
+    // solid disc, slightly luminous in the middle, soft rim; no white speck
+    const lr = Math.min(255, r + 36), lg = Math.min(255, g + 36), lb = Math.min(255, b + 36);
+    const grd = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
+    grd.addColorStop(0, `rgb(${lr},${lg},${lb})`);
+    grd.addColorStop(0.72, `rgb(${r},${g},${b})`);
+    grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    x.beginPath();
+    x.arc(cx, cy, dot, 0, Math.PI * 2);
+    x.fillStyle = grd;
+    x.fill();
+    this._markers.set(hex, c);
     return c;
   }
 
   /**
-   * Cars as the reference's markers: a small solid dot on the asphalt plus a
-   * larger soft ring around it that spills past the track edges. Hidden when a
+   * Cars as a filled team-colour dot, a clear gap, and a same-colour ring
+   * that sits on the ground and spills past both track edges. Hidden when a
    * building stands between the car and the camera.
    */
   drawCars(ctx, scene, opts) {
@@ -977,77 +980,65 @@ export class TrackView {
     const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
     const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
     const sq = Math.max(0.5, this.tc);
-    const ringR = Math.min(26 * T.dpr, Math.max(9 * T.dpr, 11 * T.scale));
-    const dotR = Math.min(6 * T.dpr, Math.max(3.3 * T.dpr, 2.6 * T.scale));
+    // Outer radius to the outside of the ring (plus a little padding for the
+    // ring's soft edge). Floor is high enough that the dot, the gap and the
+    // ring all resolve at full view; 11 m in world space keeps the ring wider
+    // than the ribbon once you zoom in.
+    const outerR = Math.min(28 * T.dpr, Math.max(11 * T.dpr, 11 * T.scale));
     const labels = T.zoom > 1.6;
     const css = T.dpr;
+    const pad = 1 / 0.40; // sprite radius is 0.40 of the canvas
     this.hits = [];
+    ctx.save();
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
     for (const c of cars) {
       const d = driverByN.get(c.n);
       if (!d) continue;
       const z = this.z(c.x, c.y) + raise;
       if (this.occluded(c.x, c.y, z)) continue;
       const [x, y] = this.px(c.x, c.y, z);
-      this.hits.push({ n: c.n, x: x / css, y: y / css });
       const hex = d.color;
-      const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
       const sel = selected === c.n;
-      const R = sel ? ringR * 1.15 : ringR;
-      // soft halo
-      const spr = this.dotSprite(hex);
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.drawImage(spr, x - R * 1.7, y - R * 1.7 * sq, R * 3.4, R * 3.4 * sq);
-      ctx.restore();
-      // outer ring, lying on the ground
-      ctx.beginPath();
-      ctx.ellipse(x, y, R, R * sq, 0, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${r},${g},${b},${sel ? 0.26 : 0.17})`;
-      ctx.fill();
-      ctx.lineWidth = (sel ? 2 : 1.4) * T.dpr;
-      ctx.strokeStyle = `rgba(${r},${g},${b},${sel ? 1 : 0.75})`;
-      ctx.stroke();
+      const Ro = sel ? outerR * 1.08 : outerR;
+      this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro + 4 * T.dpr) / css });
+      // faint green treatment for a pit window — outside the team ring, never instead of it
       if (inWin.has(c.n)) {
         ctx.beginPath();
-        ctx.ellipse(x, y, R + 2.5 * T.dpr, (R + 2.5 * T.dpr) * sq, 0, 0, Math.PI * 2);
-        ctx.lineWidth = 1 * T.dpr;
-        ctx.strokeStyle = "rgba(94,226,168,0.55)";
+        ctx.ellipse(x, y, Ro + 2.4 * T.dpr, (Ro + 2.4 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1.2 * T.dpr;
+        ctx.strokeStyle = "rgba(94,226,168,0.7)";
         ctx.stroke();
       }
       if (sel) {
         ctx.beginPath();
-        ctx.ellipse(x, y, R + 1.5 * T.dpr, (R + 1.5 * T.dpr) * sq, 0, 0, Math.PI * 2);
-        ctx.lineWidth = 1 * T.dpr;
-        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.ellipse(x, y, Ro + 1.6 * T.dpr, (Ro + 1.6 * T.dpr) * sq, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 1.1 * T.dpr;
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
         ctx.stroke();
       }
-      // the dot: solid team colour with a hot centre
-      const dr = sel ? dotR * 1.2 : dotR;
-      ctx.beginPath();
-      ctx.ellipse(x, y, dr, dr * Math.max(0.7, sq), 0, 0, Math.PI * 2);
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(x, y, dr * 0.45, dr * 0.45 * Math.max(0.7, sq), 0, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,0.75)`;
-      ctx.fill();
+      const spr = this.markerSprite(hex);
+      const rw = Ro * pad, rh = Ro * pad * sq;
+      ctx.drawImage(spr, x - rw, y - rh, rw * 2, rh * 2);
       if (sel || labels) {
         ctx.font = `700 ${Math.round((sel ? 10 : 9) * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
         ctx.fillStyle = sel ? "rgba(255,255,255,0.95)" : "rgba(225,230,240,0.75)";
         const label = c.down > 0 && labels ? `${d.tla} +${c.down}` : d.tla;
-        ctx.fillText(label, x, y - R * sq - 3 * T.dpr);
+        ctx.fillText(label, x, y - Ro * sq - 3 * T.dpr);
       }
     }
+    ctx.restore();
   }
 
   /** css-pixel hit test for taps on the map */
   carAt(x, y) {
-    let best = null, bd = 22 * 22;
+    let best = null, bd = Infinity;
     for (const h of this.hits || []) {
+      const lim = (h.r || 22);
       const d = (h.x - x) ** 2 + (h.y - y) ** 2;
-      if (d < bd) { bd = d; best = h.n; }
+      if (d < lim * lim && d < bd) { bd = d; best = h.n; }
     }
     return best;
   }
@@ -1065,7 +1056,6 @@ export class TrackView {
     this.lastO = [this.T.ox, this.T.oy, now];
     this.ensureStatic(ctx);
     this.drawCarLight(ctx, scene);
-    this.drawTicks(ctx, scene);
     this.drawCars(ctx, scene, opts);
   }
 }
