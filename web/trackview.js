@@ -982,7 +982,7 @@ export class TrackView {
     const T = this.T;
     const { driverByN, selected } = opts;
     const inWin = new Set(scene.circle?.inWindow || []);
-    const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
+    const cars = (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => b.pos - a.pos);
     const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
     const sq = Math.max(0.55, this.tc);
     // Compact disc-and-ring: just wider than the ribbon in world space, with

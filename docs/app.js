@@ -135,7 +135,7 @@ function drawCircle(ctx, canvas, scene) {
   }
 
   const inWin = new Set(circ.inWindow || []);
-  const cars = [...scene.cars].sort((a, b) => b.pos - a.pos);
+  const cars = (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => b.pos - a.pos);
   for (const c of cars) {
     const d = state.driverByN.get(c.n);
     if (!d) continue;
@@ -315,8 +315,8 @@ function esc(s) {
 function ensureCards() {
   if (tower.ready || !state.drivers.length) return;
   const ol = $("standings");
-  ol.textContent = "";
-  const drivers = [...state.drivers].sort((a, b) => a.n - b.n);
+  const drivers = (Array.isArray(state.drivers) ? state.drivers : [...state.drivers]).toSorted((a, b) => a.n - b.n);
+  const frag = document.createDocumentFragment();
   for (const d of drivers) {
     const li = document.createElement("li");
     li.className = "card";
@@ -341,9 +341,10 @@ function ensureCards() {
       </div>`;
     const img = li.querySelector("img");
     if (img) img.addEventListener("error", () => img.remove());
-    ol.appendChild(li);
+    frag.append(li);
     tower.cards.set(d.n, { el: li, slot: -1, shownPos: 0 });
   }
+  ol.replaceChildren(frag);
   tower.ready = true;
   tower.reduced = prefersReducedMotion();
   try {
@@ -355,7 +356,7 @@ function ensureCards() {
 }
 
 function stableCars(scene) {
-  return [...scene.cars].sort((a, b) => {
+  return (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => {
     const da = a.sdown ?? a.down;
     const db = b.sdown ?? b.down;
     if (da !== db) return da - db;
@@ -838,11 +839,37 @@ function applyLayers() {
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
-  const open = (v) => { menu.hidden = !v; btn.setAttribute("aria-expanded", String(v)); };
-  btn.addEventListener("click", (ev) => { ev.stopPropagation(); open(menu.hidden); });
-  menu.addEventListener("click", (ev) => ev.stopPropagation());
-  document.addEventListener("click", () => open(false));
-  window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
+  // Popover is Baseline Newly available (Safari iOS 18.3+). Keep the existing
+  // click-outside / Escape toggle as a fallback; pin the menu with CSS Anchor
+  // Positioning when present, otherwise measure the trigger.
+  const hasPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+  const hasAnchor = typeof CSS !== "undefined" && CSS.supports("position-area: block-end");
+  const placeMenu = () => {
+    if (!hasPopover || hasAnchor) return;
+    const r = btn.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.4;
+    menu.style.top = `${Math.round(r.bottom + gap)}px`;
+    menu.style.right = `${Math.round(document.documentElement.clientWidth - r.right)}px`;
+    menu.style.left = "auto";
+  };
+  if (hasPopover) {
+    menu.removeAttribute("hidden");
+    menu.addEventListener("toggle", (ev) => {
+      const on = ev.newState === "open";
+      btn.setAttribute("aria-expanded", String(on));
+      if (on) placeMenu();
+    });
+    window.addEventListener("resize", () => { if (menu.matches(":popover-open")) placeMenu(); });
+  } else {
+    menu.removeAttribute("popover");
+    btn.removeAttribute("popovertarget");
+    menu.hidden = true;
+    const open = (v) => { menu.hidden = !v; btn.setAttribute("aria-expanded", String(v)); };
+    btn.addEventListener("click", (ev) => { ev.stopPropagation(); open(menu.hidden); });
+    menu.addEventListener("click", (ev) => ev.stopPropagation());
+    document.addEventListener("click", () => open(false));
+    window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
+  }
   for (const k of ["performance", "doppler"]) {
     $(`layer-${k}`).addEventListener("change", (ev) => {
       state.layers[k] = ev.target.checked;
@@ -950,18 +977,27 @@ function bind() {
   });
   $("view-track").addEventListener("click", () => setView("track"));
   $("view-circle").addEventListener("click", () => setView("circle"));
-  $("btn-tower").addEventListener("click", () => $("tower").classList.toggle("open"));
+  const syncTowerInert = () => {
+    const t = $("tower"), compact = window.matchMedia("(max-width: 860px)").matches;
+    const open = t.classList.contains("open");
+    t.inert = compact && !open;
+    $("btn-tower").setAttribute("aria-expanded", String(compact && open));
+  };
+  $("btn-tower").addEventListener("click", () => { $("tower").classList.toggle("open"); syncTowerInert(); });
+  window.matchMedia("(max-width: 860px)").addEventListener("change", syncTowerInert);
+  syncTowerInert();
   $("standings").addEventListener("click", (ev) => {
     const li = ev.target.closest("li[data-n]");
     if (!li) return;
     const n = Number(li.dataset.n);
     const opened = tapDriver(n);
-    if (opened && window.matchMedia("(max-width: 860px)").matches) $("tower").classList.remove("open");
+    if (opened && window.matchMedia("(max-width: 860px)").matches) { $("tower").classList.remove("open"); $("tower").inert = true; $("btn-tower").setAttribute("aria-expanded", "false"); }
   });
   bindLayers();
   const speeds = $("speeds");
   for (const s of SPEEDS) {
     const b = document.createElement("button");
+    b.type = "button";
     b.textContent = s === 1 ? "1×" : `${s}×`;
     b.dataset.s = String(s);
     if (s === 4) b.classList.add("on");
@@ -1134,7 +1170,7 @@ function showRaceControl() {
   const rc = live.engine.rc;
   if (rc.length <= live.rcSeen) return;
   live.rcSeen = rc.length;
-  const m = [...rc].reverse().find((x) => x.Flag !== "BLUE"); // blue flags are constant noise in a race
+  const m = rc.findLast((x) => x.Flag !== "BLUE"); // blue flags are constant noise in a race
   if (!m) return;
   const el = $("rc-toast");
   el.querySelector(".rc-msg").textContent = m.Message;
@@ -1199,6 +1235,7 @@ async function main() {
     ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
+  if (globalThis.scheduler?.yield) await scheduler.yield();
   const weatherP = fetch(pack.weather).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const metaP = fetch(pack.meta).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   engine.load_pack(text);

@@ -10,6 +10,8 @@
   <meta name="apple-mobile-web-app-title" content="F1Dash" />
   <meta name="description" content="Unofficial Formula 1 race replay dashboard. Not affiliated with Formula 1." />
   <title>F1Dash</title>
+  <link rel="preload" as="image" type="image/webp" href="./img/logo.webp" fetchpriority="high" />
+  <link rel="preload" as="fetch" href="./wasm/f1dash_core_bg.wasm" crossorigin />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
@@ -20,12 +22,12 @@
 <body>
   <div id="app">
     <header class="top">
-      <button id="btn-tower" class="icon-btn" aria-label="Toggle standings" title="Standings">≡</button>
+      <button id="btn-tower" class="icon-btn" type="button" aria-label="Toggle standings" aria-expanded="false" aria-controls="tower" title="Standings">≡</button>
       <div class="brand">
         <div class="brand-lockup">
           <picture>
             <source type="image/webp" srcset="./img/logo.webp" />
-            <img class="brand-logo" src="./img/logo.png" alt="F1Dashboard" width="1484" height="96" />
+            <img class="brand-logo" src="./img/logo.png" alt="F1Dashboard" width="1484" height="96" fetchpriority="high" />
           </picture>
           <p id="session-title" class="sub">Loading session…</p>
           <p id="live-note" class="sub live-note" hidden></p>
@@ -35,10 +37,10 @@
       <div class="status-pill" id="status-pill">—</div>
       <div class="top-actions">
         <div class="layers" id="layers">
-          <button id="layers-btn" class="layers-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
+          <button id="layers-btn" class="layers-btn" type="button" popovertarget="layers-menu" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
             <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span><span class="layers-caret" aria-hidden="true">▾</span>
           </button>
-          <div id="layers-menu" class="layers-menu" role="group" aria-label="Data layers" hidden>
+          <div id="layers-menu" class="layers-menu" popover="auto" role="group" aria-label="Data layers" hidden>
             <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
           </div>
@@ -58,8 +60,8 @@
       <canvas id="map"></canvas>
       <div class="map-overlay">
         <div class="view-toggle" role="tablist">
-          <button id="view-track" class="on" role="tab" aria-selected="true">Track</button>
-          <button id="view-circle" role="tab" aria-selected="false" title="Circle of Doom">Circle</button>
+          <button id="view-track" type="button" class="on" role="tab" aria-selected="true">Track</button>
+          <button id="view-circle" type="button" role="tab" aria-selected="false" title="Circle of Doom">Circle</button>
         </div>
         <div class="toggles">
           <label title="Tilted 3D map view"><input type="checkbox" id="tog-3d" checked /> 3D</label>
@@ -84,7 +86,7 @@
     </main>
 
     <footer class="transport">
-      <button id="btn-play" class="play" aria-label="Play">▶</button>
+      <button id="btn-play" class="play" type="button" aria-label="Play">▶</button>
       <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Race time" />
       <span id="clock" class="clock">00:00</span>
       <label class="lap-jump">

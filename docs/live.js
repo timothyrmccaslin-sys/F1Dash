@@ -8,7 +8,7 @@ export const RELAY = (qs.get("relay") || "https://f1dash-live.timothymccaslin.wo
 export const SIM = qs.get("sim"); // e.g. ?sim=silverstone-2024&speed=4&lap=10 (simulated feed through the relay)
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const clone = (v) => (v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v);
+const clone = (v) => (v && typeof v === "object" ? structuredClone(v) : v);
 /** Same merge as relay/src/core.js: numeric-key objects update array slots. */
 export function merge(target, src) {
   if (!isObj(src)) return src;

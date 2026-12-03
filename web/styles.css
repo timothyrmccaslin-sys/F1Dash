@@ -339,13 +339,32 @@ body { overflow: hidden; }
     linear-gradient(rgba(255,255,255,0.3), rgba(255,255,255,0.3)) 50% 100% / 60% 2px no-repeat;
 }
 .layers-caret { font-size: 0.7rem; color: var(--muted); }
-.layers.has-on .layers-btn { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.layers.has-on .layers-btn,
+.layers:has(input:checked) .layers-btn { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .layers-menu {
   position: absolute; z-index: 90; right: 0; top: calc(100% + 0.4rem); min-width: 13rem;
   background: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
   padding: 0.35rem; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(10px);
 }
 .layers-menu[hidden] { display: none; }
+/* Popover is promoted to the top layer and UA-centered; pin it to the Layers button. */
+#layers-btn { anchor-name: --layers-btn; }
+#layers-menu[popover] {
+  inset: unset; margin: 0; width: max-content; overflow: visible;
+}
+@supports (position-area: block-end) {
+  #layers-menu[popover] {
+    position: absolute;
+    position-anchor: --layers-btn;
+    top: calc(anchor(bottom) + 0.4rem);
+    right: anchor(right);
+    left: auto;
+    bottom: auto;
+  }
+}
+@supports not (position-area: block-end) {
+  #layers-menu[popover] { position: fixed; }
+}
 .layer-row { display: flex; align-items: center; gap: 0.65rem; padding: 0.55rem 0.65rem; border-radius: 8px; cursor: pointer; }
 .layer-row:hover { background: rgba(255,255,255,0.06); }
 .layer-row input { position: absolute; opacity: 0; pointer-events: none; }
