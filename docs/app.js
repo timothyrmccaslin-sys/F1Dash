@@ -1181,9 +1181,38 @@ function showRaceControl() {
   clearTimeout(live.rcTimer);
   live.rcTimer = setTimeout(() => { el.classList.remove("show"); }, 9000);
 }
+function applyLivePhotos() {
+  if (!live.photos || !Object.keys(live.photos).length) return;
+  if (live.engine) live.engine.setLocalPhotos(live.photos);
+  if (live.mode !== "live" || !live.engine) return;
+  const ds = live.engine.drivers();
+  state.drivers = ds;
+  state.driverByN = new Map(ds.map((d) => [d.n, d]));
+  for (const d of ds) {
+    const rec = tower.cards.get(d.n);
+    if (!rec || !d.photo) continue;
+    const box = rec.el.querySelector(".c-photo");
+    if (!box) continue;
+    let img = box.querySelector("img");
+    if (!img) {
+      img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.loading = "lazy";
+      img.addEventListener("error", () => img.remove());
+      box.append(img);
+    }
+    if (img.getAttribute("src") !== d.photo) img.src = d.photo;
+  }
+  if (spot.el && spot.n) {
+    const d = state.driverByN.get(spot.n);
+    const img = spot.el.querySelector(".spot-img");
+    if (d?.photo && img && img.getAttribute("src") !== d.photo) { img.hidden = true; img.src = d.photo; }
+  }
+}
 function bindLive() {
   live.feed = new LiveFeed({ onMessage: onLiveMessage, onDrop: () => { if (!SIM) pollStatus(); } });
-  fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; }).catch(() => {});
+  fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; applyLivePhotos(); }).catch(() => {});
   $("live-btn").addEventListener("click", () => {
     if (live.mode === "live") { live.wantLive = false; exitLive(); return; }
     live.wantLive = true;

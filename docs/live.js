@@ -166,7 +166,7 @@ function lapsDown(s) { const m = /^\+?(\d+)\s*L/i.exec(String(s || "")); return 
 const STATUS = { 1: "GREEN", 2: "YELLOW", 4: "SC", 5: "RED", 6: "VSC", 7: "VSC" };
 const COUNTRY_BY_TLA = { NOR: "GBR", VER: "NED", BOR: "BRA", HAD: "FRA", GAS: "FRA", PER: "MEX", ANT: "ITA", ALO: "ESP", LEC: "MON", STR: "CAN", ALB: "THA",
   HUL: "GER", LAW: "NZL", LIN: "GBR", COL: "ARG", HAM: "GBR", CAM: "BRA", SAI: "ESP", RUS: "GBR", BOT: "FIN", PIA: "AUS", BEA: "GBR", OCO: "FRA", TSU: "JPN",
-  DOO: "AUS", SAR: "USA", ZHO: "CHN", MAG: "DEN", RIC: "AUS" };
+  DOO: "AUS", SAR: "USA", ZHO: "CHN", MAG: "DEN", RIC: "AUS", CRA: "USA", VAN: "BEL", IWA: "JPN", VES: "DEN" };
 const wrap = (t, T) => ((t % T) + T) % T;
 const wdiff = (a, b, T) => { let d = a - b; while (d > T / 2) d -= T; while (d < -T / 2) d += T; return d; };
 
@@ -304,17 +304,32 @@ export class LiveEngine {
     this._drv = this.buildDrivers();
     return this._drv;
   }
+  setLocalPhotos(photos) {
+    this.localPhotos = photos || {};
+    this._drv = null;
+    this._dl = null;
+  }
+  photoFor(d, rp) {
+    const p = this.localPhotos || {};
+    return d.HeadshotLocal || (d.Reference && p[d.Reference]) || (d.Tla && p[d.Tla]) || rp?.photo || d.HeadshotUrl || "";
+  }
+  metaFor(n, tla) {
+    const byN = this.meta[n];
+    if (byN && (!tla || byN.tla === tla)) return byN;
+    if (!tla) return null;
+    for (const m of Object.values(this.meta)) if (m && m.tla === tla) return m;
+    return null;
+  }
   buildDrivers() {
     const out = [];
     for (const [k, d] of Object.entries(this.S.DriverList || {})) {
       if (!isObj(d) || !d.Tla) continue;
       const n = Number(k);
-      const rp = this.meta[n] && this.meta[n].tla === d.Tla ? this.meta[n] : null; // same driver as the replay pack
-      const local = d.HeadshotLocal || this.localPhotos[d.Reference] || rp?.photo || null;
+      const rp = this.metaFor(n, d.Tla);
       out.push({ n, tla: d.Tla, name: d.BroadcastName || d.FullName || d.Tla, team: d.TeamName || "", color: (d.TeamColour || "888888").replace("#", ""),
-        first: d.FirstName || rp?.first || "", last: d.LastName || rp?.last || "", cc: d.CountryCode || rp?.cc || COUNTRY_BY_TLA[d.Tla] || "", photo: local || d.HeadshotUrl || "" });
+        first: d.FirstName || rp?.first || "", last: d.LastName || rp?.last || "", cc: d.CountryCode || rp?.cc || COUNTRY_BY_TLA[d.Tla] || "", photo: this.photoFor(d, rp) });
     }
-    return out.sort((a, b) => a.n - b.n);
+    return out.toSorted((a, b) => a.n - b.n);
   }
   status() { return STATUS[String(this.S.TrackStatus?.Status || "1")] || "GREEN"; }
   lap() {
