@@ -369,7 +369,7 @@ export class LiveEngine {
       const out = !!(l.Retired || l.Stopped);
       const pit = !!(l.InPit || l.PitOut) || out;
       cars.push({ n: d.n, pos: p, gapS: Number.isFinite(gapS) ? gapS : -1, intS: Number.isFinite(intS) ? intS : -1, down,
-        lap: Math.min(this.max_lap() || 999, (Number(l.NumberOfLaps) || 0) + 1), pit: pit ? 1 : 0, out, tThru: this.progress(d.n, now) });
+        lap: Math.min(Number(this.S.LapCount?.TotalLaps) || 999, (Number(l.NumberOfLaps) || 0) + 1), pit: pit ? 1 : 0, out, tThru: this.progress(d.n, now) });
     }
     const leader = cars.find((c) => c.pos === 1);
     for (const c of cars) {
@@ -392,7 +392,7 @@ export class LiveEngine {
     const b = this.track.bounds;
     const t = this.sceneT();
     this.lastSceneT = t;
-    return { t, lap: this.lap(), status: this.status(), msg: this.rc.length ? this.rc[this.rc.length - 1].Message : "",
+    return { t, lap: this.lap(), race: this.isRace(), status: this.status(), msg: this.rc.length ? this.rc[this.rc.length - 1].Message : "",
       cam: { cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, span: Math.max(b[2] - b[0], b[3] - b[1]) * 1.18 },
       cars, ticks: [], circle: this.circle(cars) };
   }

@@ -407,11 +407,12 @@ function updateCardContent(c) {
   const lblI = el.querySelector(".c-lbl");
   const sub = el.querySelector(".c-sub");
   const lapEl = el.querySelector(".lapn");
-  const lapNow = String(state.lastScene?.lap || "–");
+  const perCar = state.lastScene && state.lastScene.race === false;
+  const lapNow = String((perCar ? c.lap : state.lastScene?.lap) || "–");
   if (lapEl && lapEl.textContent !== lapNow) lapEl.textContent = lapNow;
   setText(intv, leader ? "LEADER" : fmtGap(c.intS, 0, false));
   setText(gap, leader ? "" : fmtGap(c.gapS, down, false));
-  if (lblI) setText(lblI, leader ? "Race lead" : "Interval");
+  if (lblI) setText(lblI, leader ? (perCar ? "Fastest" : "Race lead") : "Interval");
   if (sub) sub.style.visibility = leader ? "hidden" : "";
   if (!el.getAnimations().length) {
     rec.shownPos = c.spos || c.pos;
