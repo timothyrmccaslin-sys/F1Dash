@@ -41,7 +41,7 @@ export class LiveFeed {
   open() {
     this.closed = false;
     const u = new URL(`${RELAY.replace(/^http/, "ws")}/ws`);
-    if (SIM) { u.searchParams.set("sim", SIM); for (const k of ["speed", "lap"]) if (qs.get(k)) u.searchParams.set(k, qs.get(k)); }
+    if (SIM) { u.searchParams.set("sim", SIM); for (const k of ["speed", "lap", "pos"]) if (qs.get(k)) u.searchParams.set(k, qs.get(k)); }
     const ws = new WebSocket(u);
     this.ws = ws;
     ws.onmessage = (ev) => {
@@ -104,6 +104,20 @@ export class Geo {
     let bi = 0, bd = Infinity;
     for (let i = 0; i < this.o.length; i++) { const d = (this.o[i][0] - x) ** 2 + (this.o[i][1] - y) ** 2; if (d < bd) { bd = d; bi = i; } }
     return { s: this.c[bi], off: Math.sqrt(bd) };
+  }
+  /** project onto the two outline segments either side of the nearest vertex (sub-metre s) */
+  projectFine(x, y) {
+    const o = this.o, n = o.length;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) { const d = (o[i][0] - x) ** 2 + (o[i][1] - y) ** 2; if (d < bd) { bd = d; bi = i; } }
+    let best = { s: this.c[bi], off: Math.sqrt(bd) };
+    for (const a of [(bi - 1 + n) % n, bi]) {
+      const b = (a + 1) % n, dx = o[b][0] - o[a][0], dy = o[b][1] - o[a][1], l2 = dx * dx + dy * dy || 1e-9;
+      const k = Math.max(0, Math.min(1, ((x - o[a][0]) * dx + (y - o[a][1]) * dy) / l2));
+      const off = Math.hypot(x - o[a][0] - dx * k, y - o[a][1] - dy * k);
+      if (off < best.off) best = { s: this.c[a] + Math.sqrt(l2) * k, off };
+    }
+    return best;
   }
 }
 
@@ -175,7 +189,9 @@ const wdiff = (a, b, T) => { let d = a - b; while (d > T / 2) d -= T; while (d <
  * merged live-timing state. Cars are placed by time gap to the leader, the same
  * idea as the replay: the leader's lap progress comes from its own line and
  * sector crossings; everyone else sits gapToLeader seconds behind on the
- * reference lap. With F1 TV-gated Position data present, GPS wins.
+ * reference lap. Real car locations win when present: OpenF1 "pos" batches
+ * (~3.7 Hz per car, played back a little behind the newest sample and
+ * interpolated), then F1 TV-gated Position data; estimates fill any gaps.
  */
 export class LiveEngine {
   constructor({ track, geo, pitLoss, sectors, localPhotos, meta }) {
@@ -196,6 +212,10 @@ export class LiveEngine {
     this.startClock = 0;
     this.driversSig = "";
     this.lastSceneT = 0;
+    this.pb = new Map();    // n -> [[t, x, y, z], ...] OpenF1 location samples (feed clock, metres)
+    this.ph = new Map();    // n -> last heading from real positions
+    this.tel = new Map();   // n -> [speed, gear, rpm, throttle, brake, drs, t]
+    this.pclk = null;       // playback clock for the samples
   }
   // --- feed
   now() { return this.clock0 + (performance.now() - this.recvAt); }
@@ -357,6 +377,7 @@ export class LiveEngine {
     const race = this.isRace();
     const pos = this.S.Position;
     const posFresh = pos && pos.Cars && Date.now() - (this._posAt || 0) < 5000;
+    const pt = this.posTime();
     const cars = [];
     for (const d of this.drivers()) {
       const l = lines[d.n] || {};
@@ -380,12 +401,28 @@ export class LiveEngine {
         const pr = this.geo.project(x, y);
         if (pr.off < 40) target = this.geo.fracAtS(pr.s) * T;
       }
-      const prev = this.disp.get(c.n);
-      const v = prev == null ? target : wrap(prev + wdiff(target, prev, T) * 0.12, T);
-      this.disp.set(c.n, v);
-      c.tThru = v;
-      const s = this.geo.sAtFrac(v / T);
-      const [x, y, h] = this.geo.at(s);
+      const rp = pt != null && this.geo ? this.realAt(c.n, pt) : null;
+      let x, y, h, s;
+      if (rp) {
+        // real location: draw it as-is (pit lane included); lap progress from its spot on the outline
+        [x, y] = rp;
+        const pr = this.geo.projectFine(x, y);
+        s = pr.s;
+        c.tThru = this.geo.fracAtS(s) * T;
+        this.disp.set(c.n, c.tThru);
+        const [, , hh] = this.geo.at(s);
+        h = rp[2] ?? hh;
+        c.real = 1;
+        c.tel = this.telemetry(c.n, pt);
+      } else {
+        const prev = this.disp.get(c.n);
+        const v = prev == null ? target : wrap(prev + wdiff(target, prev, T) * 0.12, T);
+        this.disp.set(c.n, v);
+        c.tThru = v;
+        s = this.geo.sAtFrac(v / T);
+        [x, y, h] = this.geo.at(s);
+        c.real = 0;
+      }
       Object.assign(c, { x, y, hdg: h, s, gapCs: Math.round(c.gapS * 100), intCs: Math.round(c.intS * 100), spos: c.pos, sdown: c.down, fall: 0 });
     }
     cars.sort((a, b) => (a.out - b.out) || (a.pos - b.pos));
@@ -405,4 +442,66 @@ export class LiveEngine {
     return { win0: ang(d.tThru), win1: ang(d.tThru - this.pit.green), sc: ang(d.tThru - this.pit.sc), vsc: ang(d.tThru - this.pit.vsc), inWindow };
   }
   markPositions() { this._posAt = Date.now(); }
+
+  // --- real positions (OpenF1 location through the relay)
+  positions(m) {
+    const wall = performance.now(), rate = m.rate || 1;
+    let head = -Infinity;
+    for (const [n, arr] of Object.entries(m.cars || {})) {
+      let b = this.pb.get(n);
+      if (!b) this.pb.set(n, (b = []));
+      for (const smp of arr) if (!b.length || smp[0] > b[b.length - 1][0]) b.push(smp);
+      if (!b.length) continue;
+      head = Math.max(head, b[b.length - 1][0]);
+      const cut = b[b.length - 1][0] - 20_000 * rate;
+      let k = 0;
+      while (k < b.length - 2 && b[k][0] < cut) k++;
+      if (k) b.splice(0, k);
+    }
+    for (const [n, v] of Object.entries(m.car || {})) this.tel.set(n, v);
+    const P = (this.pclk ||= { lag: null, t: null, last: 0 });
+    Object.assign(P, { clock: m.now, wall, rate, at: wall });
+    if (Number.isFinite(head)) { const l = m.now - head; P.lag = P.lag == null ? l : P.lag + (l - P.lag) * 0.1; }
+  }
+  /** feed-clock time the cars are drawn at: trails the newest sample so there is always one ahead to interpolate to */
+  posTime() {
+    const P = this.pclk, wall = performance.now();
+    if (!P || P.lag == null || wall - P.at > 5000) return null; // feed silent: fall back to estimates
+    // batches land every 0.5 s with samples every ~0.27 s: stay ~1 s behind the newest so one is always ahead
+    const target = P.clock + (wall - P.wall) * P.rate - P.lag - 1000 * P.rate;
+    if (P.t == null || Math.abs(target - P.t) > 3000 * P.rate) P.t = target;
+    else { P.t += (wall - P.last) * P.rate; P.t += (target - P.t) * 0.05; }
+    P.last = wall;
+    return P.t;
+  }
+  posLive() { return this.posTime() != null; }
+  /** interpolated [x, y, heading] for car n at feed time t, or null when its samples are missing/stale */
+  realAt(n, t) {
+    const b = this.pb.get(String(n)), rate = this.pclk?.rate || 1;
+    if (!b?.length || t - b[b.length - 1][0] > 3000 * rate || b[0][0] - t > 1500 * rate) return null;
+    let lo = 0, hi = b.length - 1;
+    if (t >= b[hi][0]) lo = hi;
+    else if (t > b[0][0]) { while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (b[mid][0] <= t) lo = mid; else hi = mid; } }
+    else hi = lo;
+    const a = b[lo], c = b[Math.min(hi, b.length - 1)];
+    const k = c[0] > a[0] ? Math.max(0, Math.min(1, (t - a[0]) / (c[0] - a[0]))) : 0;
+    let x = a[1] + (c[1] - a[1]) * k, y = a[2] + (c[2] - a[2]) * k;
+    // sample timestamps jitter, so straight interpolation surges and stalls: follow it with a ~0.12 s
+    // critically-damped-ish filter (snap on big jumps, e.g. pit-lane teleports or a resync)
+    const wall = performance.now(), sm = (this.psm ||= new Map()).get(n);
+    if (sm && wall - sm[2] < 500 && Math.hypot(x - sm[0], y - sm[1]) < 60) {
+      const f = 1 - Math.exp(-(wall - sm[2]) / 120);
+      x = sm[0] + (x - sm[0]) * f; y = sm[1] + (y - sm[1]) * f;
+    }
+    this.psm.set(n, [x, y, wall]);
+    // heading: direction of travel over the surrounding samples; hold the last one when stationary
+    const p0 = b[Math.max(0, lo - 1)], p1 = b[Math.min(b.length - 1, lo + 1)];
+    let h = this.ph.get(n);
+    if (Math.hypot(p1[1] - p0[1], p1[2] - p0[2]) > 1) { h = Math.atan2(p1[2] - p0[2], p1[1] - p0[1]); this.ph.set(n, h); }
+    return [x, y, h];
+  }
+  telemetry(n, t) {
+    const v = this.tel.get(String(n));
+    return v && t != null && Math.abs(t - v[6]) < 5000 * (this.pclk?.rate || 1) ? v : null;
+  }
 }

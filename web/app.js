@@ -683,6 +683,7 @@ function ensureSpot() {
       <div class="s-big"><span class="s-int">—</span><span class="s-ms"></span></div>
       <div class="s-row"><span class="s-lbl">Interval</span><span class="s-v s-intv">—</span></div>
       <div class="s-row"><span class="s-lbl">Last lap</span><span class="s-v s-last">—</span></div>
+      <div class="s-row s-telrow" hidden><span class="s-lbl">Speed</span><span class="s-v s-tel">—</span></div>
     </div>
     <div class="spot-id">
       <div class="s-name"><span class="s-first"></span><span class="s-last-name"></span></div>
@@ -753,6 +754,13 @@ function renderSpot(scene) {
   }
   const ll = lastLapOf(n, scene.t);
   set("last", ".s-last", ll ? fmtLapTime(ll[2]) + (ll[3] ? " · PIT" : "") : "—");
+  // live car data (OpenF1): speed and gear when the relay is sending it
+  const tel = c.tel ? `${Math.round(c.tel[0])} km/h · ${c.tel[1] ? `G${c.tel[1]}` : "N"}` : "";
+  if (q.tel !== tel) {
+    q.tel = tel;
+    el.querySelector(".s-telrow").hidden = !tel;
+    el.querySelector(".s-tel").textContent = tel;
+  }
 }
 
 /** keep the track clear of the card: ease a right/bottom inset into the map */
@@ -1049,7 +1057,7 @@ function liveUi() {
   b.querySelector(".lv-txt").textContent = SIM ? "SIM" : "LIVE";
   b.setAttribute("aria-pressed", String(on));
   let msg = "";
-  if (on) msg = SIM ? "Simulated live feed (2024 British GP) through the relay" : "Live timing from F1";
+  if (on) msg = (SIM ? "Simulated live feed through the relay" : "Live timing from F1") + (live.gps && live.engine?.posLive() ? " · car positions from OpenF1" : "");
   else if (live.available) msg = "A session is live: tap LIVE to follow it";
   else if (live.status) msg = `No live session${live.status.next ? ` — next: ${fmtNext(live.status.next)}` : ""}`;
   else msg = "Live timing relay unreachable";
@@ -1160,6 +1168,9 @@ function onLiveMessage(m) {
       const ds = live.engine.drivers();
       if (ds.map((d) => d.n).join() !== state.drivers.map((d) => d.n).join()) swapIn({ ...live.replayLike(), drivers: ds });
     }
+  } else if (m.type === "pos") {
+    live.engine?.positions(m);
+    if (!live.gps) { live.gps = true; liveUi(); }
   } else if (m.type === "d" && live.lastSnap) {
     for (const [t, d, rep] of m.items) live.lastSnap[t] = rep ? d : mergeState(live.lastSnap[t] ?? {}, d); // keep a usable snapshot until we switch in
   }

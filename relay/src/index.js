@@ -1,5 +1,6 @@
 // F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
 // stream, fanned out to browser WebSockets through a Durable Object.
+import { OpenF1Feed, selfTest, OF1_API } from "./openf1.js";
 import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession } from "./core.js";
 const SIMS = new Map(); // simulator recordings by name, fetched on first use (keeps the Worker bundle small)
 const SIM_NAMES = ["silverstone-2024", "yas-2025"];
@@ -137,7 +138,7 @@ export default {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10", "/probe"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1"] });
     if (url.pathname === "/status") return json(req, env, await liveStatus());
     if (url.pathname === "/health") {
       const hub = env.HUB.get(env.HUB.idFromName("live"));
@@ -149,6 +150,11 @@ export default {
       // rate-limited through the hub so the edge doesn't hammer F1
       const hub = env.HUB.get(env.HUB.idFromName("live"));
       return new Response(await hub.fetch("https://hub/probe").then((r) => r.text()), { headers: cors(req, env) });
+    }
+    if (url.pathname === "/openf1") {
+      // OpenF1 login/broker self-test, rate-limited through the hub; reports status only, never credentials or tokens
+      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      return new Response(await hub.fetch("https://hub/openf1").then((r) => r.text()), { headers: cors(req, env) });
     }
     if (url.pathname === "/ws") {
       if (req.headers.get("Upgrade") !== "websocket") return json(req, env, { error: "expected websocket" }, 426);
@@ -179,6 +185,8 @@ export class LiveHub {
     this.lastProbe = 0;
     this.noClientsSince = 0;
     this.sim = null;          // { events, i, t, speed }
+    this.lastOf1Test = 0;
+    this.of1 = new OpenF1Feed(env, (m) => this.broadcast(m)); // real car positions (paid OpenF1 tier)
   }
 
   clients() { return this.ctx.getWebSockets(); }
@@ -198,12 +206,18 @@ export class LiveHub {
       return Response.json({
         clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
         lastMessage: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, messages: this.msgCount, topics: this.topicsSeen,
+        openf1: this.of1.stats(),
       });
     }
     if (url.pathname === "/probe") {
       if (Date.now() - this.lastProbe < 60_000) return Response.json({ error: "probe rate-limited to once a minute" }, { status: 429 });
       this.lastProbe = Date.now();
       try { return Response.json(await probe(this.env)); } catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
+    }
+    if (url.pathname === "/openf1") {
+      if (Date.now() - this.lastOf1Test < 60_000) return Response.json({ error: "self-test rate-limited to once a minute", feed: this.of1.stats() }, { status: 429 });
+      this.lastOf1Test = Date.now();
+      try { return Response.json({ ...(await selfTest(this.env)), feed: this.of1.stats() }); } catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
     }
     // client websocket
     const pair = new WebSocketPair();
@@ -237,6 +251,7 @@ export class LiveHub {
       this.up = ws;
       this.upState = "open";
       this.upSince = Date.now();
+      this.of1.start().catch(() => {});
       this.lastMsg = Date.now();
       let subscribed = false;
       ws.addEventListener("message", (ev) => {
@@ -311,6 +326,7 @@ export class LiveHub {
       if (this.up && Date.now() - this.noClientsSince > IDLE_CLOSE_MS) {
         try { this.up.close(1000, "no clients"); } catch {}
         this.up = null; this.upState = "idle"; this.state = {};
+        this.of1.stop();
         return;
       }
       if (this.up) await this.ctx.storage.setAlarm(Date.now() + PING_MS);
@@ -320,6 +336,7 @@ export class LiveHub {
     if (this.upState === "open" && this.up) {
       try { this.up.send(JSON.stringify({ type: 6 }) + RS); } catch {}
       if (Date.now() - this.lastMsg > 90_000) { try { this.up.close(1000, "stale"); } catch {} this.up = null; this.upState = "closed"; }
+      await this.of1.tick().catch(() => {});
       await this.ctx.storage.setAlarm(Date.now() + PING_MS);
       return;
     }
@@ -329,6 +346,7 @@ export class LiveHub {
       await this.connectUpstream();
       await this.ctx.storage.setAlarm(Date.now() + PING_MS);
     } else {
+      this.of1.stop();
       this.broadcast({ type: "status", status: st, now: Date.now() });
       await this.ctx.storage.setAlarm(Date.now() + 5 * 60_000);
     }
@@ -363,12 +381,44 @@ export class LiveHub {
       state[topic] = merge(state[topic] ?? {}, d);
     }
     this.sim = { i, t, speed, wall: Date.now(), data: SIM };
+    // ?pos=1: replay real OpenF1 car locations for this session alongside the timing feed
+    if (url.searchParams.get("pos") === "1" && SIM.meta.sessionKey) this.sim.pos = { q: [], car: {}, to: SIM.meta.t0 + t, busy: false, n: 0 };
     ws.serializeAttachment({ sim: true, speed });
     const m = SIM.meta;
     const st = { live: true, streaming: "Simulated", session: { key: m.sessionKey, type: "Race", name: "Race", meeting: m.meeting, circuitKey: m.circuitKey, circuit: m.circuit }, sim: m };
     this.send(ws, { type: "hello", mode: "sim", status: st, now: Date.now(), speed });
     this.send(ws, { type: "snap", clock: SIM.meta.t0 + t, state });
     await this.ctx.storage.setAlarm(Date.now() + 500);
+  }
+
+  /** sim: fetch historical OpenF1 location/car_data ahead of the sim clock and emit them as live "pos" batches */
+  simPositions(s, clock, socks) {
+    const P = s.pos, CHUNK = 30_000;
+    if (!P.busy && P.to < clock + 20_000 * s.speed && P.n < 400) {
+      P.busy = true; P.n++;
+      const a = P.to, b = a + CHUNK, sk = s.data.meta.sessionKey;
+      const q = (ep) => `${OF1_API}/v1/${ep}?session_key=${sk}&date>=${new Date(a).toISOString()}&date<${new Date(b).toISOString()}`;
+      (async () => {
+        let H = {};
+        if (this.of1.configured()) { try { H = { Authorization: `Bearer ${await this.of1.token()}` }; } catch {} }
+        const [loc, car] = await Promise.all(["location", "car_data"].map((ep) => fetch(q(ep), { headers: H }).then((r) => (r.ok ? r.json() : [])).catch(() => [])));
+        for (const m of loc) { const t = Date.parse(m.date); if (Number.isFinite(t) && (m.x || m.y)) P.q.push([t, String(m.driver_number), Math.round(m.x) / 10, Math.round(m.y) / 10, Math.round(m.z || 0) / 10]); }
+        for (const m of car) { const t = Date.parse(m.date); if (Number.isFinite(t)) P.q.push([t, String(m.driver_number), "c", m.speed ?? 0, m.n_gear ?? 0, m.rpm ?? 0, m.throttle ?? 0, m.brake ?? 0, m.drs ?? 0]); }
+        P.q.sort((x, y) => x[0] - y[0]);
+        P.to = b;
+      })().finally(() => { P.busy = false; });
+    }
+    const cars = {}, car = {};
+    let k = 0;
+    while (k < P.q.length && P.q[k][0] <= clock) {
+      const r = P.q[k++];
+      if (r[2] === "c") car[r[1]] = [r[3], r[4], r[5], r[6], r[7], r[8], r[0]];
+      else (cars[r[1]] ||= []).push([r[0], r[2], r[3], r[4]]);
+    }
+    if (!k) return;
+    P.q.splice(0, k);
+    const msg = JSON.stringify({ type: "pos", src: "openf1-sim", session: s.data.meta.sessionKey, now: clock, rate: s.speed, cars, car });
+    for (const ws of socks) this.send(ws, msg);
   }
 
   async simTick() {
@@ -386,6 +436,7 @@ export class LiveHub {
     s.t = t1;
     const msg = JSON.stringify({ type: "d", clock: SIM.meta.t0 + t1, items });
     for (const ws of socks) this.send(ws, msg);
+    if (s.pos) this.simPositions(s, SIM.meta.t0 + t1, socks);
     if (s.i >= ev.length) { for (const ws of socks) this.send(ws, { type: "end" }); return; }
     await this.ctx.storage.setAlarm(now + 500);
   }

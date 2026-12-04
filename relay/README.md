@@ -12,3 +12,5 @@ python3 tools/make_sim.py                     # rebuild sim/silverstone-2024.jso
 Endpoints: `/health`, `/status`, `/probe` (rate-limited to once a minute), `/ws` (live), `/ws?sim=silverstone-2024&speed=4&lap=10` (simulated feed; the recording is fetched from this repo on GitHub).
 
 Optional secret: `F1TV_TOKEN` (an F1 TV subscription token) unlocks `Position.z`/`CarData.z`. It is not set.
+
+OpenF1 live positions: secrets `OPENF1_USERNAME` and `OPENF1_PASSWORD` (an OpenF1 paid account). Set them with `wrangler secret put` or the Cloudflare API, never in files. `/openf1` self-tests the login without revealing it.
