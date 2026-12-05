@@ -4,7 +4,7 @@ import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
-import { setControls as setMusicControls, setVisualizer as setMusicVisualizer } from "./music.js";
+import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts } from "./music.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -38,7 +38,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false },
+  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false, viz: { bars: true, waves: true, particles: true, glow: true, pulse: true, jump: true } },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -1225,6 +1225,8 @@ function placeDoppler() {
 
 // ---- layers dropdown -----------------------------------------------------
 const LAYERS_KEY = "f1dash-layers-v1";
+const VIZ_PARTS = ["bars", "waves", "particles", "glow", "pulse", "jump"];
+const defaultVizParts = () => Object.fromEntries(VIZ_PARTS.map((k) => [k, true]));
 function loadLayers() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
@@ -1239,6 +1241,12 @@ function loadLayers() {
         state.layers.musicControls = !!v.music;
         state.layers.visualizer = !!v.music;
       }
+      // Missing part keys default on so current behaviour is unchanged.
+      const next = defaultVizParts();
+      if (v.viz && typeof v.viz === "object") {
+        for (const k of VIZ_PARTS) if (k in v.viz) next[k] = !!v.viz[k];
+      }
+      state.layers.viz = next;
     }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
@@ -1254,10 +1262,15 @@ function applyLayers() {
   $("layer-chat").checked = L.chat;
   $("layer-music-controls").checked = L.musicControls;
   $("layer-visualizer").checked = L.visualizer;
+  for (const k of VIZ_PARTS) {
+    const el = $(`viz-${k}`);
+    if (el) el.checked = L.viz[k];
+  }
   $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.musicControls || L.visualizer);
   setChatOpen(L.chat);
   setMusicControls(L.musicControls);
   setMusicVisualizer(L.visualizer);
+  setMusicVizParts(L.viz);
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
@@ -1292,11 +1305,19 @@ function bindLayers() {
     document.addEventListener("click", () => open(false));
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
+  const saveLayers = () => { try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {} };
   for (const k of ["performance", "doppler", "chat", "music-controls", "visualizer"]) {
     const key = k === "music-controls" ? "musicControls" : k;
     $(`layer-${k}`).addEventListener("change", (ev) => {
       state.layers[key] = ev.target.checked;
-      try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
+      saveLayers();
+      applyLayers();
+    });
+  }
+  for (const k of VIZ_PARTS) {
+    $(`viz-${k}`).addEventListener("change", (ev) => {
+      state.layers.viz[k] = ev.target.checked;
+      saveLayers();
       applyLayers();
     });
   }

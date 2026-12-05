@@ -21,6 +21,15 @@ let tracks = [];
 let order = [];          // play order (indices into tracks)
 let pos = 0;             // position in `order`
 let showCtrl = false, showViz = false;
+// Visualizer part flags. Defaults are all on so existing behaviour is unchanged.
+// The bottom-strip parts (bars, waves, particles) also need the Visualizer
+// layer on; track effects run whenever music is playing, even if that layer
+// is off. Reflection rides with bars; the waveform halo rides with waves.
+const vizParts = { bars: true, waves: true, particles: true, glow: true, pulse: true, jump: true };
+const canvasWanted = () => showViz && (vizParts.bars || vizParts.waves || vizParts.particles);
+const wantsVizAn = () => canvasWanted() && (vizParts.bars || vizParts.waves);
+const wantsBassAn = () => vizParts.glow || vizParts.pulse || vizParts.jump || (canvasWanted() && vizParts.particles);
+const wantsAnyAn = () => wantsVizAn() || wantsBassAn();
 // Jump spring: underdamped impulse so a kick rises in ~50 ms, then settles
 // over ~330 ms with a ~16% undershoot. ζ = 0.5, ωn ≈ 24.2, ωd ≈ 20.9.
 const JUMP_ZETA_WN = 12.09;
@@ -33,6 +42,7 @@ let beatT = -1, beatAmp = 0, lastBeatAt = -1e9, prevLevel = 0;
 let playing = false;
 let audio = null;        // <audio>
 let ctx = null, srcNode = null, gain = null, vizAn = null, bassAn = null;
+let tapViz = false, tapBass = false;
 let plain = false;       // fallback: analysis unavailable, play without Web Audio
 let errStreak = 0, retried = false;
 let ui = null;
@@ -103,10 +113,23 @@ function ensureGraph() {
   bassAn.fftSize = 1024;
   bassAn.smoothingTimeConstant = 0.15;
   // Analysers tap the source before the volume so the visuals don't depend on it.
-  srcNode.connect(vizAn);
-  srcNode.connect(bassAn);
+  // They are connected only while a part actually needs them (see syncAnalysers).
   srcNode.connect(gain).connect(ctx.destination);
   viz.setAnalyser(vizAn);
+  syncAnalysers();
+}
+
+function setTap(node, want, flag) {
+  if (!srcNode || !node) return flag;
+  if (want && !flag) { srcNode.connect(node); return true; }
+  if (!want && flag) { try { srcNode.disconnect(node); } catch {} return false; }
+  return flag;
+}
+function syncAnalysers() {
+  if (!srcNode || plain) return;
+  const on = playing && !document.hidden;
+  tapViz = setTap(vizAn, on && wantsVizAn(), tapViz);
+  tapBass = setTap(bassAn, on && wantsBassAn(), tapBass);
 }
 
 // If the browser refuses to expose the samples (it outputs silence for a
@@ -123,6 +146,7 @@ function checkTaint(dt, bins) {
     plain = true; zeroMs = 0;
     try { srcNode.disconnect(); ctx.close(); } catch {}
     ctx = srcNode = gain = vizAn = bassAn = null;
+    tapViz = tapBass = false;
     viz.setAnalyser(null);
     audio.pause(); audio.removeAttribute("src"); audio.load();
     audio.remove();
@@ -383,7 +407,10 @@ const viz = (() => {
       resize(box ? box.inlineSize : e.contentRect.width, box ? box.blockSize : e.contentRect.height);
     });
     ro.observe(cv);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) park(); else kick(); });
+    document.addEventListener("visibilitychange", () => {
+      syncAnalysers();
+      if (document.hidden) park(); else kick();
+    });
     mmReduce.addEventListener?.("change", () => { seedParticles(); idle(); });
   }
   function resize(cssW, cssH) {
@@ -409,27 +436,33 @@ const viz = (() => {
   }
   let edges = null, edgesKey = "";
 
+  function needsEnv() {
+    return vizParts.glow || vizParts.pulse || vizParts.jump || (visible && vizParts.particles);
+  }
+  function needsTick() {
+    return (active && wantsAnyAn()) || env > 0.001 || (visible && fade > 0) || beatT >= 0;
+  }
   function frame(ts) {
     raf = 0;
     const dt = last ? Math.min(100, ts - last) : 16.7;
     last = ts;
-    const live = active && an && !document.hidden;
-    // Bass runs every frame (smooth glow); drawing may be throttled.
-    updateBass(dt, live);
-    // Canvas work only while the Visualizer layer is on. The bass envelope
-    // still runs so the track pulse follows the music with the strip hidden.
+    const live = active && !document.hidden && !plain;
+    // Track effects (and particle envelope) run even when the strip is hidden.
+    if (needsEnv()) updateBass(dt, live);
+    else if (env || glowFx.bass || glowFx.pulse || glowFx.jump || ripAmp || beatT >= 0) zeroFx();
+    // Canvas work only while at least one strip part is on.
     if (visible) {
       fade = live ? Math.min(1, fade + dt / 250) : Math.max(0, fade - dt / 600);
       drawAcc += dt;
       const step = (mmCoarse.matches || reduce()) ? 1000 / 31 : 0;
       if (drawAcc >= step) { draw(drawAcc, live); drawAcc = 0; }
     }
-    if (live || env > 0.001 || (visible && fade > 0) || beatT >= 0) raf = requestAnimationFrame(frame);
+    if (needsTick()) raf = requestAnimationFrame(frame);
     else { zeroFx(); if (visible) idle(); last = 0; }
   }
   function updateBass(dt, live) {
     let level = 0;
-    if (live && bassAn) {
+    if (live && bassAn && tapBass) {
       bassBuf ||= new Uint8Array(bassAn.frequencyBinCount);
       bassAn.getByteFrequencyData(bassBuf);
       const hz = ctx.sampleRate / bassAn.fftSize;
@@ -447,23 +480,30 @@ const viz = (() => {
     const tau = level > env ? 35 : 260;
     env += (level - env) * (1 - Math.exp(-dt / tau));
     if (env < 0.0005 && !live) env = 0;
-    glowFx.bass = 0.10 * env;
-    glowFx.pulse = env;
-    // A single traveling bump leaves the start/finish line on a strong beat.
-    if (live && env > 0.55 && prevEnv < 0.55 && ripAmp < 0.25) {
-      ripPos = 0;
-      ripAmp = 0.65 + 0.35 * env;
+    glowFx.bass = vizParts.glow ? 0.10 * env : 0;
+    if (vizParts.pulse) {
+      glowFx.pulse = env;
+      // A single traveling bump leaves the start/finish line on a strong beat.
+      if (live && env > 0.55 && prevEnv < 0.55 && ripAmp < 0.25) {
+        ripPos = 0;
+        ripAmp = 0.65 + 0.35 * env;
+      }
+      prevEnv = env;
+      if (!live) ripAmp = 0;
+      else if (ripAmp > 0) {
+        ripPos += dt / 2400; // one lap in ~2.4 s
+        ripAmp *= Math.pow(0.5, dt / 1400);
+        if (ripPos > 1.05 || ripAmp < 0.02) ripAmp = 0;
+      }
+      glowFx.ripple = ripPos;
+      glowFx.rippleAmp = ripAmp;
+    } else {
+      prevEnv = env;
+      glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
+      ripAmp = 0;
     }
-    prevEnv = env;
-    if (!live) ripAmp = 0;
-    else if (ripAmp > 0) {
-      ripPos += dt / 2400; // one lap in ~2.4 s
-      ripAmp *= Math.pow(0.5, dt / 1400);
-      if (ripPos > 1.05 || ripAmp < 0.02) ripAmp = 0;
-    }
-    glowFx.ripple = ripPos;
-    glowFx.rippleAmp = ripAmp;
-    tickJump(dt, live, level);
+    if (vizParts.jump) tickJump(dt, live, level);
+    else { glowFx.jump = 0; glowFx.squash = 0; beatT = -1; prevLevel = live ? level : 0; }
   }
 
   function tickJump(dt, live, level) {
@@ -491,39 +531,44 @@ const viz = (() => {
     if (!W || !H) return;
     const mid = H * 0.62, up = H * 0.56, down = H * 0.3;
     const n = bars.length;
-    if (live) {
-      freq ||= new Uint8Array(an.frequencyBinCount);
-      wave ||= new Uint8Array(an.fftSize);
-      an.getByteFrequencyData(freq);
-      const key = `${n}|${freq.length}|${ctx.sampleRate}`;
-      if (key !== edgesKey) { edges = bandEdges(n, freq.length, ctx.sampleRate); edgesKey = key; }
-      for (let i = 0; i < n; i++) {
-        let m = 0; for (let k = edges[i]; k <= Math.max(edges[i], edges[i + 1] - 1); k++) if (freq[k] > m) m = freq[k];
-        const v = Math.pow(m / 255, 1.6);
-        bars[i] = v > bars[i] ? v : bars[i] + (v - bars[i]) * Math.min(1, dt / 140);
-      }
-    } else {
-      for (let i = 0; i < n; i++) bars[i] *= Math.pow(0.5, dt / 140);
-    }
     const a = fade;
-    const bw = W / n, gap = Math.max(1, bw * 0.28), w = bw - gap;
-    // Monochrome bars at 32% opacity, no coloured glow. source-over so the
-    // alpha is honest. Reflection is the same colour at ~38% of the bar alpha.
-    g.globalCompositeOperation = "source-over";
-    g.fillStyle = MONO;
-    g.globalAlpha = 0.32 * a;
-    g.beginPath();
-    for (let i = 0; i < n; i++) { const h = Math.max(1 * dpr, bars[i] * up); g.rect(i * bw + gap / 2, mid - h, w, h); }
-    g.fill();
-    g.globalAlpha = 0.12 * a;
-    g.beginPath();
-    for (let i = 0; i < n; i++) { const h = bars[i] * down; if (h > 0.5) g.rect(i * bw + gap / 2, mid + 1 * dpr, w, h); }
-    g.fill();
-    // centre line
-    g.globalAlpha = 0.32 * Math.max(a, 0.35);
-    g.fillRect(0, mid, W, Math.max(1, dpr));
+    const canRead = live && an && tapViz;
+    if (vizParts.bars) {
+      if (canRead) {
+        freq ||= new Uint8Array(an.frequencyBinCount);
+        an.getByteFrequencyData(freq);
+        if (!tapBass) checkTaint(dt, freq);
+        const key = `${n}|${freq.length}|${ctx.sampleRate}`;
+        if (key !== edgesKey) { edges = bandEdges(n, freq.length, ctx.sampleRate); edgesKey = key; }
+        for (let i = 0; i < n; i++) {
+          let m = 0; for (let k = edges[i]; k <= Math.max(edges[i], edges[i + 1] - 1); k++) if (freq[k] > m) m = freq[k];
+          const v = Math.pow(m / 255, 1.6);
+          bars[i] = v > bars[i] ? v : bars[i] + (v - bars[i]) * Math.min(1, dt / 140);
+        }
+      } else {
+        for (let i = 0; i < n; i++) bars[i] *= Math.pow(0.5, dt / 140);
+      }
+      const bw = W / n, gap = Math.max(1, bw * 0.28), w = bw - gap;
+      // Monochrome bars at 32% opacity, no coloured glow. source-over so the
+      // alpha is honest. Reflection is the same colour at ~38% of the bar alpha.
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = MONO;
+      g.globalAlpha = 0.32 * a;
+      g.beginPath();
+      for (let i = 0; i < n; i++) { const h = Math.max(1 * dpr, bars[i] * up); g.rect(i * bw + gap / 2, mid - h, w, h); }
+      g.fill();
+      g.globalAlpha = 0.12 * a;
+      g.beginPath();
+      for (let i = 0; i < n; i++) { const h = bars[i] * down; if (h > 0.5) g.rect(i * bw + gap / 2, mid + 1 * dpr, w, h); }
+      g.fill();
+      // centre line
+      g.globalAlpha = 0.32 * Math.max(a, 0.35);
+      g.fillRect(0, mid, W, Math.max(1, dpr));
+    } else if (bars.length) {
+      bars.fill(0);
+    }
     // particles
-    if (parts.length) {
+    if (vizParts.particles && parts.length) {
       const pulse = 1 + env * 1.6;
       for (const pass of [true, false]) {
         g.fillStyle = pass ? "rgba(70,225,255,1)" : "rgba(190,110,255,1)";
@@ -541,8 +586,14 @@ const viz = (() => {
       }
     }
     // Waveform: same cool white as the bars, 32% opacity, a very light halo.
-    if (live) {
+    if (vizParts.waves && canRead) {
+      wave ||= new Uint8Array(an.fftSize);
       an.getByteTimeDomainData(wave);
+      if (!tapBass && !vizParts.bars) {
+        freq ||= new Uint8Array(an.frequencyBinCount);
+        an.getByteFrequencyData(freq);
+        checkTaint(dt, freq);
+      }
       const pts = Math.min(220, Math.round(W / (4 * dpr)));
       const stepS = wave.length / pts, amp = H * (reduce() ? 0.16 : 0.26);
       g.beginPath();
@@ -563,7 +614,7 @@ const viz = (() => {
   function idle() {
     if (!g || raf || !visible) return;
     g.clearRect(0, 0, W, H);
-    if (!visible) return;
+    if (!visible || !vizParts.bars) return;
     const mid = H * 0.62;
     g.globalAlpha = 0.32;
     g.fillStyle = MONO;
@@ -571,9 +622,15 @@ const viz = (() => {
     g.globalAlpha = 1;
   }
   function kick() {
-    if (!raf && (active || env > 0.001 || (visible && fade > 0) || beatT >= 0) && !document.hidden) {
+    if (!raf && needsTick() && !document.hidden) {
       last = 0; raf = requestAnimationFrame(frame);
     }
+  }
+  function syncParts() {
+    if (!visible && g) { fade = 0; drawAcc = 0; g.clearRect(0, 0, W, H); }
+    else if (visible && !raf) idle();
+    syncAnalysers();
+    kick();
   }
   function zeroFx() {
     glowFx.bass = 0; glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
@@ -594,8 +651,8 @@ const viz = (() => {
   return {
     init,
     setAnalyser(a) { an = a; freq = wave = null; edgesKey = ""; },
-    setPlaying(v) { active = !!v; kick(); },
-    setVisible, park, idle,
+    setPlaying(v) { active = !!v; syncAnalysers(); kick(); },
+    setVisible, park, idle, syncParts,
   };
 })();
 
@@ -622,10 +679,26 @@ export function setControls(v) {
   if (built) updateNowPlaying();
 }
 
+function applyVizVisibility() {
+  const want = canvasWanted();
+  if (want) ensureBuilt();
+  const cv = $("music-viz");
+  if (cv) cv.hidden = !want;
+  if (built) viz.setVisible(want);
+  if (built) viz.syncParts();
+  else syncAnalysers();
+}
+
 export function setVisualizer(v) {
   showViz = !!v;
-  if (showViz) ensureBuilt();
-  const cv = $("music-viz");
-  if (cv) cv.hidden = !showViz;
-  if (built) viz.setVisible(showViz);
+  applyVizVisibility();
+}
+
+// Called from the Layers menu. Track effects (glow, pulse, jump) honour these
+// flags even when the Visualizer layer is off, as long as music is playing.
+export function setVizParts(p) {
+  if (p && typeof p === "object") {
+    for (const k of Object.keys(vizParts)) if (k in p) vizParts[k] = !!p[k];
+  }
+  applyVizVisibility();
 }

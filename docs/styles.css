@@ -610,12 +610,14 @@ body { overflow: hidden; }
   }
 }
 .layers.has-on .layers-btn,
-.layers:has(input:checked) .layers-btn { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.layers:has(#layers-menu > .layer-row input:checked) .layers-btn { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .layers-menu {
   position: absolute; z-index: 90; right: 0; top: calc(100% + 0.4rem);
   /* Reset UA [popover] styles (CanvasText, Canvas, inset:0, margin:auto, etc.)
      here so the popover path and the no-popover fallback look the same. */
-  inset: unset; margin: 0; overflow: visible; height: auto; width: max-content; min-width: 13rem;
+  inset: unset; margin: 0; overflow-x: hidden; overflow-y: auto;
+  height: auto; width: max-content; min-width: 13.5rem;
+  max-height: min(80dvh, 40rem);
   color: var(--text); font: inherit; letter-spacing: inherit;
   background: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
   padding: 0.35rem; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(10px);
@@ -658,6 +660,21 @@ body { overflow: hidden; }
 .refresh-row.has-update { color: #fff; }
 .refresh-row.has-update .lr-name small { color: color-mix(in srgb, var(--accent) 80%, #fff); }
 .lr-name small { font-size: 0.66rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.viz-parts {
+  margin: 0.05rem 0.15rem 0.2rem 0.9rem;
+  padding: 0 0 0.1rem 0.4rem;
+  border: 0;
+  border-inline-start: 1px solid rgba(255,255,255,0.12);
+  min-inline-size: 0;
+}
+.viz-parts legend {
+  font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--muted); padding: 0.2rem 0.4rem 0.15rem; float: none;
+}
+.viz-parts .layer-row { padding: 0.4rem 0.55rem; gap: 0.55rem; }
+@media (pointer: coarse) {
+  .viz-parts .layer-row { min-block-size: 3rem; padding-block: 0.5rem; }
+}
 
 /* ---- Performance layer: game-style FPS counter (track area, upper right) ---- */
 .perf {
