@@ -21,7 +21,8 @@ if (clientId) bindings.push({ type: "plain_text", name: "GOOGLE_CLIENT_ID", text
 const metadata = { main_module: "index.js", compatibility_date: "2026-11-01", bindings, keep_bindings: ["secret_text"], observability: { enabled: true } };
 // First deploy of ChatRoom must tell the API about the new sqlite class. Do not resend after it has been applied.
 if (process.argv.includes("--migrate-chat")) {
-  metadata.migrations = [{ tag: "v2", new_sqlite_classes: ["ChatRoom"] }];
+  // The script-upload API takes a single ActorMigrations object, not wrangler's array.
+  metadata.migrations = { old_tag: "v1", new_tag: "v2", new_sqlite_classes: ["ChatRoom"] };
 }
 process.stdout.write(`async () => {
   const modules = ${JSON.stringify(modules)};
