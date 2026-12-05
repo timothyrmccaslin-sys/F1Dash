@@ -21,8 +21,10 @@ const EXAG_BUILDING = 1.2;
 const TRACK_WIDTH_SCALE = 1.4;
 // Marker outer diameter relative to the on-screen ribbon width.
 const MARKER_TO_RIBBON = 1.3;
-// Ring outer radius / filled-dot radius, matched to the broadcast close-up.
-const MARKER_RING_RATIO = 1.35;
+// Ring thickness as a fraction of the ring's outer radius (was 0.10).
+const MARKER_RING_THICK = 0.22;
+// Floor on marker radius, in device pixels, so cars stay readable at phone zoom.
+const MARKER_MIN_R = 7;
 
 function scaleEdge(outline, edge, k) {
   if (!edge || !outline || edge.length !== outline.length) return edge;
@@ -968,43 +970,43 @@ export class TrackView {
   }
 
   /**
-   * Cached marker: a large team-colour disc, a thin dark gap (~12% of the
-   * dot radius), and a thin bright ring hugging it (outer ≈ 1.35× the dot)
-   * with a short soft glow outside. Reads as one compact target, not a
-   * small dot in a big circle.
+   * Cached marker: a large team-colour disc, a thin dark gap, and a bright
+   * crisp ring hugging it, with a short soft glow outside so it pops on the
+   * dark map. The ring grows inward; the outer radius stays the same.
    */
   markerSprite(hex) {
     if (!this._markers) this._markers = new Map();
     let c = this._markers.get(hex);
     if (c) return c;
     const S = 256, cx = S / 2, cy = S / 2, Ro = S * 0.38;
-    const dot = Ro / MARKER_RING_RATIO;
-    const tRing = Ro * 0.10, feather = tRing * 0.42;
+    // Grow the thicker ring inward so overall marker size stays put.
+    const tRing = Ro * MARKER_RING_THICK;
+    const featherIn = Ro * 0.025, featherOut = Ro * 0.06;
+    const dot = Ro * 0.69;
     const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
-    const lr = Math.min(255, Math.round(r * 0.5 + 255 * 0.5));
-    const lg = Math.min(255, Math.round(g * 0.5 + 255 * 0.5));
-    const lb = Math.min(255, Math.round(b * 0.5 + 255 * 0.5));
+    const lr = Math.min(255, Math.round(r * 0.32 + 255 * 0.68));
+    const lg = Math.min(255, Math.round(g * 0.32 + 255 * 0.68));
+    const lb = Math.min(255, Math.round(b * 0.32 + 255 * 0.68));
     c = document.createElement("canvas");
     c.width = c.height = S;
     const x = c.getContext("2d");
-    // soft luminous annulus: a gaussian-ish band, not a hard stroke, gap left empty
-    const inner = (Ro - tRing - feather) / Ro;
-    const i0 = (Ro - tRing) / Ro;
-    const peak = (Ro - tRing * 0.5) / Ro;
-    const o0 = Ro / Ro;
-    const outer = (Ro + feather) / Ro;
-    const ring = x.createRadialGradient(cx, cy, 0, cx, cy, Ro + feather);
+    const Rgrad = Ro + featherOut;
+    const st = (rad) => Math.max(0, Math.min(1, rad / Rgrad));
+    const inner = st(Ro - tRing - featherIn);
+    const i0 = st(Ro - tRing);
+    const peak = st(Ro - tRing * 0.5);
+    const o0 = st(Ro);
+    const ring = x.createRadialGradient(cx, cy, 0, cx, cy, Rgrad);
     ring.addColorStop(0, "rgba(0,0,0,0)");
-    ring.addColorStop(Math.max(0, inner - 0.001), "rgba(0,0,0,0)");
+    ring.addColorStop(Math.max(0, inner - 0.002), "rgba(0,0,0,0)");
     ring.addColorStop(inner, `rgba(${r},${g},${b},0)`);
-    ring.addColorStop(i0, `rgba(${r},${g},${b},0.45)`);
-    ring.addColorStop(peak, `rgba(${lr},${lg},${lb},0.95)`);
-    ring.addColorStop(o0, `rgba(${r},${g},${b},0.45)`);
-    ring.addColorStop(Math.min(1, outer), `rgba(${r},${g},${b},0)`);
-    if (outer < 1) ring.addColorStop(1, "rgba(0,0,0,0)");
+    ring.addColorStop(i0, `rgba(${r},${g},${b},0.72)`);
+    ring.addColorStop(peak, `rgba(${lr},${lg},${lb},1)`);
+    ring.addColorStop(o0, `rgba(${r},${g},${b},0.7)`);
+    ring.addColorStop(1, `rgba(${r},${g},${b},0)`);
     x.fillStyle = ring;
     x.beginPath();
-    x.arc(cx, cy, Ro + feather, 0, Math.PI * 2);
+    x.arc(cx, cy, Rgrad, 0, Math.PI * 2);
     x.fill();
     // solid disc, slightly luminous in the middle, soft rim; no white speck
     const cr = Math.min(255, Math.round(r * 0.68 + 255 * 0.32));
@@ -1052,7 +1054,7 @@ export class TrackView {
       const [x, y] = this.px(c.x, c.y, z);
       const hex = d.color;
       const sel = selected === c.n;
-      const outerR = Math.max(4.5 * T.dpr, this.ribbonWidthPx(c.x, c.y) * MARKER_TO_RIBBON / 2);
+      const outerR = Math.max(MARKER_MIN_R * T.dpr, this.ribbonWidthPx(c.x, c.y) * MARKER_TO_RIBBON / 2);
       const Ro = sel ? outerR * 1.08 : outerR;
       this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro + 4 * T.dpr) / css });
       if (inWin.has(c.n)) {
