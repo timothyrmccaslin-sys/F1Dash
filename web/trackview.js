@@ -553,8 +553,10 @@ export class TrackView {
     const css = Math.max(1, canvas.getBoundingClientRect().width);
     const dpr = w / css;
     const padT = 58 * dpr, pad = 22 * dpr;
+    // inset: [left, bottom] in CSS px. Left is the drivers column; the card/chat do not inset.
     const ins = this.inset || [0, 0];
-    const vw = Math.max(1, w - pad * 2 - ins[0] * dpr), vh = Math.max(1, h - padT - pad - ins[1] * dpr);
+    const insL = (ins[0] || 0) * dpr, insB = (ins[1] || 0) * dpr;
+    const vw = Math.max(1, w - pad * 2 - insL), vh = Math.max(1, h - padT - pad - insB);
     this.yawC = Math.cos(this.yaw);
     this.yawS = Math.sin(this.yaw);
     this.tc = this.tiltCos();
@@ -578,7 +580,7 @@ export class TrackView {
     const cy = camV[1] + (boxC[1] - fullV[1]) * wgt + camZ;
     this.T = {
       scale, dpr, zoom,
-      ox: pad + vw / 2 - cx * scale,
+      ox: pad + insL + vw / 2 - cx * scale,
       oy: padT + vh / 2 + cy * scale,
       lift: this.tiltSin() * scale,
       w, h,

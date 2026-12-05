@@ -84,10 +84,11 @@ function fmtClock(ms) {
 
 function drawCircle(ctx, canvas, scene) {
   const w = canvas.width, h = canvas.height;
-  // fit the ring into the area the driver card leaves free (same idea as the track view's inset)
+  // fit the ring into the area to the right of the drivers column (same inset as the track view)
   const k = w / Math.max(1, canvas.getBoundingClientRect().width);
-  const aw = Math.max(80, w - state.inset[0] * k), ah = Math.max(80, h - state.inset[1] * k);
-  const cx = aw / 2, cy = ah / 2 + 8;
+  const left = (state.inset[0] || 0) * k;
+  const aw = Math.max(80, w - left), ah = Math.max(80, h - (state.inset[1] || 0) * k);
+  const cx = left + aw / 2, cy = ah / 2 + 8;
   const R = Math.min(aw, ah) * 0.34;
   state.circleHits = [];
   const tlap = state.engine.t_lap_ref();
@@ -243,6 +244,7 @@ function render() {
   } else {
     if (!state.trackView) {
       state.trackView = new TrackView(track, state.scenery);
+      updateInset();
       state.trackView.setTilted(state.tilt3d);
     }
     state.trackView.draw(ctx, canvas, scene, {
@@ -908,20 +910,25 @@ function renderChamp(el, d, scene) {
   }
 }
 
-/** keep the track clear of the card: ease a right/bottom inset into the map */
+/** Left fit-padding so the full-track view sits to the right of the drivers column.
+ *  Chat and the selected-driver card are ignored, so opening them never moves the map.
+ *  On phone the list is a drawer, so there is no left inset. */
+const INSET_GAP = 16; // px margin between the column and the fitted track
+function mapLeftInset() {
+  if (typeof isCompact === "function" && isCompact()) return 0;
+  const t = $("tower");
+  const w = t ? t.getBoundingClientRect().width : 0;
+  return w ? w + INSET_GAP : 0;
+}
 function updateInset() {
-  const stage = document.querySelector(".stage");
-  let tr = 0, tb = 0;
-  if (spot.n) {
-    const s = $("spot").getBoundingClientRect(), st = stage.getBoundingClientRect();
-    if (s.width > st.width * 0.7) tb = Math.max(0, st.bottom - s.top);
-    else tr = Math.max(0, st.right - s.left);
+  const left = mapLeftInset();
+  const i = state.inset;
+  if (i[0] === left && i[1] === 0) {
+    if (state.trackView) state.trackView.inset = [i[0], i[1]];
+    return;
   }
-  const k = 0.2, i = state.inset;
-  i[0] += (tr - i[0]) * k;
-  i[1] += (tb - i[1]) * k;
-  if (Math.abs(i[0] - tr) < 0.5) i[0] = tr;
-  if (Math.abs(i[1] - tb) < 0.5) i[1] = tb;
+  i[0] = left;
+  i[1] = 0;
   if (state.trackView) state.trackView.inset = [i[0], i[1]];
 }
 
@@ -1312,7 +1319,6 @@ function loop(ts) {
   state.lastScene = scene;
   adaptQuality(ts);
   renderSpot(scene);
-  updateInset();
   render();
   renderTower(scene);
   renderChrome(scene);
@@ -1422,7 +1428,9 @@ function bind() {
     });
     speeds.appendChild(b);
   }
-  window.addEventListener("resize", () => { if (tower.ready) measureStride(); });
+  window.addEventListener("resize", () => { if (tower.ready) measureStride(); updateInset(); });
+  window.addEventListener("orientationchange", updateInset);
+  window.matchMedia(COMPACT_MQ).addEventListener("change", updateInset);
   window.addEventListener("keydown", (ev) => {
     if (ev.target.matches("input, select, textarea")) return;
     if (ev.code === "Space") {
