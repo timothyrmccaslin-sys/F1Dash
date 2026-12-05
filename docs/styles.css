@@ -587,8 +587,24 @@ body.is-live .transport { justify-content: flex-start; }
 .rc-toast[data-flag="green"], .rc-toast[data-flag="clear"] { border-color: rgba(90,230,140,0.55); }
 .rc-toast[data-flag="blue"] { border-color: rgba(90,160,255,0.6); }
 @media (max-width: 860px) {
-  /* Keep the between-sessions countdown visible; only hide the note once live mode is on. */
+  /* The header column is too narrow for the note, so sit it as a full-width bar under the chrome. */
   body.is-live .live-note { display: none; }
+  body:not(.is-live) .live-note:not([hidden]) {
+    display: block;
+    position: fixed;
+    top: calc(var(--top-h) + var(--safe-t));
+    left: 0; right: 0;
+    z-index: 6;
+    max-width: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    padding: 0.28rem 0.7rem;
+    background: rgba(7, 8, 12, 0.88);
+    border-bottom: 1px solid var(--line);
+    font-size: 0.7rem;
+  }
   .live-btn { padding: 0.28rem 0.5rem; }
   .rc-toast { top: 3.2rem; max-width: 92%; }
 }
