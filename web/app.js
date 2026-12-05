@@ -905,7 +905,7 @@ function pickEvent(scene, caution) {
     if (demo === "fastest") {
       return { kind: "fastest", sub: "RUSSELL", detail: "+0.959", lap: flagLapLine(scene) };
     }
-    return { kind: "chequered", sub: scene.race ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
+    return { kind: "chequered", sub: isRaceSession(scene) ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
   }
   const now = performance.now();
   if (flagMem.event && now < flagMem.eventUntil && !caution) return flagMem.event;
