@@ -4,6 +4,7 @@ import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
+import { setOn as setMusicOn } from "./music.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -37,7 +38,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false, chat: false },
+  layers: { performance: false, doppler: false, chat: false, music: false },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -1227,7 +1228,7 @@ const LAYERS_KEY = "f1dash-layers-v1";
 function loadLayers() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
-    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; state.layers.chat = !!v.chat; }
+    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; state.layers.chat = !!v.chat; state.layers.music = !!v.music; }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
 }
@@ -1240,8 +1241,10 @@ function applyLayers() {
   $("layer-performance").checked = L.performance;
   $("layer-doppler").checked = L.doppler;
   $("layer-chat").checked = L.chat;
-  $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat);
+  $("layer-music").checked = L.music;
+  $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.music);
   setChatOpen(L.chat);
+  setMusicOn(L.music);
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
@@ -1276,7 +1279,7 @@ function bindLayers() {
     document.addEventListener("click", () => open(false));
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
-  for (const k of ["performance", "doppler", "chat"]) {
+  for (const k of ["performance", "doppler", "chat", "music"]) {
     $(`layer-${k}`).addEventListener("change", (ev) => {
       state.layers[k] = ev.target.checked;
       try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}

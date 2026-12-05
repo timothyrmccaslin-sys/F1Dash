@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./auth.css" />
   <link rel="stylesheet" href="./chat.css" />
+  <link rel="stylesheet" href="./music.css" />
 </head>
 <body>
   <div id="app">
@@ -60,6 +61,7 @@
             <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
+            <label class="layer-row"><input type="checkbox" id="layer-music" /><span class="lr-box"></span><span class="lr-name">Music<small>Audius player + visualizer</small></span></label>
           </div>
         </div>
       </div>
@@ -114,6 +116,8 @@
         <span class="dop-note" id="dop-note">Stylized from track weather</span>
       </section>
       <div id="rc-toast" class="rc-toast" hidden role="status" aria-live="polite"><span class="rc-lap"></span><span class="rc-msg"></span></div>
+      <canvas id="music-viz" class="music-viz" hidden aria-hidden="true"></canvas>
+      <section id="music" class="music" hidden aria-label="Music player"></section>
       <aside id="spot" class="spot" aria-hidden="true" aria-label="Selected driver"></aside>
     </main>
 
@@ -152,7 +156,7 @@
       Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Standings: <a href="https://jolpi.ca" target="_blank" rel="noopener">Jolpica</a>.
       Track widths: <a href="https://github.com/TUMFTM/racetrack-database" target="_blank" rel="noopener">TUMFTM</a> (LGPL-3.0).
       Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).
-      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Live mode: unofficial use of F1's live timing feed via a personal relay; circuit outlines for non-replay tracks from <a href="https://api.multiviewer.app" target="_blank" rel="noopener">MultiViewer</a>. Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL). <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>.
+      Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Live mode: unofficial use of F1's live timing feed via a personal relay; circuit outlines for non-replay tracks from <a href="https://api.multiviewer.app" target="_blank" rel="noopener">MultiViewer</a>. Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Barlow Condensed (OFL). Music: streamed from <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>; each track links to its artist. <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>.
     </p>
   </div>
   <script type="module" src="./app.js"></script>

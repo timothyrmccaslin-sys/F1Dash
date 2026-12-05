@@ -1,3 +1,4 @@
+import { glowFx } from "./fx.js";
 // F1Dash WebGL2 static scene: smooth lit terrain with engraved contours, draped
 // map layers, extruded buildings planted in the ground, and the raised track
 // with glowing edges, all depth-tested together. It renders into an offscreen
@@ -143,6 +144,7 @@ uniform float uCars[${MAX_CARS}];
 uniform float uLoop;
 uniform float uSigma;
 uniform float uNear;
+uniform float uBass;
 uniform sampler2D uDepth;
 uniform vec2 uRes;
 in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
@@ -174,7 +176,11 @@ void main() {
   float core = 1.0 - smoothstep(uCore * 0.35, uCore, s);
   vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), rail > 0.5 ? 0.55 : 0.32) * core;
   col *= (1.0 - fogAmt(vW.xy) * 0.4);
-  col *= 1.0 + uNear * carInfl(vAlong);
+  // Near-car lift (+10%) and, on the track glow only, the music bass lift
+  // (+0..10%). They stack but are clamped so the peak never passes +20%.
+  float lift = 1.0 + uNear * carInfl(vAlong);
+  if (rail < 0.5) lift = min(lift * (1.0 + uBass), 1.2);
+  col *= lift;
   // The whole raised rail (core and glow) is half as bright as in v48.
   if (rail > 0.5) col *= 0.5;
   o = vec4(col, 0.0);
@@ -929,6 +935,7 @@ export class GLScene {
       for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
       const u = this.pGlow.u;
       gl.uniform1f(u.uNear, 0.10);
+      gl.uniform1f(u.uBass, Math.min(0.10, Math.max(0, glowFx.bass || 0)));
       gl.uniform1i(u.uNCars, nCars);
       gl.uniform1fv(u["uCars[0]"] || u.uCars, packed);
       gl.uniform1f(u.uLoop, cars?.loop || this.glowLoop || 1);

@@ -1,0 +1,159 @@
+/* Music layer: compact player pill (bottom-left of the open map area, right of
+   the drivers column) over a full-width visualizer strip along the bottom of
+   the map, just above the replay bar. Both translucent so the track shows. */
+:root { --viz-h: 5.25rem; }
+
+.music-viz {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  width: 100%; height: var(--viz-h);
+  z-index: 4; pointer-events: none; display: block;
+  /* faint floor so the white waveform reads over bright scenery */
+  background: linear-gradient(180deg, transparent 0%, color-mix(in oklab, var(--bg) 28%, transparent) 100%);
+}
+.music-viz[hidden], .music[hidden] { display: none !important; }
+
+.music {
+  position: absolute; z-index: 15;
+  left: calc(var(--tower-w) + 0.7rem);
+  bottom: 0.55rem;
+  width: min(36rem, calc(100% - var(--tower-w) - 1.4rem));
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 0.15rem 0.65rem;
+  padding: 0.4rem 0.55rem 0.4rem 0.4rem;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--bg-2) 58%, transparent);
+  border: 1px solid color-mix(in oklab, white 16%, transparent);
+  border-left: 2px solid var(--accent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-family: var(--cond);
+}
+#app.is-chat .music { width: min(36rem, calc(100% - var(--tower-w) - var(--chat-w) - 2rem)); }
+@media (prefers-reduced-motion: no-preference) {
+  .music:not([hidden]) { animation: mu-in 0.22s ease-out; }
+  @keyframes mu-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+}
+
+.mu-art {
+  display: block; width: 3rem; height: 3rem; border-radius: 9px; overflow: hidden; flex: none;
+  background: linear-gradient(135deg, #28e6ff 0%, #8c50ff 55%, #ff32d2 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.mu-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mu-art.noart img { display: none; }
+
+.mu-meta { min-width: 0; display: grid; gap: 0.05rem; }
+.mu-line { min-width: 0; display: flex; align-items: baseline; gap: 0.4rem; }
+.mu-title {
+  font-weight: 800; font-size: 1.02rem; letter-spacing: 0.02em; line-height: 1.1;
+  color: var(--text); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.mu-sub { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; }
+.mu-artist { color: color-mix(in oklab, var(--text) 78%, transparent); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mu-src { flex: none; color: color-mix(in srgb, var(--accent) 70%, #fff); text-decoration: none; text-transform: uppercase; font-size: 0.66rem; letter-spacing: 0.1em; }
+@media (hover: hover) {
+  .mu-title:hover, .mu-artist:hover, .mu-src:hover { text-decoration: underline; }
+}
+.mu-title:focus-visible, .mu-artist:focus-visible, .mu-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+.mu-prog { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; }
+.mu-t { font-size: 0.66rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 1.9rem; }
+.mu-t:last-child { text-align: right; }
+.mu-bar { position: relative; flex: 1; height: 3px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.mu-bar i {
+  position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0);
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.mu-ctrl { display: flex; align-items: center; gap: 0.15rem; }
+.mu-btn {
+  appearance: none; position: relative;
+  min-inline-size: 2.15rem; min-block-size: 2.15rem;
+  display: inline-grid; place-items: center;
+  border: 1px solid transparent; border-radius: 9px;
+  background: transparent; color: color-mix(in oklab, var(--text) 82%, transparent);
+  cursor: pointer; padding: 0;
+}
+.mu-btn svg { width: 1.15rem; height: 1.15rem; pointer-events: none; }
+.mu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .mu-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; } }
+.mu-play {
+  min-inline-size: 2.5rem; min-block-size: 2.5rem; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+@media (hover: hover) { .mu-play:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); } }
+.mu-play svg { width: 1.2rem; height: 1.2rem; }
+
+/* toggles: red tint + outline when on (state comes from aria-pressed) */
+.mu-btn[aria-pressed="true"] {
+  color: #fff;
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 85%, #fff 0%);
+}
+.mu-btn[aria-pressed="true"]::after {
+  content: ""; position: absolute; bottom: 0.18rem; left: 50%; width: 0.25rem; height: 0.25rem;
+  margin-left: -0.125rem; border-radius: 50%; background: var(--accent-2);
+}
+.mu-one {
+  position: absolute; top: 0.1rem; right: 0.12rem;
+  font: 800 0.6rem/1 var(--cond); color: #fff;
+  background: var(--accent); border-radius: 99px; padding: 0.08rem 0.22rem;
+  display: none;
+}
+.mu-loop[data-mode="one"] .mu-one { display: block; }
+
+.mu-vol { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.25rem; color: var(--muted); }
+.mu-vol svg { width: 1rem; height: 1rem; flex: none; }
+.mu-vol input { width: 4.2rem; accent-color: var(--accent); }
+
+.mu-status {
+  position: absolute; left: 0.7rem; bottom: calc(100% + 0.3rem);
+  font: 700 0.7rem/1.2 var(--cond); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text); pointer-events: none;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+.mu-status:empty { display: none; }
+
+@media (forced-colors: active) {
+  .mu-btn[aria-pressed="true"] { border-color: Highlight; }
+  .mu-play { border-color: ButtonText; }
+}
+
+/* Narrow iPad / small desktop: the player wraps to two rows. */
+@media (max-width: 1100px) {
+  .music, #app.is-chat .music { grid-template-columns: auto minmax(0, 1fr); width: min(22rem, calc(100% - var(--tower-w) - 1.4rem)); }
+  #app.is-chat .music { width: min(22rem, calc(100% - var(--tower-w) - var(--chat-w) - 2rem)); }
+  .mu-ctrl { grid-column: 1 / -1; justify-content: space-between; }
+}
+
+/* iPad portrait and below: the selected-driver card docks along the bottom,
+   so the player steps aside while a driver is open. */
+@media (max-width: 860px) {
+  #app:has(.spot.open) .music { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+
+/* Coarse pointers get bigger targets. */
+@media (pointer: coarse) {
+  .mu-btn { min-inline-size: 2.6rem; min-block-size: 2.6rem; }
+  .mu-play { min-inline-size: 2.85rem; min-block-size: 2.85rem; }
+}
+
+/* Phones (same breakpoint as the chat sheet): full-width pill, no volume
+   slider (hardware buttons), shorter visualizer. */
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
+  :root { --viz-h: 4rem; }
+  .music {
+    left: 0.5rem; right: 0.5rem; bottom: 0.45rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.1rem 0.55rem;
+  }
+  .music, #app.is-chat .music { width: auto; }
+  .mu-art { width: 2.6rem; height: 2.6rem; }
+  .mu-vol { display: none; }
+  .mu-ctrl { grid-column: 1 / -1; justify-content: space-between; }
+  #app.is-chat .music { bottom: calc(var(--chat-sheet-h) - var(--bar-h) + 0.4rem); }
+  #app.is-chat .music-viz { bottom: calc(var(--chat-sheet-h) - var(--bar-h)); }
+  #app:has(.spot.open) .music { opacity: 0; visibility: hidden; pointer-events: none; }
+}
