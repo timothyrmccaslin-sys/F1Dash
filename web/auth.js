@@ -357,13 +357,27 @@ function watchPending() {
   claimPending();
 }
 
+let validating = false;
 async function validate() {
-  if (!session) return;
+  if (!session || validating) return;
+  validating = true;
   try {
     const r = await api("/auth/me", { token: session.token });
     if (r.status === 401) { session = null; save(null); render(); emit(); return; }
-    if (r.ok) { session = { ...session, user: r.user, expiresAt: r.expiresAt }; save(session); render(); }
+    if (r.ok) {
+      const prev = session.user;
+      session = { ...session, user: r.user, expiresAt: r.expiresAt };
+      save(session);
+      render();
+      // Re-emit so the chip and chat pick up a name/avatar that changed after a re-sign-in.
+      if (prev?.id !== r.user?.id || prev?.name !== r.user?.name || prev?.avatar !== r.user?.avatar) emit();
+    }
   } catch { /* offline: keep the cached session */ }
+  finally { validating = false; }
+}
+function onForeground() {
+  claimPending();
+  validate();
 }
 
 // ---- boot ------------------------------------------------------------------
@@ -381,7 +395,8 @@ async function boot() {
   if (!session) await claimPending({ quiet: true });
   validate();
   watchPending();
-  addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") claimPending(); });
-  addEventListener("pageshow", () => claimPending());
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") onForeground(); });
+  addEventListener("pageshow", onForeground);
+  addEventListener("focus", () => validate());
 }
 boot();

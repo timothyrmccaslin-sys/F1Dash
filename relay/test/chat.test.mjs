@@ -197,3 +197,25 @@ test("ChatRoom: history, rate limit, sanitization, delete, mute", async () => {
   await room.webSocketMessage(guest, JSON.stringify({ type: "post", body: "hi" }));
   assert.equal(guest.last("error").error, "auth");
 });
+
+test("ChatRoom history uses the author's current D1 display name", async () => {
+  const db = makeDB();
+  const now = NOW;
+  db.raw.prepare(
+    "INSERT INTO users(id,google_sub,email,name,display_name,avatar_url,created_at,last_login) VALUES(?,?,?,?,?,?,?,?)"
+  ).run("u1", "sub-u1", "fan@example.com", "Old Name", "Current Name", "https://lh3.googleusercontent.com/a/pic", now, now);
+  const room = new ChatRoom(new FakeCtx(), { DB: db });
+  await room.ready;
+  room.ctx.storage.sql.exec(
+    "INSERT INTO msgs(id,user_id,name,avatar,body,created_at) VALUES(?,?,?,?,?,?)",
+    "m1", "u1", "Old Name", "", "hello pack", now * 1000
+  );
+  const hist = await room.history();
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0].name, "Current Name");
+  assert.equal(hist[0].avatar, "https://lh3.googleusercontent.com/a/pic");
+  // The stored row is also refreshed so later hibernated reads stay current.
+  const stored = room.ctx.storage.sql.exec("SELECT name, avatar FROM msgs WHERE id=?", "m1")[0];
+  assert.equal(stored.name, "Current Name");
+  assert.equal(stored.avatar, "https://lh3.googleusercontent.com/a/pic");
+});

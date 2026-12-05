@@ -196,7 +196,7 @@ async function upsertUser(env, claims, nowS) {
   const name = cleanText(claims.name || claims.given_name || claims.email.split("@")[0], 60);
   const user = await env.DB.prepare(
     `INSERT INTO users(id,google_sub,email,name,display_name,avatar_url,created_at,last_login) VALUES(?,?,?,?,?,?,?,?)
-     ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email, name=excluded.name, avatar_url=excluded.avatar_url, last_login=excluded.last_login
+     ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email, name=excluded.name, display_name=excluded.display_name, avatar_url=excluded.avatar_url, last_login=excluded.last_login
      RETURNING id,email,name,display_name,avatar_url,role,banned`
   ).bind(crypto.randomUUID(), claims.sub, claims.email.toLowerCase(), name, name, cleanAvatar(claims.picture), nowS, nowS).first();
   if (user.banned) throw new AuthError("banned", 403);

@@ -71,6 +71,22 @@ function publicUser(u, env) {
   };
 }
 
+// Look up the current Google-backed display name/avatar for chat authors.
+async function currentProfiles(env, ids) {
+  const out = new Map();
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (!env?.DB || !unique.length) return out;
+  for (let i = 0; i < unique.length; i += 40) {
+    const chunk = unique.slice(i, i + 40);
+    const q = `SELECT id, display_name, name, avatar_url FROM users WHERE id IN (${chunk.map(() => "?").join(",")})`;
+    const res = await env.DB.prepare(q).bind(...chunk).all();
+    for (const u of (res?.results || [])) {
+      out.set(u.id, { name: u.display_name || u.name || "Fan", avatar: u.avatar_url || "" });
+    }
+  }
+  return out;
+}
+
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -166,19 +182,40 @@ export class ChatRoom {
       owner: !!you?.owner,
       canPost: !!you?.canPost,
     });
-    this.send(server, { type: "hello", room: meta.room || "lobby", you, online: this.online(), history: this.history() });
+    if (you?.id) this.rememberProfile(you.id, you.name, you.avatar);
+    this.send(server, { type: "hello", room: meta.room || "lobby", you, online: this.online(), history: await this.history() });
     this.broadcast({ type: "online", n: this.online() }, server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  history() {
-    const rows = this.ctx.storage.sql.exec(
+  rememberProfile(userId, name, avatar) {
+    if (!userId) return;
+    this.ctx.storage.sql.exec(
+      "UPDATE msgs SET name=?, avatar=? WHERE user_id=?",
+      name || "Fan", avatar || "", userId
+    );
+  }
+
+  async history() {
+    const rows = [...this.ctx.storage.sql.exec(
       "SELECT id, user_id, name, avatar, body, created_at FROM msgs ORDER BY created_at ASC, id ASC LIMIT ?",
       HISTORY
-    );
-    return [...rows].map((r) => ({
-      id: r.id, userId: r.userId ?? r.user_id, name: r.name, avatar: r.avatar, body: r.body, at: r.at ?? r.created_at,
-    }));
+    )];
+    let profiles = new Map();
+    try {
+      profiles = await currentProfiles(this.env, rows.map((r) => r.userId ?? r.user_id));
+    } catch { /* keep the names stored with each message */ }
+    for (const [id, p] of profiles) this.rememberProfile(id, p.name, p.avatar);
+    return rows.map((r) => {
+      const id = r.userId ?? r.user_id;
+      const p = profiles.get(id);
+      return {
+        id: r.id, userId: id,
+        name: p?.name ?? r.name,
+        avatar: p?.avatar ?? r.avatar,
+        body: r.body, at: r.at ?? r.created_at,
+      };
+    });
   }
 
   online() { return this.ctx.getWebSockets().length; }

@@ -154,8 +154,12 @@ test("upsert keeps one user per Google account; banned users cannot sign in or u
   const a = await (await login()).json();
   const b = await (await login({ name: "New Name", picture: "javascript:alert(1)" })).json();
   assert.equal(a.user.id, b.user.id);
+  assert.equal(b.user.name, "New Name");
   const row = e.DB.raw.prepare("SELECT * FROM users").get();
-  assert.equal(row.name, "New Name"); assert.equal(row.display_name, "Fan Person"); assert.equal(row.avatar_url, "");
+  assert.equal(row.name, "New Name"); assert.equal(row.display_name, "New Name"); assert.equal(row.avatar_url, "");
+  // Existing sessions see the new profile on the next /auth/me (no new token needed).
+  const me = await (await call(e, provider, "GET", "/auth/me", { token: a.token })).json();
+  assert.equal(me.user.name, "New Name");
   assert.equal(e.DB.raw.prepare("SELECT count(*) c FROM sessions").get().c, 2);
   e.DB.raw.prepare("UPDATE users SET banned=1").run();
   assert.equal((await call(e, provider, "GET", "/auth/me", { token: a.token })).status, 401);
