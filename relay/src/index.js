@@ -21,6 +21,8 @@ const UA = "BestHTTP";
 const F1_ORIGIN = "https://www.formula1.com";
 const STATUS_TTL = 30_000;
 const POS_EVERY_MS = 1000;   // Position fan-out throttle (only if the topic is ever delivered)
+const UP_TRIES = 5;          // back-to-back upstream connect attempts per wake/alarm
+const UP_RETRY_MS = 1000;
 const PING_MS = 15_000;      // SignalR keep-alive (server drops silent clients after ~30 s)
 
 function allowedOrigin(origin, env) {
@@ -39,6 +41,7 @@ const json = (req, env, body, status = 200) => new Response(JSON.stringify(body)
 // Bump this name when a deploy must take effect immediately: existing WebSockets keep the
 // previous Durable Object isolate (and its OpenF1 connection) alive on the old code.
 const HUB_NAME = "live-v3";
+const BUILD = "2026-12-05c"; // shown in /health so a deploy can be told apart from a lingering old isolate
 
 async function getJSON(url, ttl) {
   const r = await fetch(url, { headers: { "User-Agent": UA }, cf: { cacheTtl: ttl, cacheEverything: true } });
@@ -299,7 +302,7 @@ export class LiveHub {
       }
       if (url.pathname === "/status") return Response.json(st);
       return Response.json({
-        clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
+        build: BUILD, clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
         lastMessage: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, messages: this.msgCount, topics: this.topicsSeen,
         upstreamError: this.upError, upstreamErrorAt: this.upErrorAt ? new Date(this.upErrorAt).toISOString() : null,
         openf1: this.of1.stats(), live: st.live, connect: st.connect,
@@ -365,7 +368,15 @@ export class LiveHub {
     this.upState = "connecting";
     this.upTryAt = Date.now();
     try {
-      const { ws } = await upstreamOpen(this.env);
+      // F1's load balancer sometimes sends the websocket upgrade to a node that never saw the negotiate
+      // (404 "websocket upgrade"); a fresh negotiate usually lands, so retry a few times back to back.
+      let opened, lastErr;
+      for (let i = 0; i < UP_TRIES && !opened; i++) {
+        if (i) await new Promise((r) => setTimeout(r, UP_RETRY_MS));
+        try { opened = await upstreamOpen(this.env); } catch (e) { lastErr = e; this.upError = String(e?.message || e).slice(0, 200); this.upErrorAt = Date.now(); }
+      }
+      if (!opened) throw lastErr;
+      const { ws } = opened;
       this.up = ws;
       this.upState = "open";
       this.upSince = Date.now();

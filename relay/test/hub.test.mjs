@@ -20,8 +20,8 @@ class FakeWS {
 }
 const iso = (ms) => new Date(ms).toISOString().slice(0, 19);
 // Mock the outside world. f1 = what livetiming.formula1.com does; sessionStartOffsetMs places the session in time.
-function mockNetwork({ startOffsetMs, f1Up }) {
-  const calls = { f1: 0, token: 0, mqtt: 0 };
+function mockNetwork({ startOffsetMs, f1Up, f1Fails = 0 }) {
+  const calls = { f1: 0, f1Upgrades: 0, token: 0, mqtt: 0 };
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
@@ -36,6 +36,7 @@ function mockNetwork({ startOffsetMs, f1Up }) {
       if (!f1Up) return new Response("nope", { status: 503 });
       if (init.method === "OPTIONS") return new Response(null);
       if (init.method === "POST") return Response.json({ connectionToken: "tok" });
+      if (calls.f1Upgrades++ < f1Fails) return new Response("gone", { status: 404 }); // upgrade hit the wrong F1 node
       return Object.assign(new Response(null), { webSocket: new FakeWS() });
     }
     if (u.endsWith("/token")) { calls.token++; return Response.json({ access_token: "t", expires_in: 3600 }); }
@@ -119,4 +120,15 @@ test("the worker exposes a cron handler that wakes the hub", async () => {
   await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
   await Promise.all(waits);
   assert.deepEqual(seen, ["https://hub/wake"]);
+});
+
+test("an F1 websocket-upgrade 404 (wrong load-balancer node) is retried back to back", async () => {
+  const net = mockNetwork({ startOffsetMs: -15 * 60_000, f1Up: true, f1Fails: 2 });
+  try {
+    const { hub } = makeHub();
+    await hub.wake();
+    assert.equal(hub.upState, "open");
+    assert.equal(net.calls.f1Upgrades, 3);
+    assert.equal(hub.upError, null);
+  } finally { net.restore(); stopAll(); }
 });
