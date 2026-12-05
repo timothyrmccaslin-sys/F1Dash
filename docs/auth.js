@@ -3,6 +3,7 @@
 // opaque bearer token kept in localStorage (no cookies, so it works on iOS and in the installed PWA).
 // Dormant, with no UI, until the Worker reports a configured Google client ID.
 import { RELAY } from "./live.js";
+import { loadWireframe, wireframeOn, setWireframe } from "./prefs.js";
 
 const KEY = "f1dash-auth-v1";        // { token, expiresAt, user }
 const NONCE_KEY = "f1dash-auth-nonce"; // { nonce, t } kept across the redirect round trip
@@ -25,6 +26,12 @@ export const auth = {
     openPop();
     prepareSignIn();
   },
+  /** Open the signed-in account menu with a stand-in user (screenshots / tests). Does not persist. */
+  previewMenu(user = { name: "Driver", email: "driver@example.com" }) {
+    if (!session) session = { token: "preview", expiresAt: 9e12, user, preview: true };
+    render();
+    openPop();
+  },
 };
 const emit = () => { for (const fn of listeners) try { fn(auth.user); } catch {} document.dispatchEvent(new CustomEvent("f1auth:change", { detail: { user: auth.user } })); };
 
@@ -36,7 +43,7 @@ function load() {
   } catch {}
   return null;
 }
-const save = (s) => { try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch {} };
+const save = (s) => { if (s?.preview) return; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch {} };
 
 // ---- environment -----------------------------------------------------------
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -140,6 +147,7 @@ function pendingNonce() {
 
 function render() {
   if (!root) return;
+  loadWireframe();
   const pending = !session && !!(pendingNonce() || nonceVal);
   root.hidden = !(cfg?.enabled || session || pending);
   root.classList.toggle("is-in", !!session);
@@ -157,12 +165,18 @@ function render() {
     t.innerHTML = '<span class="auth-me-name"></span><span class="auth-me-mail"></span>';
     t.firstChild.textContent = u.name || "Account"; t.lastChild.textContent = u.email || "";
     me.append(t);
+    const pref = document.createElement("label");
+    pref.className = "auth-pref";
+    pref.innerHTML = '<input type="checkbox" id="auth-wireframe" /><span>Wireframe cars</span>';
+    const box = pref.querySelector("input");
+    box.checked = wireframeOn();
+    box.addEventListener("change", () => setWireframe(box.checked));
     const out = document.createElement("button"); out.type = "button"; out.className = "auth-out"; out.textContent = "Sign out";
     out.addEventListener("click", () => signOut());
     const legal = document.createElement("p");
     legal.className = "auth-legal";
     legal.innerHTML = '<a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>';
-    pop.append(me, out, legal);
+    pop.append(me, pref, out, legal);
     if (!isStandalone() && isIOS()) {
       const hint = document.createElement("p");
       hint.className = "auth-handoff";

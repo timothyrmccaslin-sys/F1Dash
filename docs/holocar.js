@@ -308,6 +308,23 @@ export class HoloGL {
     return r;
   }
 
+  /** Tear down the overlay context so dot mode pays nothing for the car layer. */
+  static drop(canvas) {
+    const el = canvas || (typeof document !== "undefined" && document.getElementById("map-cars"));
+    if (!el) return;
+    const r = el._holoGL;
+    if (r?.gl) {
+      try { r.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
+    }
+    el._holoGL = undefined;
+    el.hidden = true;
+    if (el.parentNode) {
+      const fresh = el.cloneNode(false);
+      fresh.hidden = true;
+      el.replaceWith(fresh);
+    }
+  }
+
   constructor(gl, canvas) {
     this.gl = gl;
     this.canvas = canvas;

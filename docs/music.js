@@ -44,7 +44,7 @@ export const VIZ_FX = [
   // Not audio-driven: blurs the map toward the top and bottom, track in focus.
   { id: "tilt", group: "camera", type: "slider", label: "Tilt shift", hint: "Miniature-style blur, track in focus", min: 0, max: 2, step: 0.05, def: 0.6 },
   // Not audio-driven: how much the selected driver's hologram car grows.
-  { id: "selsize", group: "cars", type: "choice", label: "Selected car size", hint: "Grows the selected driver's car", options: [1.5, 2, 4], def: 2 },
+  { id: "selsize", group: "cars", type: "choice", label: "Selected car size", hint: "Grows the selected driver's marker", options: [1.5, 2, 4], def: 2 },
   { id: "spill", group: "track", type: "slider", label: "Glow light spill", hint: "Glow lights buildings and terrain it touches", min: 0, max: 2, step: 0.05, def: 1 },
 ];
 export function defaultViz() {

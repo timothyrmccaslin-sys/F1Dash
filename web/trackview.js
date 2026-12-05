@@ -9,6 +9,8 @@
 import { GLScene, lineUnit } from "./glscene.js";
 import { jumpMeters, carFx } from "./fx.js";
 import { HOLO_EDGES, HOLO_EDGE_COUNT, HOLO_LOD_COUNT, HOLO_EDGE_MIDX, HOLO_STRIDE, HoloGL, holoPair } from "./holocar.js";
+import { wireframeOn } from "./prefs.js";
+import { layoutCarLabels, drawCarLabels } from "./carlabels.js";
 import { syncTurnLabels } from "./turns.js";
 
 const SLOW = [255, 128, 36];  // corners: amber/orange
@@ -1200,9 +1202,10 @@ export class TrackView {
    * crisp ring hugging it, with a short soft glow outside so it pops on the
    * dark map. The ring grows inward; the outer radius stays the same.
    */
-  markerSprite(hex) {
+  markerSprite(hex, glass = false) {
     if (!this._markers) this._markers = new Map();
-    let c = this._markers.get(hex);
+    const key = glass ? `${hex}-g` : hex;
+    let c = this._markers.get(key);
     if (c) return c;
     const S = 256, cx = S / 2, cy = S / 2, Ro = S * 0.38;
     // Grow the thicker ring inward so overall marker size stays put.
@@ -1234,18 +1237,34 @@ export class TrackView {
     x.beginPath();
     x.arc(cx, cy, Rgrad, 0, Math.PI * 2);
     x.fill();
-    // Projector pad: a dark glass disc with a faint team-colour glow in the
-    // middle, so the hologram car standing on it reads in its team colour.
-    const pad = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
-    pad.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
-    pad.addColorStop(0.55, `rgba(${Math.round(r * 0.35)},${Math.round(g * 0.35)},${Math.round(b * 0.35)},0.62)`);
-    pad.addColorStop(0.86, `rgba(${Math.round(r * 0.25)},${Math.round(g * 0.25)},${Math.round(b * 0.25)},0.7)`);
-    pad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    x.beginPath();
-    x.arc(cx, cy, dot, 0, Math.PI * 2);
-    x.fillStyle = pad;
-    x.fill();
-    this._markers.set(hex, c);
+    if (glass) {
+      // Projector pad: a dark glass disc with a faint team-colour glow in the
+      // middle, so the hologram car standing on it reads in its team colour.
+      const pad = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
+      pad.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
+      pad.addColorStop(0.55, `rgba(${Math.round(r * 0.35)},${Math.round(g * 0.35)},${Math.round(b * 0.35)},0.62)`);
+      pad.addColorStop(0.86, `rgba(${Math.round(r * 0.25)},${Math.round(g * 0.25)},${Math.round(b * 0.25)},0.7)`);
+      pad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      x.beginPath();
+      x.arc(cx, cy, dot, 0, Math.PI * 2);
+      x.fillStyle = pad;
+      x.fill();
+    } else {
+      // Solid team-colour disc, slightly luminous in the middle, soft rim.
+      const cr = Math.min(255, Math.round(r * 0.68 + 255 * 0.32));
+      const cg = Math.min(255, Math.round(g * 0.68 + 255 * 0.32));
+      const cb = Math.min(255, Math.round(b * 0.68 + 255 * 0.32));
+      const grd = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
+      grd.addColorStop(0, `rgb(${cr},${cg},${cb})`);
+      grd.addColorStop(0.58, `rgb(${r},${g},${b})`);
+      grd.addColorStop(0.82, `rgb(${r},${g},${b})`);
+      grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      x.beginPath();
+      x.arc(cx, cy, dot, 0, Math.PI * 2);
+      x.fillStyle = grd;
+      x.fill();
+    }
+    this._markers.set(key, c);
     return c;
   }
 
@@ -1292,10 +1311,18 @@ export class TrackView {
 
   /** Instanced hologram renderer on its own overlay canvas (#map-cars). */
   holoRenderer() {
+    if (!wireframeOn()) return null;
     if (this._holoGL !== undefined) return this._holoGL;
     this._holoGL = null;
     try { this._holoGL = HoloGL.create(document.getElementById("map-cars")); } catch (e) { console.warn("F1Dash: hologram cars on 2D", e); }
     return this._holoGL;
+  }
+
+  /** Release the #map-cars WebGL context when wireframe cars are turned off. */
+  dropHolo() {
+    this._holoGL = undefined;
+    this._holoN = 0;
+    try { HoloGL.drop(document.getElementById("map-cars")); } catch {}
   }
 
   /**
@@ -1398,14 +1425,15 @@ export class TrackView {
   }
 
   /**
-   * Cars: the team-colour ring marker (a dark projector pad inside it) with
-   * a holographic wireframe car standing on it, nose along the direction of
-   * travel. The selected car grows to the Visualizer's "Selected car size"
-   * (1.5×, 2×, 4×) over about 200 ms. Cars behind a building fade out.
+   * Cars: a team-colour ring with either a solid disc (default) or a dark
+   * glass pad and a holographic wireframe car (opt-in). The selected marker
+   * grows to the Visualizer's "Selected car size" (1.5×, 2×, 4×) over about
+   * 200 ms. Cars behind a building fade out.
    */
   drawCars(ctx, scene, opts) {
     const T = this.T;
     const { driverByN, selected } = opts;
+    const wire = wireframeOn();
     const now = performance.now();
     const dt = Math.min(0.25, Math.max(0, (now - (this._carT || now)) / 1000));
     this._carT = now;
@@ -1433,8 +1461,7 @@ export class TrackView {
       if (st.vis < 0.02) continue;
       list.push({ c, d, st, z, sel });
     }
-    // Back to front by screen depth isn't needed (additive); keep leaders
-    // on top, and the selected / growing car above everything.
+    // Keep leaders on top, and the selected / growing car above everything.
     list.sort((a, b) => (a.st.sc - b.st.sc) || (b.c.pos - a.c.pos));
     this.hits = [];
     this._holoN = 0;
@@ -1448,7 +1475,8 @@ export class TrackView {
       const hex = d.color;
       const outerR = Math.max(MARKER_MIN_R * T.dpr, this.ribbonWidthPx(c.x, c.y) * MARKER_TO_RIBBON / 2);
       const Ro = outerR * st.sc;
-      if (st.vis > 0.5) this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro * Math.max(1, HOLO_HALF_LEN * 0.8) + 4 * T.dpr) / css });
+      const hitR = wire ? Ro * Math.max(1, HOLO_HALF_LEN * 0.8) : Ro;
+      if (st.vis > 0.5) this.hits.push({ n: c.n, x: x / css, y: y / css, r: (hitR + 4 * T.dpr) / css });
       ctx.globalAlpha = st.vis;
       if (inWin.has(c.n)) {
         ctx.beginPath();
@@ -1464,20 +1492,28 @@ export class TrackView {
         ctx.strokeStyle = "rgba(255,255,255,0.85)";
         ctx.stroke();
       }
-      const spr = this.markerSprite(hex);
+      const spr = this.markerSprite(hex, wire);
       const rw = Ro * pad, rh = Ro * pad * sq;
       ctx.drawImage(spr, x - rw, y - rh, rw * 2, rh * 2);
       ctx.globalAlpha = 1;
-      this.drawHoloCar(ctx, st, x, y, c, hex, Ro, now, sel);
-      if (sel) {
-        // Above whichever is higher on screen: the ring or the car.
-        labels.push([c.down > 0 ? `${d.tla} +${c.down}` : d.tla, x, Math.min(y - Ro * sq, this._holoTop) - 3 * T.dpr, st.vis]);
+      if (wire) this.drawHoloCar(ctx, st, x, y, c, hex, Ro, now, sel);
+      const top = wire ? Math.min(y - Ro * sq, this._holoTop ?? y - Ro * sq) : y - Ro * sq;
+      // In dot mode every car gets a TLA label; wireframe keeps the
+      // selected-only label so the mesh stays readable.
+      if (!wire || sel) {
+        labels.push({
+          text: c.down > 0 ? `${d.tla} +${c.down}` : d.tla,
+          x, y: top - (sel ? 5 : 3) * T.dpr,
+          vis: st.vis, sel,
+        });
       }
     }
-    // Present holograms on the #map-cars overlay (stacked above the rings).
-    // Nothing is copied back into this 2D canvas.
-    const holo = this.holoRenderer();
-    if (holo) holo.render(T.w, T.h, this._holoInst, this._holoN);
+    if (wire) {
+      // Present holograms on the #map-cars overlay (stacked above the rings).
+      // Nothing is copied back into this 2D canvas.
+      const holo = this.holoRenderer();
+      if (holo) holo.render(T.w, T.h, this._holoInst, this._holoN);
+    }
     const lab = typeof document !== "undefined" && document.getElementById("map-labels");
     const lx = lab ? lab.getContext("2d") : ctx;
     if (lab) {
@@ -1485,13 +1521,11 @@ export class TrackView {
       lx.clearRect(0, 0, T.w, T.h);
     }
     if (labels.length) {
-      lx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
-      lx.textAlign = "center";
-      lx.textBaseline = "bottom";
-      for (const [label, x, y, vis] of labels) {
-        lx.fillStyle = `rgba(255,255,255,${(0.95 * vis).toFixed(3)})`;
-        lx.fillText(label, x, y);
-      }
+      const measure = (text, size) => {
+        lx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+        return lx.measureText(text).width;
+      };
+      drawCarLabels(lx, layoutCarLabels(labels, { dpr: T.dpr, measure }), T.dpr);
     }
     ctx.restore();
   }

@@ -9,6 +9,7 @@ import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, s
 import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_MODES } from "./quality.js";
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
+import { loadWireframe, wireframeOn, onWireframeChange } from "./prefs.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -268,11 +269,19 @@ function render() {
 /** Keep the WebGL scene and car overlays the same backing size as the 2D map.
  *  Hidden in the circle view, or when WebGL is unavailable. */
 function syncMapStack(w, h, on) {
-  for (const id of ["map-gl", "map-cars", "map-labels"]) {
+  for (const id of ["map-gl", "map-labels"]) {
     const el = $(id);
     if (!el) continue;
     el.hidden = !on;
     if (on && (el.width !== w || el.height !== h)) { el.width = w; el.height = h; }
+  }
+  // The hologram canvas is only created/sized when wireframe cars are on,
+  // so the default dots cost nothing extra on the GPU.
+  const cars = $("map-cars");
+  if (cars) {
+    const carsOn = on && wireframeOn();
+    cars.hidden = !carsOn;
+    if (carsOn && (cars.width !== w || cars.height !== h)) { cars.width = w; cars.height = h; }
   }
 }
 
@@ -2107,6 +2116,11 @@ async function prepareReplay(engine, pack, text) {
 }
 
 async function main() {
+  loadWireframe();
+  onWireframeChange((on) => {
+    if (!on) state.trackView?.dropHolo();
+    // The next frame's syncMapStack / drawCars picks up the new mode.
+  });
   bind();
   $("session-title").textContent = "Starting engine…";
   await init();
