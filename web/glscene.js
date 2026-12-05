@@ -432,7 +432,7 @@ export class GLScene {
     og.fillStyle = "rgba(20,40,64,0.85)";
     for (const w of s.water || []) { path(og, w, true); og.fill(); }
     // roads and other circuits are extruded geometry (buildRoads), not draped
-    og.lineWidth = 26;
+    og.lineWidth = 36;
     og.strokeStyle = "rgba(38,41,48,0.85)";
     path(og, tv.track.outline, true); og.stroke();
     this.tOverlay = texFromCanvas(gl, oc, true);
@@ -448,7 +448,7 @@ export class GLScene {
       ag.strokeStyle = "rgba(255,255,255,0.55)";
       path(ag, b.p, true); ag.fill(); ag.stroke();
     }
-    ag.lineWidth = 26;
+    ag.lineWidth = 36;
     ag.strokeStyle = "rgba(255,255,255,0.55)";
     path(ag, tv.track.outline, true); ag.stroke();
     blurCanvas(ac, 2);
@@ -462,7 +462,7 @@ export class GLScene {
     wg.fillStyle = "#000";
     wg.fillRect(x0, y0, x1 - x0, y1 - y0);
     wg.lineCap = "round";
-    const edges = [tv.track.left, tv.track.right].filter((e) => e?.length);
+    const edges = [tv.left || tv.track.left, tv.right || tv.track.right].filter((e) => e?.length);
     const n = tv.track.outline.length;
     const BINS = 16;
     const bins = Array.from({ length: BINS }, () => []);
@@ -489,14 +489,14 @@ export class GLScene {
       g2.globalAlpha = 1;
     };
     // wide soft falloff
-    strokeAll(wg, 40, 0.55);
+    strokeAll(wg, 56, 0.55);
     blurCanvas(wc, 6);
     // tighter, brighter light near the kerb, added on top
     const [nc, ng] = mk(2);
     ng.fillStyle = "#000";
     ng.fillRect(x0, y0, x1 - x0, y1 - y0);
     ng.lineCap = "round";
-    strokeAll(ng, 12, 1);
+    strokeAll(ng, 17, 1);
     blurCanvas(nc, 2);
     wg.setTransform(1, 0, 0, 1, 0, 0);
     wg.globalCompositeOperation = "lighter";
@@ -778,7 +778,7 @@ export class GLScene {
       gl.depthMask(false);
       common(this.pGlow);
       const d = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(Math.max(1, T.zoom)));
-      const bloomPx = 15 * d * zf, corePx = 1.7 * d * zf;
+      const bloomPx = 21 * d * zf, corePx = 2.4 * d * zf;
       gl.uniform1f(this.pGlow.u.uWidth, bloomPx / S);
       gl.uniform1f(this.pGlow.u.uCore, corePx / bloomPx);
       draw(this.glow);

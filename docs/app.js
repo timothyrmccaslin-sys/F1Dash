@@ -11,6 +11,7 @@ const PACKS = [
     meta: "./data/drivers_meta_yas_2025.json", weather: "./data/weather_yas_2025.json" },
 ];
 const TRACK_PARAM = new URLSearchParams(location.search).get("track");
+const CAMSPAN = Number(new URLSearchParams(location.search).get("camspan") || 0);
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
@@ -1146,6 +1147,19 @@ function loop(ts) {
     state.raf = requestAnimationFrame(loop);
     return;
   }
+  if (CAMSPAN > 0 && scene.cam && scene.cars) {
+    const cars = scene.cars.filter((c) => !c.out && !c.pit && !(c.down > 0));
+    if (cars.length) {
+      const byPos = cars.toSorted((a, b) => a.pos - b.pos);
+      let cx = byPos[0].x, cy = byPos[0].y, best = Infinity;
+      for (let i = 1; i < byPos.length; i++) {
+        const a = byPos[i - 1], b = byPos[i];
+        const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+        if (d < best) { best = d; cx = (a.x + b.x) / 2; cy = (a.y + b.y) / 2; }
+      }
+      scene.cam = { cx, cy, span: CAMSPAN };
+    }
+  }
   state.lastScene = scene;
   adaptQuality(ts);
   renderSpot(scene);
@@ -1584,7 +1598,7 @@ async function main() {
   const metaP = fetch(pack.meta).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   engine.load_pack(text);
   engine.set_speed(4);
-  engine.set_battle_zoom(false);
+  engine.set_battle_zoom(new URLSearchParams(location.search).has("battle"));
   engine.set_gps_mode(false);
   const session = JSON.parse(engine.session_json());
   state.session = session;

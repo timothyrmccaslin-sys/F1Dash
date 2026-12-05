@@ -16,6 +16,21 @@ const TILT_DEG = 52;
 // honest vertical exaggeration; buildings a smaller one so they read as blocks.
 const EXAG_TERRAIN = 8;
 const EXAG_BUILDING = 1.2;
+// Widen the TUMFTM / pack edge polylines around the outline; corners stay
+// relatively narrower. 1.4 = 40% wider than the recorded ribbon.
+const TRACK_WIDTH_SCALE = 1.4;
+// Marker outer diameter relative to the on-screen ribbon width.
+const MARKER_TO_RIBBON = 1.3;
+// Ring outer radius / filled-dot radius, matched to the broadcast close-up.
+const MARKER_RING_RATIO = 1.35;
+
+function scaleEdge(outline, edge, k) {
+  if (!edge || !outline || edge.length !== outline.length) return edge;
+  return edge.map((p, i) => {
+    const o = outline[i];
+    return [o[0] + (p[0] - o[0]) * k, o[1] + (p[1] - o[1]) * k];
+  });
+}
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -233,8 +248,40 @@ export class TrackView {
   prepTrack() {
     const tr = this.track;
     this.out3 = this.lift3(tr.outline, 0.6);
-    this.left3 = tr.left?.length ? this.lift3(tr.left, 0.6) : null;
-    this.right3 = tr.right?.length ? this.lift3(tr.right, 0.6) : null;
+    this.left = tr.left?.length ? scaleEdge(tr.outline, tr.left, TRACK_WIDTH_SCALE) : null;
+    this.right = tr.right?.length ? scaleEdge(tr.outline, tr.right, TRACK_WIDTH_SCALE) : null;
+    this.left3 = this.left ? this.lift3(this.left, 0.6) : null;
+    this.right3 = this.right ? this.lift3(this.right, 0.6) : null;
+  }
+
+  /** On-screen width of the ribbon at a world point, in device pixels. */
+  ribbonWidthPx(x, y) {
+    const T = this.T;
+    if (!this.left3 || !this.right3 || !this.track?.outline?.length) {
+      return 12 * TRACK_WIDTH_SCALE * T.scale;
+    }
+    const out = this.track.outline;
+    let bi = 0, best = 1e18;
+    const prev = this._ribbonIdx;
+    const scan = (i) => {
+      const d = (out[i][0] - x) ** 2 + (out[i][1] - y) ** 2;
+      if (d < best) { best = d; bi = i; }
+    };
+    if (prev != null) for (let k = -10; k <= 10; k++) scan((prev + k + out.length) % out.length);
+    if (prev == null || best > 80 * 80) for (let i = 0; i < out.length; i++) scan(i);
+    this._ribbonIdx = bi;
+    const L = this.left3[bi], R = this.right3[bi];
+    const pL = this.px(L[0], L[1], L[2]), pR = this.px(R[0], R[1], R[2]);
+    const screen = Math.hypot(pL[0] - pR[0], pL[1] - pR[1]);
+    const world = Math.hypot(L[0] - R[0], L[1] - R[1]) * T.scale;
+    return Math.max(screen, world * 0.5);
+  }
+
+  startHalfWidth() {
+    if (this.left3 && this.right3) {
+      return 0.5 * Math.hypot(this.left3[0][0] - this.right3[0][0], this.left3[0][1] - this.right3[0][1]);
+    }
+    return 7 * TRACK_WIDTH_SCALE;
   }
 
   prepScenery() {
@@ -549,10 +596,10 @@ export class TrackView {
 
     // runoff apron: a raised grey bed the circuit sits on
     ctx.strokeStyle = "rgba(58,63,73,0.85)";
-    ctx.lineWidth = Math.max(4, 34 * m);
+    ctx.lineWidth = Math.max(4, 34 * TRACK_WIDTH_SCALE * m);
     ctx.beginPath(); this.polyline(ctx, this.out3, true); ctx.stroke();
     ctx.strokeStyle = "rgba(0,0,0,0.35)";
-    ctx.lineWidth = Math.max(2, 20 * m);
+    ctx.lineWidth = Math.max(2, 20 * TRACK_WIDTH_SCALE * m);
     ctx.beginPath(); this.polyline(ctx, this.out3, true); ctx.stroke();
 
     // buildings far-to-near, after the ground light so it reads as a wash on them
@@ -625,8 +672,8 @@ export class TrackView {
     w.lineCap = "butt";
     w.lineJoin = "round";
     if ("filter" in w) w.filter = `blur(${Math.min(24, Math.max(1, (16 * m) / D)).toFixed(1)}px)`;
-    this.strokeEdges(w, edges, 0.12, Math.max(1, (46 * m) / D));
-    this.strokeEdges(w, edges, 0.11, Math.max(0.6, (16 * m) / D));
+    this.strokeEdges(w, edges, 0.12, Math.max(1, (46 * TRACK_WIDTH_SCALE * m) / D));
+    this.strokeEdges(w, edges, 0.11, Math.max(0.6, (16 * TRACK_WIDTH_SCALE * m) / D));
     if ("filter" in w) w.filter = "none";
     this.T = saved;
     ctx.save();
@@ -655,8 +702,9 @@ export class TrackView {
     const L = Math.hypot(dx, dy) || 1;
     const nx = -dy / L, ny = dx / L;
     const za = this.out3[0][2] + this.TRACK_RAISE + 0.2;
-    const p0 = this.px(a[0] - nx * 6.5, a[1] - ny * 6.5, za);
-    const p1 = this.px(a[0] + nx * 6.5, a[1] + ny * 6.5, za);
+    const hw = this.startHalfWidth();
+    const p0 = this.px(a[0] - nx * hw, a[1] - ny * hw, za);
+    const p1 = this.px(a[0] + nx * hw, a[1] + ny * hw, za);
     ctx.lineCap = "butt";
     for (let k = 0; k < 6; k++) {
       ctx.beginPath();
@@ -683,7 +731,7 @@ export class TrackView {
       ctx.fill("evenodd");
     } else {
       ctx.strokeStyle = "#0d1015";
-      ctx.lineWidth = Math.max(3, 12 * m);
+      ctx.lineWidth = Math.max(3, 12 * TRACK_WIDTH_SCALE * m);
       ctx.beginPath(); this.polyline(ctx, this.out3, true); ctx.stroke();
     }
 
@@ -721,10 +769,10 @@ export class TrackView {
     ctx.lineCap = "butt";
     // widths grow a little with zoom but are capped so close-ups stay crisp
     const d = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(T.zoom));
-    this.strokeEdges(ctx, edges, 0.07, 7 * d * zf);
-    this.strokeEdges(ctx, edges, 0.16, 3.4 * d * zf);
-    this.strokeEdges(ctx, edges, 0.6, 1.6 * d * zf);
-    this.strokeEdges(ctx, edges, 0.55, 0.6 * d * zf, 0.35);
+    this.strokeEdges(ctx, edges, 0.07, 7 * TRACK_WIDTH_SCALE * d * zf);
+    this.strokeEdges(ctx, edges, 0.16, 3.4 * TRACK_WIDTH_SCALE * d * zf);
+    this.strokeEdges(ctx, edges, 0.6, 1.6 * TRACK_WIDTH_SCALE * d * zf);
+    this.strokeEdges(ctx, edges, 0.55, 0.6 * TRACK_WIDTH_SCALE * d * zf, 0.35);
     ctx.restore();
     ctx.lineCap = "round";
 
@@ -735,8 +783,9 @@ export class TrackView {
     const L = Math.hypot(dx, dy) || 1;
     const nx = -dy / L, ny = dx / L;
     const za = this.out3[0][2];
-    const p0 = this.px(a[0] - nx * 7, a[1] - ny * 7, za);
-    const p1 = this.px(a[0] + nx * 7, a[1] + ny * 7, za);
+    const hw = this.startHalfWidth();
+    const p0 = this.px(a[0] - nx * hw, a[1] - ny * hw, za);
+    const p1 = this.px(a[0] + nx * hw, a[1] + ny * hw, za);
     ctx.lineCap = "butt";
     for (let k = 0; k < 6; k++) {
       ctx.beginPath();
@@ -919,17 +968,18 @@ export class TrackView {
   }
 
   /**
-   * Cached marker matched to the F1 TV close-up: a slightly soft, luminous
-   * team-colour disc, a clear empty gap (asphalt shows through), and a
-   * moderate same-colour ring that is a bit soft and luminous — not a thick
-   * hard sticker and not a filled halo.
+   * Cached marker: a large team-colour disc, a thin dark gap (~12% of the
+   * dot radius), and a thin bright ring hugging it (outer ≈ 1.35× the dot)
+   * with a short soft glow outside. Reads as one compact target, not a
+   * small dot in a big circle.
    */
   markerSprite(hex) {
     if (!this._markers) this._markers = new Map();
     let c = this._markers.get(hex);
     if (c) return c;
     const S = 256, cx = S / 2, cy = S / 2, Ro = S * 0.38;
-    const tRing = Ro * 0.13, feather = tRing * 0.85, dot = Ro * 0.50;
+    const dot = Ro / MARKER_RING_RATIO;
+    const tRing = Ro * 0.10, feather = tRing * 0.42;
     const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
     const lr = Math.min(255, Math.round(r * 0.5 + 255 * 0.5));
     const lg = Math.min(255, Math.round(g * 0.5 + 255 * 0.5));
@@ -974,8 +1024,9 @@ export class TrackView {
   }
 
   /**
-   * Cars as a filled team-colour disc, a clear gap, and a same-colour ring
-   * that sits on the ground and just spills past both track edges. Hidden
+   * Cars as a large filled team-colour disc with a tight same-colour ring.
+   * The outer diameter is about 1.3× the ribbon width at this zoom, so the
+   * marker sits on the track and slightly overhangs both edges. Hidden
    * when a building stands between the car and the camera.
    */
   drawCars(ctx, scene, opts) {
@@ -985,11 +1036,10 @@ export class TrackView {
     const cars = (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => b.pos - a.pos);
     const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
     const sq = Math.max(0.55, this.tc);
-    // Compact disc-and-ring: just wider than the ribbon in world space, with
-    // a screen floor so the gap still reads at full view.
-    const outerR = Math.min(20 * T.dpr, Math.max(8.5 * T.dpr, 8.5 * T.scale));
     const css = T.dpr;
-    const pad = 1 / 0.38; // sprite radius is 0.38 of the canvas
+    // Ring is at 0.38 of the sprite's full size (not of its half-size), so
+    // the draw scale is (canvas half) / (S * 0.38) = 0.5 / 0.38.
+    const pad = 0.5 / 0.38;
     this.hits = [];
     ctx.save();
     ctx.lineCap = "butt";
@@ -1002,6 +1052,7 @@ export class TrackView {
       const [x, y] = this.px(c.x, c.y, z);
       const hex = d.color;
       const sel = selected === c.n;
+      const outerR = Math.max(4.5 * T.dpr, this.ribbonWidthPx(c.x, c.y) * MARKER_TO_RIBBON / 2);
       const Ro = sel ? outerR * 1.08 : outerR;
       this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro + 4 * T.dpr) / css });
       if (inWin.has(c.n)) {
