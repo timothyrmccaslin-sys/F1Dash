@@ -21,14 +21,56 @@ let tracks = [];
 let order = [];          // play order (indices into tracks)
 let pos = 0;             // position in `order`
 let showCtrl = false, showViz = false;
-// Visualizer part flags. Defaults are all on so existing behaviour is unchanged.
-// The bottom-strip parts (bars, waves, particles) also need the Visualizer
+// Visualizer effects, rendered into the Visualizer popup from this list so
+// new ones are easy to add. Bottom-strip parts also need the Visualizer
 // layer on; track effects run whenever music is playing, even if that layer
 // is off. Reflection rides with bars; the waveform halo rides with waves.
-const vizParts = { bars: true, waves: true, particles: true, glow: true, pulse: true, jump: true };
+// Track sliders: 0 = off, 1 = the original intensity, 2 = 2×.
+export const VIZ_GROUPS = [
+  { id: "strip", label: "Bottom strip" },
+  { id: "track", label: "Track" },
+];
+export const VIZ_FX = [
+  { id: "bars", group: "strip", type: "toggle", label: "Bars", hint: "Spectrum and reflection", def: true },
+  { id: "waves", group: "strip", type: "toggle", label: "Waves", hint: "Waveform and halo", def: true },
+  { id: "particles", group: "strip", type: "toggle", label: "Particles", hint: "Floating motes", def: true },
+  { id: "glow", group: "track", type: "slider", label: "Bass glow", hint: "Track brightness", min: 0, max: 2, step: 0.05, def: 1 },
+  { id: "pulse", group: "track", type: "slider", label: "Track pulse", hint: "Width swell and ripple", min: 0, max: 2, step: 0.05, def: 1 },
+  { id: "jump", group: "track", type: "slider", label: "Track jump", hint: "Hop on the beat", min: 0, max: 2, step: 0.05, def: 1 },
+  { id: "jitter", group: "track", type: "slider", label: "Rail jitter", hint: "Rails shake to the music", min: 0, max: 2, step: 0.05, def: 0.5 },
+];
+export function defaultViz() {
+  return Object.fromEntries(VIZ_FX.map((fx) => [fx.id, fx.def]));
+}
+export function migrateViz(raw) {
+  const next = defaultViz();
+  if (!raw || typeof raw !== "object") return next;
+  for (const fx of VIZ_FX) {
+    if (!(fx.id in raw)) continue;
+    const v = raw[fx.id];
+    if (fx.type === "toggle") next[fx.id] = !!v;
+    else if (typeof v === "boolean") next[fx.id] = v ? fx.def : 0;
+    else {
+      const n = +v;
+      next[fx.id] = Number.isFinite(n) ? Math.min(fx.max, Math.max(fx.min, n)) : fx.def;
+    }
+  }
+  return next;
+}
+export function fmtVizSlider(v) {
+  const n = +v;
+  if (!Number.isFinite(n) || n < 0.001) return "Off";
+  let s = n.toFixed(2);
+  if (s.endsWith("0")) s = s.slice(0, -1);
+  if (s.endsWith(".0")) s = s.slice(0, -2);
+  return `${s}×`;
+}
+
+const vizParts = defaultViz();
+const amt = (k) => Math.max(0, +vizParts[k] || 0);
 const canvasWanted = () => showViz && (vizParts.bars || vizParts.waves || vizParts.particles);
 const wantsVizAn = () => canvasWanted() && (vizParts.bars || vizParts.waves);
-const wantsBassAn = () => vizParts.glow || vizParts.pulse || vizParts.jump || (canvasWanted() && vizParts.particles);
+const wantsBassAn = () => amt("glow") || amt("pulse") || amt("jump") || amt("jitter") || (canvasWanted() && vizParts.particles);
 const wantsAnyAn = () => wantsVizAn() || wantsBassAn();
 // Jump spring: underdamped impulse so a kick rises in ~50 ms, then settles
 // over ~330 ms with a ~16% undershoot. ζ = 0.5, ωn ≈ 24.2, ωd ≈ 20.9.
@@ -394,7 +436,7 @@ const viz = (() => {
   let cv = null, g = null, an = null, freq = null, wave = null, bassBuf = null;
   let raf = 0, last = 0, drawAcc = 0, active = false, fade = 0, visible = false;
   let W = 0, H = 0, dpr = 1, bars = [], parts = [];
-  let env = 0, peak = 0.35, prevEnv = 0, ripPos = 0, ripAmp = 0;
+  let env = 0, peak = 0.35, prevEnv = 0, ripPos = 0, ripAmp = 0, jitEnv = 0, jitBurst = 0;
   const MONO = "rgb(228, 236, 248)"; // cool near-white, matches the rails
   const reduce = () => mmReduce.matches;
 
@@ -437,10 +479,10 @@ const viz = (() => {
   let edges = null, edgesKey = "";
 
   function needsEnv() {
-    return vizParts.glow || vizParts.pulse || vizParts.jump || (visible && vizParts.particles);
+    return amt("glow") || amt("pulse") || amt("jump") || amt("jitter") || (visible && vizParts.particles);
   }
   function needsTick() {
-    return (active && wantsAnyAn()) || env > 0.001 || (visible && fade > 0) || beatT >= 0;
+    return (active && wantsAnyAn()) || env > 0.001 || jitEnv > 0.001 || jitBurst > 0.001 || (visible && fade > 0) || beatT >= 0;
   }
   function frame(ts) {
     raf = 0;
@@ -449,7 +491,7 @@ const viz = (() => {
     const live = active && !document.hidden && !plain;
     // Track effects (and particle envelope) run even when the strip is hidden.
     if (needsEnv()) updateBass(dt, live);
-    else if (env || glowFx.bass || glowFx.pulse || glowFx.jump || ripAmp || beatT >= 0) zeroFx();
+    else if (env || glowFx.bass || glowFx.pulse || glowFx.jump || glowFx.jitter || ripAmp || beatT >= 0 || jitBurst) zeroFx();
     // Canvas work only while at least one strip part is on.
     if (visible) {
       fade = live ? Math.min(1, fade + dt / 250) : Math.max(0, fade - dt / 600);
@@ -480,9 +522,11 @@ const viz = (() => {
     const tau = level > env ? 35 : 260;
     env += (level - env) * (1 - Math.exp(-dt / tau));
     if (env < 0.0005 && !live) env = 0;
-    glowFx.bass = vizParts.glow ? 0.10 * env : 0;
-    if (vizParts.pulse) {
-      glowFx.pulse = env;
+    const glowAmt = amt("glow"), pulseAmt = amt("pulse"), jumpAmt = amt("jump");
+    glowFx.bass = glowAmt ? 0.10 * env * glowAmt : 0;
+    glowFx.jumpAmt = jumpAmt;
+    if (pulseAmt) {
+      glowFx.pulse = env * pulseAmt;
       // A single traveling bump leaves the start/finish line on a strong beat.
       if (live && env > 0.55 && prevEnv < 0.55 && ripAmp < 0.25) {
         ripPos = 0;
@@ -502,8 +546,36 @@ const viz = (() => {
       glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
       ripAmp = 0;
     }
-    if (vizParts.jump) tickJump(dt, live, level);
+    // Jitter reads prevLevel before tickJump updates it, so onsets stay in sync.
+    tickJitter(dt, live, level);
+    if (jumpAmt) tickJump(dt, live, level);
     else { glowFx.jump = 0; glowFx.squash = 0; beatT = -1; prevLevel = live ? level : 0; }
+  }
+
+  function tickJitter(dt, live, bassLevel) {
+    const a = amt("jitter");
+    // Reduced motion: skip the rail shake entirely (more vestibular than a hop).
+    if (!a || reduce()) {
+      glowFx.jitter = 0; jitEnv = 0; jitBurst = 0;
+      return;
+    }
+    let mid = 0;
+    if (live && bassAn && tapBass && bassBuf) {
+      const hz = ctx.sampleRate / bassAn.fftSize;
+      const lo = Math.max(1, Math.floor(1500 / hz));
+      const hi = Math.max(lo, Math.min(bassBuf.length - 1, Math.ceil(6000 / hz)));
+      let s = 0; for (let i = lo; i <= hi; i++) s += bassBuf[i];
+      const raw = s / ((hi - lo + 1) * 255);
+      mid = Math.min(1, Math.max(0, (raw - 0.22) / 0.55));
+      mid = mid * mid * (3 - 2 * mid);
+    }
+    if (live && bassLevel > JUMP_ONSET && prevLevel <= JUMP_ONSET) jitBurst = Math.max(jitBurst, 0.85 + 0.15 * bassLevel);
+    jitBurst *= Math.pow(0.5, dt / 90);
+    if (jitBurst < 0.02) jitBurst = 0;
+    const tau = mid > jitEnv ? 12 : 90;
+    jitEnv += (mid - jitEnv) * (1 - Math.exp(-dt / tau));
+    if (jitEnv < 0.0005 && !live) jitEnv = 0;
+    glowFx.jitter = a * Math.min(1, Math.max(jitEnv, jitBurst));
   }
 
   function tickJump(dt, live, level) {
@@ -634,8 +706,9 @@ const viz = (() => {
   }
   function zeroFx() {
     glowFx.bass = 0; glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
-    glowFx.jump = 0; glowFx.squash = 0;
+    glowFx.jump = 0; glowFx.squash = 0; glowFx.jitter = 0;
     env = 0; prevEnv = 0; ripAmp = 0; beatT = -1; beatAmp = 0; prevLevel = 0;
+    jitEnv = 0; jitBurst = 0;
   }
   function park() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; }
   function setVisible(v) {
@@ -694,11 +767,127 @@ export function setVisualizer(v) {
   applyVizVisibility();
 }
 
-// Called from the Layers menu. Track effects (glow, pulse, jump) honour these
-// flags even when the Visualizer layer is off, as long as music is playing.
+// Called from the Layers menu / Visualizer panel. Track effects honour these
+// values even when the Visualizer layer is off, as long as music is playing.
 export function setVizParts(p) {
-  if (p && typeof p === "object") {
-    for (const k of Object.keys(vizParts)) if (k in p) vizParts[k] = !!p[k];
-  }
+  if (p && typeof p === "object") Object.assign(vizParts, migrateViz(p));
+  glowFx.jumpAmt = amt("jump");
+  if (!amt("jitter")) glowFx.jitter = 0;
+  if (!amt("glow")) glowFx.bass = 0;
+  if (!amt("pulse")) { glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0; }
+  if (!amt("jump")) { glowFx.jump = 0; glowFx.squash = 0; }
   applyVizVisibility();
+}
+
+function syncSliderVars(el, fx, value) {
+  el.style.setProperty("--attr-min", String(fx.min));
+  el.style.setProperty("--attr-max", String(fx.max));
+  el.style.setProperty("--control-value", String(value));
+  const out = el.parentElement?.querySelector(".viz-fx-readout");
+  if (out) out.textContent = fmtVizSlider(value);
+  el.setAttribute("aria-valuetext", fmtVizSlider(value));
+}
+
+export function syncVizPanel(values) {
+  const v = values || vizParts;
+  for (const fx of VIZ_FX) {
+    const el = $(`viz-${fx.id}`);
+    if (!el) continue;
+    if (fx.type === "toggle") el.checked = !!v[fx.id];
+    else {
+      const n = v[fx.id];
+      if (document.activeElement !== el) el.value = String(n);
+      syncSliderVars(el, fx, document.activeElement === el ? +el.value : n);
+    }
+  }
+}
+
+export function bindVizPanel(onChange) {
+  const body = $("viz-panel-body");
+  if (!body || body.dataset.bound) return;
+  body.dataset.bound = "1";
+  const groups = new Map(VIZ_GROUPS.map((g) => [g.id, g]));
+  for (const g of VIZ_GROUPS) {
+    const set = document.createElement("fieldset");
+    set.className = "viz-fx-group";
+    const leg = document.createElement("legend");
+    leg.textContent = g.label;
+    set.appendChild(leg);
+    set.dataset.group = g.id;
+    body.appendChild(set);
+    groups.set(g.id, set);
+  }
+  for (const fx of VIZ_FX) {
+    const host = groups.get(fx.group) || body;
+    if (fx.type === "toggle") {
+      const lab = document.createElement("label");
+      lab.className = "layer-row";
+      lab.innerHTML = `<input type="checkbox" id="viz-${fx.id}" /><span class="lr-box"></span><span class="lr-name">${fx.label}<small>${fx.hint}</small></span>`;
+      const inp = lab.querySelector("input");
+      inp.checked = !!vizParts[fx.id];
+      inp.addEventListener("change", () => onChange(fx.id, inp.checked));
+      host.appendChild(lab);
+    } else {
+      const row = document.createElement("div");
+      row.className = "viz-fx-slider";
+      row.innerHTML = `<span class="lr-name" id="viz-${fx.id}-lbl">${fx.label}<small>${fx.hint}</small></span>`
+        + `<span class="viz-fx-readout" id="viz-${fx.id}-out"></span>`
+        + `<input type="range" id="viz-${fx.id}" min="${fx.min}" max="${fx.max}" step="${fx.step}" `
+        + `aria-labelledby="viz-${fx.id}-lbl" />`;
+      const inp = row.querySelector("input");
+      inp.value = String(vizParts[fx.id]);
+      syncSliderVars(inp, fx, vizParts[fx.id]);
+      const emit = () => { syncSliderVars(inp, fx, +inp.value); onChange(fx.id, +inp.value); };
+      inp.addEventListener("input", emit);
+      inp.addEventListener("change", emit);
+      host.appendChild(row);
+    }
+  }
+}
+
+export function bindVizPanelUi() {
+  const panel = $("viz-panel"), gear = $("viz-settings-btn"), close = $("viz-panel-close");
+  const layersBtn = $("layers-btn"), menu = $("layers-menu");
+  if (!panel || !gear) return;
+  const hasPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+  const hasAnchor = typeof CSS !== "undefined" && CSS.supports("position-area: block-end");
+  const place = () => {
+    if (!hasPopover || hasAnchor) return;
+    const r = (layersBtn || gear).getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.4;
+    panel.style.top = `${Math.round(r.bottom + gap)}px`;
+    panel.style.right = `${Math.round(document.documentElement.clientWidth - r.right)}px`;
+    panel.style.left = "auto";
+  };
+  if (hasPopover) {
+    panel.removeAttribute("hidden");
+    panel.addEventListener("toggle", (ev) => {
+      const on = ev.newState === "open";
+      gear.setAttribute("aria-expanded", String(on));
+      if (on) place();
+    });
+    window.addEventListener("resize", () => { if (panel.matches(":popover-open")) place(); });
+  } else {
+    panel.removeAttribute("popover");
+    gear.removeAttribute("popovertarget");
+    close?.removeAttribute("popovertarget");
+    panel.hidden = true;
+    const open = (v) => {
+      panel.hidden = !v;
+      gear.setAttribute("aria-expanded", String(v));
+      if (v) place();
+    };
+    gear.addEventListener("click", (ev) => { ev.stopPropagation(); ev.preventDefault(); open(panel.hidden); });
+    close?.addEventListener("click", (ev) => { ev.stopPropagation(); open(false); });
+    panel.addEventListener("click", (ev) => ev.stopPropagation());
+    document.addEventListener("click", () => open(false));
+    window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
+  }
+  // Opening the panel from inside the Layers popover dismisses that menu, which is what we want.
+  gear.addEventListener("click", () => {
+    if (hasPopover && menu?.matches(":popover-open") && typeof menu.hidePopover === "function") {
+      // Let the new popover open first; hide the menu on the next frame.
+      requestAnimationFrame(() => { try { menu.hidePopover(); } catch {} });
+    }
+  });
 }

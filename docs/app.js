@@ -2,9 +2,10 @@ import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
+import { timingKind, boardFromTiming, boardFromLaps, fmtLapTime, parseLapStr } from "./timingboard.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
-import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts } from "./music.js";
+import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts, defaultViz, migrateViz, bindVizPanel, bindVizPanelUi, syncVizPanel } from "./music.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -38,7 +39,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false, viz: { bars: true, waves: true, particles: true, glow: true, pulse: true, jump: true } },
+  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false, viz: defaultViz() },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -346,7 +347,7 @@ function ensureCards() {
         <div class="c-time">
           <span class="c-lbl">Interval</span>
           <span class="intv">—</span>
-          <span class="c-sub">To leader <span class="gap">—</span></span>
+          <span class="c-sub"><span class="c-sublbl">To leader</span> <span class="gap">—</span></span>
         </div>
         <div class="c-photo"><span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" src="${esc(src)}">` : ""}</div>
         <div class="c-id"><span class="num">${d.n}</span><span class="team">${esc(d.team || "")}</span></div>
@@ -404,28 +405,55 @@ function updateCardContent(c) {
     }
   }
   const badge = el.querySelector(".badge");
-  const down = c.sdown ?? c.down;
+  const kind0 = state.lastScene?.kind || displayKind(state.lastScene);
+  const down = (kind0 === "practice" || kind0 === "quali") ? 0 : (c.sdown ?? c.down);
   if (badge) {
-    if (down > 0) {
+    if (c.qOut) {
+      badge.hidden = false;
+      badge.textContent = `OUT ${c.qOut}`;
+      badge.classList.add("out");
+    } else if (down > 0) {
       badge.hidden = false;
       badge.textContent = `+${down}`;
+      badge.classList.remove("out");
     } else {
       badge.hidden = true;
       badge.textContent = "";
+      badge.classList.remove("out");
     }
   }
   const intv = el.querySelector(".intv");
   const gap = el.querySelector(".gap");
   const lblI = el.querySelector(".c-lbl");
   const sub = el.querySelector(".c-sub");
+  const subLbl = el.querySelector(".c-sublbl");
   const lapEl = el.querySelector(".lapn");
-  const perCar = state.lastScene && state.lastScene.race === false;
+  const kind = state.lastScene?.kind || displayKind(state.lastScene);
+  const board = kind === "practice" || kind === "quali";
+  const perCar = board || (state.lastScene && state.lastScene.race === false);
   const lapNow = String((perCar ? c.lap : state.lastScene?.lap) || "–");
   if (lapEl && lapEl.textContent !== lapNow) lapEl.textContent = lapNow;
-  setText(intv, leader ? "LEADER" : fmtGap(c.intS, 0, false));
-  setText(gap, leader ? "" : fmtGap(c.gapS, down, false));
-  if (lblI) setText(lblI, leader ? (perCar ? "Fastest" : "Race lead") : "Interval");
-  if (sub) sub.style.visibility = leader ? "hidden" : "";
+  if (board) {
+    const best = c.bestStr || (Number.isFinite(c.bestS) ? fmtLapTime(c.bestS) : "—");
+    setText(intv, best);
+    intv?.classList.add("is-time");
+    if (kind === "practice") {
+      if (lblI) setText(lblI, leader ? "Fastest" : "Best lap");
+      if (subLbl) setText(subLbl, "Gap to P1");
+    } else {
+      if (lblI) setText(lblI, leader ? "Pole" : (c.qLabel || "Best"));
+      if (subLbl) setText(subLbl, "Gap to pole");
+    }
+    setText(gap, leader ? "" : fmtGap(c.dispGapS, 0, false));
+    if (sub) sub.style.visibility = leader ? "hidden" : "";
+  } else {
+    intv?.classList.remove("is-time");
+    setText(intv, leader ? "LEADER" : fmtGap(c.intS, 0, false));
+    setText(gap, leader ? "" : fmtGap(c.gapS, down, false));
+    if (lblI) setText(lblI, leader ? "Race lead" : "Interval");
+    if (subLbl) setText(subLbl, "To leader");
+    if (sub) sub.style.visibility = leader ? "hidden" : "";
+  }
   if (!el.getAnimations().length) {
     rec.shownPos = c.spos || c.pos;
     const posEl = el.querySelector(".pos");
@@ -617,6 +645,58 @@ function playOrder(cars, roles, duration) {
   });
 }
 
+function displayKind(scene) {
+  if (live.mode === "live") {
+    const si = live.engine?.S?.SessionInfo || live.lastSnap?.SessionInfo || {};
+    return timingKind({ type: si.Type, name: si.Name, title: $("session-title")?.textContent || "", sceneRace: scene?.race });
+  }
+  const s = state.session || {};
+  return timingKind({
+    session: s.session, name: s.name, title: $("session-title")?.textContent || "",
+    sceneRace: scene?.race,
+  });
+}
+
+function enrichScene(scene) {
+  if (!scene) return scene;
+  const kind = displayKind(scene);
+  scene.kind = kind;
+  if (kind !== "practice" && kind !== "quali") {
+    for (const c of scene.cars || []) {
+      c.bestS = undefined;
+      c.bestStr = undefined;
+      c.qOut = "";
+      c.qLabel = "";
+      c.dispGapS = undefined;
+    }
+    return scene;
+  }
+  let board;
+  if (live.mode === "live" && live.engine?.S) board = boardFromTiming(live.engine.S);
+  else board = boardFromLaps(state.laps, scene.t, state.drivers, kind);
+  for (const c of scene.cars || []) {
+    const b = board.byN.get(c.n);
+    if (!b) {
+      c.spos = 0;
+      c.sdown = 0;
+      c.bestS = NaN;
+      c.bestStr = "—";
+      c.qOut = "";
+      c.qLabel = "";
+      c.dispGapS = NaN;
+      continue;
+    }
+    c.spos = b.pos;
+    c.sdown = 0;
+    c.bestS = b.bestS;
+    c.bestStr = b.bestStr;
+    c.qOut = b.qOut || "";
+    c.qLabel = b.qLabel || "";
+    c.dispGapS = b.gapS;
+  }
+  return scene;
+}
+
 function renderTower(scene) {
   ensureCards();
   if (!tower.ready) return;
@@ -662,11 +742,6 @@ function clearSelection() {
   if (state.engine.selected()) state.engine.set_selected(0);
   spot.dismissed = false;
 }
-function fmtLapTime(sec) {
-  const m = Math.floor(sec / 60);
-  const s = (sec - m * 60).toFixed(3).padStart(6, "0");
-  return `${m}:${s}`;
-}
 function lastLapOf(n, tMs) {
   const arr = state.laps.get(n);
   if (!arr) return null;
@@ -693,7 +768,7 @@ function ensureSpot() {
     <div class="spot-times">
       <span class="s-lbl s-biglbl">Gap to leader</span>
       <div class="s-big"><span class="s-int">—</span><span class="s-ms"></span></div>
-      <div class="s-row"><span class="s-lbl">Interval</span><span class="s-v s-intv">—</span></div>
+      <div class="s-row"><span class="s-lbl s-intlbl">Interval</span><span class="s-v s-intv">—</span></div>
       <div class="s-row"><span class="s-lbl">Last lap</span><span class="s-v s-last">—</span></div>
       <div class="s-row s-telrow" hidden><span class="s-lbl">Speed</span><span class="s-v s-tel">—</span></div>
     </div>
@@ -770,15 +845,29 @@ function renderSpot(scene) {
     el.querySelector(sel).textContent = s;
   };
   set("pos", ".spot-pos", `P${c.spos || c.pos}`);
-  if (leader) {
-    set("int", ".s-int", "LEADER");
-    set("ms", ".s-ms", "");
-    set("intv", ".s-intv", "—");
+  const kind = scene.kind || displayKind(scene);
+  if (kind === "practice" || kind === "quali") {
+    const best = c.bestStr || (Number.isFinite(c.bestS) ? fmtLapTime(c.bestS) : "—");
+    const [ba, bms] = splitGap(best);
+    set("int", ".s-int", ba);
+    set("ms", ".s-ms", bms);
+    set("blbl", ".s-biglbl", kind === "practice" ? "Best lap" : (leader ? "Pole" : (c.qLabel ? `${c.qLabel} time` : "Best lap")));
+    set("ilbl", ".s-intlbl", kind === "practice" ? "Gap to P1" : "Gap to pole");
+    if (leader) set("intv", ".s-intv", kind === "quali" ? "POLE" : "FASTEST");
+    else set("intv", ".s-intv", c.qOut ? `OUT ${c.qOut}` : fmtGap(c.dispGapS, 0, false));
   } else {
-    const [a, ms] = splitGap(fmtGap(c.gapS, down, false));
-    set("int", ".s-int", a);
-    set("ms", ".s-ms", ms);
-    set("intv", ".s-intv", fmtGap(c.intS, 0, false));
+    set("blbl", ".s-biglbl", "Gap to leader");
+    set("ilbl", ".s-intlbl", "Interval");
+    if (leader) {
+      set("int", ".s-int", "LEADER");
+      set("ms", ".s-ms", "");
+      set("intv", ".s-intv", "—");
+    } else {
+      const [a, ms] = splitGap(fmtGap(c.gapS, down, false));
+      set("int", ".s-int", a);
+      set("ms", ".s-ms", ms);
+      set("intv", ".s-intv", fmtGap(c.intS, 0, false));
+    }
   }
   const ll = lastLapOf(n, scene.t);
   set("last", ".s-last", ll ? fmtLapTime(ll[2]) + (ll[3] ? " · PIT" : "") : "—");
@@ -949,13 +1038,6 @@ const FLAG_TITLES = {
 };
 const flagMem = { seeded: false, bestKey: "", lastT: 0, event: null, eventUntil: 0, openedFor: "", cheqKey: "" };
 
-function parseLapStr(s) {
-  if (s == null) return NaN;
-  s = String(s).trim().replace(/^\+/, "");
-  if (!s || /L|LAP/i.test(s)) return NaN;
-  const p = s.split(":");
-  return p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]);
-}
 function tidyFlagMsg(msg) {
   if (!msg) return "";
   let s = String(msg).replace(/\s+/g, " ").trim();
@@ -1179,6 +1261,14 @@ function renderFlagCard(scene) {
 function renderChrome(scene) {
   const pill = $("status-pill");
   if (pill) pill.hidden = true;
+  const hint = $("tower")?.querySelector(".th-hint");
+  if (hint) {
+    const kind = scene?.kind || displayKind(scene);
+    const next = kind === "practice" ? "Best lap · gap to P1"
+      : kind === "quali" ? "Grid · gap to pole"
+      : "Interval · to leader";
+    if (hint.textContent !== next) hint.textContent = next;
+  }
   renderFlagCard(scene);
   const tot = live.mode === "live" ? state.engine.max_lap() : 0;
   $("clock").textContent = live.mode === "live" ? `${fmtClock(scene.t)} · LAP ${scene.lap || 1}${tot > 1 ? ` / ${tot}` : ""}` : fmtClock(scene.t);
@@ -1225,8 +1315,6 @@ function placeDoppler() {
 
 // ---- layers dropdown -----------------------------------------------------
 const LAYERS_KEY = "f1dash-layers-v1";
-const VIZ_PARTS = ["bars", "waves", "particles", "glow", "pulse", "jump"];
-const defaultVizParts = () => Object.fromEntries(VIZ_PARTS.map((k) => [k, true]));
 function loadLayers() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
@@ -1241,12 +1329,9 @@ function loadLayers() {
         state.layers.musicControls = !!v.music;
         state.layers.visualizer = !!v.music;
       }
-      // Missing part keys default on so current behaviour is unchanged.
-      const next = defaultVizParts();
-      if (v.viz && typeof v.viz === "object") {
-        for (const k of VIZ_PARTS) if (k in v.viz) next[k] = !!v.viz[k];
-      }
-      state.layers.viz = next;
+      // v60 stored glow/pulse/jump as booleans; migrateViz turns those into
+      // sliders (true → 1, false → 0) and fills in new keys such as jitter.
+      state.layers.viz = migrateViz(v.viz);
     }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
@@ -1262,15 +1347,12 @@ function applyLayers() {
   $("layer-chat").checked = L.chat;
   $("layer-music-controls").checked = L.musicControls;
   $("layer-visualizer").checked = L.visualizer;
-  for (const k of VIZ_PARTS) {
-    const el = $(`viz-${k}`);
-    if (el) el.checked = L.viz[k];
-  }
   $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.musicControls || L.visualizer);
   setChatOpen(L.chat);
   setMusicControls(L.musicControls);
   setMusicVisualizer(L.visualizer);
   setMusicVizParts(L.viz);
+  syncVizPanel(L.viz);
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
@@ -1314,13 +1396,12 @@ function bindLayers() {
       applyLayers();
     });
   }
-  for (const k of VIZ_PARTS) {
-    $(`viz-${k}`).addEventListener("change", (ev) => {
-      state.layers.viz[k] = ev.target.checked;
-      saveLayers();
-      applyLayers();
-    });
-  }
+  bindVizPanel((id, value) => {
+    state.layers.viz[id] = value;
+    saveLayers();
+    setMusicVizParts(state.layers.viz);
+  });
+  bindVizPanelUi();
   loadLayers();
   try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
   applyLayers();
@@ -1355,6 +1436,7 @@ function loop(ts) {
       scene.cam = { cx, cy, span: CAMSPAN };
     }
   }
+  enrichScene(scene);
   state.lastScene = scene;
   adaptQuality(ts);
   renderSpot(scene);
@@ -1494,7 +1576,7 @@ function setView(v) {
 // relay; everything downstream (tower, cards, track, circle, Doppler) is shared.
 const live = {
   feed: null, engine: null, status: null, mode: "replay", replay: null, available: false,
-  wantLive: true, rcSeen: 0, rcTimer: 0, pollTimer: 0, circuitKey: 0, photos: {}, building: false,
+  wantLive: true, rcSeen: 0, rcTimer: 0, pollTimer: 0, circuitKey: 0, photos: {}, building: false, board: false,
 };
 function fmtNext(n) {
   if (!n) return "";
@@ -1580,8 +1662,8 @@ async function pollStatus() {
       live.status = await live.feed.status();
       live.available = !!live.status.live;
     } catch { live.status = null; live.available = false; }
-    if ((live.available || live.status?.connect) && !live.feed.ws && live.wantLive) live.feed.open();
-    if (!live.available && live.mode === "live") exitLive();
+    if (!live.board && (live.available || live.status?.connect) && !live.feed.ws && live.wantLive) live.feed.open();
+    if (!live.available && live.mode === "live" && !live.board) exitLive();
   }
   liveUi();
   live.pollTimer = setTimeout(pollStatus, nextPollMs());
@@ -1662,11 +1744,11 @@ function exitLive() {
 function onLiveMessage(m) {
   if (m.type === "hello") {
     live.status = m.status; live.available = m.mode === "live" || m.mode === "sim";
-    if (!live.available && live.mode === "live" && !SIM) exitLive();
+    if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
     liveUi();
   } else if (m.type === "status") {
     live.status = m.status; live.available = !!m.status?.live;
-    if (!live.available && live.mode === "live" && !SIM) exitLive();
+    if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
     liveUi();
   } else if (m.type === "snap") {
     live.snapClock = m.clock;
@@ -1733,6 +1815,43 @@ function applyLivePhotos() {
     if (d?.photo && img && img.getAttribute("src") !== d.photo) { img.hidden = true; img.src = d.photo; }
   }
 }
+function timingBoardClock(snap) {
+  const si = snap?.SessionInfo || {};
+  const off = /^(-)?(\d+):(\d+)/.exec(si.GmtOffset || "0:0");
+  const offMs = off ? (off[1] ? -1 : 1) * (Number(off[2]) * 3600e3 + Number(off[3]) * 60e3) : 0;
+  const t0 = si.StartDate ? Date.parse(si.StartDate + "Z") - offMs : NaN;
+  return (Number.isFinite(t0) ? t0 : Date.now()) + 60 * 60e3;
+}
+const BOARD_PARAM = new URLSearchParams(location.search).get("board");
+const BOARD_FILES = {
+  "yas-2025-fp3": "./data/yas_2025_fp3_board.json",
+  "yas_2025_fp3": "./data/yas_2025_fp3_board.json",
+  "fp3": "./data/yas_2025_fp3_board.json",
+  "yas-2025-qualifying": "./data/yas_2025_qualifying_board.json",
+  "yas_2025_qualifying": "./data/yas_2025_qualifying_board.json",
+  "qualifying": "./data/yas_2025_qualifying_board.json",
+  "quali": "./data/yas_2025_qualifying_board.json",
+};
+async function loadTimingBoard() {
+  if (!BOARD_PARAM) return;
+  const url = BOARD_FILES[BOARD_PARAM] || (BOARD_PARAM.startsWith("./") || BOARD_PARAM.startsWith("data/")
+    ? BOARD_PARAM
+    : `./data/${BOARD_PARAM.replace(/[^a-z0-9_-]/gi, "")}_board.json`);
+  try {
+    const snap = await fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
+    live.board = true;
+    live.wantLive = true;
+    live.available = true;
+    live.lastSnap = snap;
+    live.snapClock = timingBoardClock(snap);
+    await enterLive(snap);
+    const p1 = boardFromTiming(snap).rows.find((r) => r.pos === 1);
+    if (p1 && live.engine) { live.engine.set_selected(p1.n); spot.dismissed = false; }
+  } catch (e) {
+    console.warn("timing board failed to load", e);
+  }
+}
+
 function bindLive() {
   live.feed = new LiveFeed({ onMessage: onLiveMessage, onDrop: () => { if (!SIM) pollStatus(); } });
   fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; applyLivePhotos(); }).catch(() => {});
@@ -1838,6 +1957,7 @@ async function main() {
   engine.set_playing(true);
   requestAnimationFrame(loop);
   bindLive();
+  loadTimingBoard();
   if (DEBUG) {
     window.__f1dash = { engine, getState: () => state, tower };
   }

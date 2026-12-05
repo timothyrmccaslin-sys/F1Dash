@@ -1,4 +1,4 @@
-import { glowFx, jumpMeters } from "./fx.js";
+import { glowFx, jumpMeters, jitterMeters } from "./fx.js";
 // F1Dash WebGL2 static scene: smooth lit terrain with engraved contours, draped
 // map layers, extruded buildings planted in the ground, and the raised track
 // with glowing edges, all depth-tested together. It renders into an offscreen
@@ -134,13 +134,25 @@ const RAIL_HEIGHT = 7;
 
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth; uniform float uJump;
+uniform float uRail; uniform float uJitter; uniform float uJitTime;
 in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost; in float aLim;
 out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn;
+float jitHash(float x) { return fract(sin(x) * 43758.5453); }
 void main() {
   // Constant screen-space width, pinched only by aLim so tight corners cannot fold.
   // uJump lifts the whole strip in world Z so rails stay 7 m above the ribbon.
   float w = min(uWidth, max(aLim, 0.2));
   vec3 p = aPos + vec3(aNrm * aSide * w, uJump);
+  // Rails only: a quickly decaying, high-frequency shake driven by the music.
+  if (uRail > 0.5 && uJitter > 0.001) {
+    float t = uJitTime;
+    float h1 = jitHash(aAlong * 0.37 + t * 23.0);
+    float h2 = jitHash(aAlong * 0.91 - t * 17.0 + 2.7);
+    float h3 = jitHash(aAlong * 0.07 + t * 6.5 + 8.1);
+    float lat = (h1 * 2.0 - 1.0) * 0.7 + (h3 * 2.0 - 1.0) * 0.3;
+    float vert = (h2 * 2.0 - 1.0);
+    p += vec3(aNrm * lat * uJitter, vert * uJitter * 0.7);
+  }
   vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn;
   gl_Position = uM * vec4(p, 1.0);
 }`;
@@ -204,7 +216,7 @@ void main() {
       rip = uRippleAmp * exp(-d * d * 140.0);
     }
     float extra = 0.10 * uPulse * core + 0.10 * rip;
-    lift = min(lift * (1.0 + uBass) + extra, 1.24);
+    lift = min(lift * (1.0 + uBass) + extra, 1.36);
   }
   col *= lift;
   // The whole raised rail (core and glow) is half as bright as in v48.
@@ -986,10 +998,10 @@ export class GLScene {
       const packed = new Float32Array(MAX_CARS);
       const nCars = Math.min(MAX_CARS, alongs.length);
       for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
-      const pulse = Math.min(1, Math.max(0, glowFx.pulse || 0));
+      const pulse = Math.min(2, Math.max(0, glowFx.pulse || 0));
       const u = this.pGlow.u;
       gl.uniform1f(u.uNear, 0.10);
-      gl.uniform1f(u.uBass, Math.min(0.10, Math.max(0, glowFx.bass || 0)));
+      gl.uniform1f(u.uBass, Math.min(0.20, Math.max(0, glowFx.bass || 0)));
       gl.uniform1f(u.uPulse, pulse);
       gl.uniform1f(u.uRipple, Math.min(1, Math.max(0, glowFx.ripple || 0)));
       gl.uniform1f(u.uRippleAmp, Math.min(1, Math.max(0, glowFx.rippleAmp || 0)));
@@ -1001,6 +1013,8 @@ export class GLScene {
       bindTex(this.pGlow, "uDepth", 3, this.tDepth);
 
       gl.uniform1f(u.uRail, 0);
+      gl.uniform1f(u.uJitter, 0);
+      gl.uniform1f(u.uJitTime, performance.now() / 1000);
       // A few percent of width swell on bass peaks, plus a slight spread at
       // the landing of a jump. Corners still pinch via aLim.
       const squash = Math.min(1, Math.max(0, glowFx.squash || 0));
@@ -1010,9 +1024,11 @@ export class GLScene {
 
       if (this.rails) {
         gl.uniform1f(u.uRail, 1);
+        gl.uniform1f(u.uJitter, jitterMeters(T));
         gl.uniform1f(u.uWidth, railBloom / S);
         gl.uniform1f(u.uCore, railCore / railBloom);
         draw(this.rails);
+        gl.uniform1f(u.uJitter, 0);
       }
       gl.disable(gl.BLEND);
     }
