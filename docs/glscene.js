@@ -169,8 +169,8 @@ void main() {
   // Track glow: inward face stays dim so the asphalt is dark.
   // Rails float, so both sides of the strip glow the same.
   float damp = (rail > 0.5) ? 1.0 : mix(1.0, 0.28, inward);
-  float bloom = exp(-s * s * (rail > 0.5 ? 9.0 : 7.0));
-  float halo = exp(-s * s * (rail > 0.5 ? 4.2 : 2.6)) * (rail > 0.5 ? 0.11 : 0.20);
+  float bloom = exp(-s * s * (rail > 0.5 ? 9.0 : 7.0)) * (rail > 0.5 ? 0.5 : 1.0);
+  float halo = exp(-s * s * (rail > 0.5 ? 4.2 : 2.6)) * (rail > 0.5 ? 0.055 : 0.20);
   float core = 1.0 - smoothstep(uCore * 0.35, uCore, s);
   vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), rail > 0.5 ? 0.55 : 0.32) * core;
   col *= (1.0 - fogAmt(vW.xy) * 0.4);
