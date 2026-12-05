@@ -21,6 +21,15 @@ let tracks = [];
 let order = [];          // play order (indices into tracks)
 let pos = 0;             // position in `order`
 let showCtrl = false, showViz = false;
+// Jump spring: underdamped impulse so a kick rises in ~50 ms, then settles
+// over ~330 ms with a ~16% undershoot. ζ = 0.5, ωn ≈ 24.2, ωd ≈ 20.9.
+const JUMP_ZETA_WN = 12.09;
+const JUMP_WD = 20.94;
+const JUMP_PEAK_T = 0.05;
+const JUMP_NORM = Math.exp(-JUMP_ZETA_WN * JUMP_PEAK_T) * Math.sin(JUMP_WD * JUMP_PEAK_T);
+const JUMP_REFRACT = 150;
+const JUMP_ONSET = 0.45;
+let beatT = -1, beatAmp = 0, lastBeatAt = -1e9, prevLevel = 0;
 let playing = false;
 let audio = null;        // <audio>
 let ctx = null, srcNode = null, gain = null, vizAn = null, bassAn = null;
@@ -415,7 +424,7 @@ const viz = (() => {
       const step = (mmCoarse.matches || reduce()) ? 1000 / 31 : 0;
       if (drawAcc >= step) { draw(drawAcc, live); drawAcc = 0; }
     }
-    if (live || env > 0.001 || (visible && fade > 0)) raf = requestAnimationFrame(frame);
+    if (live || env > 0.001 || (visible && fade > 0) || beatT >= 0) raf = requestAnimationFrame(frame);
     else { zeroFx(); if (visible) idle(); last = 0; }
   }
   function updateBass(dt, live) {
@@ -454,6 +463,28 @@ const viz = (() => {
     }
     glowFx.ripple = ripPos;
     glowFx.rippleAmp = ripAmp;
+    tickJump(dt, live, level);
+  }
+
+  function tickJump(dt, live, level) {
+    const now = performance.now();
+    if (live && level > JUMP_ONSET && prevLevel <= JUMP_ONSET && now - lastBeatAt >= JUMP_REFRACT) {
+      lastBeatAt = now;
+      beatT = 0;
+      const raw = (level - JUMP_ONSET) / (1 - JUMP_ONSET);
+      beatAmp = Math.min(1, Math.max(0.45, raw));
+      if (mmReduce.matches) beatAmp *= 0.2;
+    }
+    prevLevel = live ? level : 0;
+    if (!live && beatT < 0) { glowFx.jump = 0; glowFx.squash = 0; return; }
+    if (beatT < 0) { glowFx.jump = 0; glowFx.squash = 0; return; }
+    beatT += dt / 1000;
+    const t = beatT;
+    if (t > 0.5) { beatT = -1; glowFx.jump = 0; glowFx.squash = 0; return; }
+    const y = beatAmp * Math.exp(-JUMP_ZETA_WN * t) * Math.sin(JUMP_WD * t) / JUMP_NORM;
+    glowFx.jump = y;
+    // Spread the glow a little as the ribbon lands (negative undershoot).
+    glowFx.squash = y < 0 ? Math.min(1, -y / (0.2 * Math.max(0.2, beatAmp))) : 0;
   }
   function draw(dt, live) {
     g.clearRect(0, 0, W, H);
@@ -540,13 +571,14 @@ const viz = (() => {
     g.globalAlpha = 1;
   }
   function kick() {
-    if (!raf && (active || env > 0.001 || (visible && fade > 0)) && !document.hidden) {
+    if (!raf && (active || env > 0.001 || (visible && fade > 0) || beatT >= 0) && !document.hidden) {
       last = 0; raf = requestAnimationFrame(frame);
     }
   }
   function zeroFx() {
     glowFx.bass = 0; glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
-    env = 0; prevEnv = 0; ripAmp = 0;
+    glowFx.jump = 0; glowFx.squash = 0;
+    env = 0; prevEnv = 0; ripAmp = 0; beatT = -1; beatAmp = 0; prevLevel = 0;
   }
   function park() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; }
   function setVisible(v) {

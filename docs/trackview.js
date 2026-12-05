@@ -7,6 +7,7 @@
 // camera moves. Only the per-car light and cars draw every frame.
 
 import { GLScene } from "./glscene.js";
+import { jumpMeters } from "./fx.js";
 
 const SLOW = [255, 128, 36];  // corners: amber/orange
 const FAST = [40, 210, 255];  // straights: cyan
@@ -927,7 +928,7 @@ export class TrackView {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const L = Math.hypot(dx, dy) || 1;
     const nx = -dy / L, ny = dx / L;
-    const za = this.out3[0][2] + this.TRACK_RAISE + 0.2;
+    const za = this.out3[0][2] + this.TRACK_RAISE + 0.2 + jumpMeters(this.T);
     const hw = this.startHalfWidth();
     const p0 = this.px(a[0] - nx * hw, a[1] - ny * hw, za);
     const p1 = this.px(a[0] + nx * hw, a[1] + ny * hw, za);
@@ -1251,7 +1252,7 @@ export class TrackView {
     const { driverByN, selected } = opts;
     const inWin = new Set(scene.circle?.inWindow || []);
     const cars = (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => b.pos - a.pos);
-    const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
+    const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0) + jumpMeters(this.T);
     const sq = Math.max(0.55, this.tc);
     const css = T.dpr;
     // Ring is at 0.38 of the sprite's full size (not of its half-size), so

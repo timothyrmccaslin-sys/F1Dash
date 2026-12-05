@@ -1,4 +1,4 @@
-import { glowFx } from "./fx.js";
+import { glowFx, jumpMeters } from "./fx.js";
 // F1Dash WebGL2 static scene: smooth lit terrain with engraved contours, draped
 // map layers, extruded buildings planted in the ground, and the raised track
 // with glowing edges, all depth-tested together. It renders into an offscreen
@@ -96,18 +96,30 @@ void main() {
 
 const VS_FLAT = `#version 300 es
 uniform mat4 uM;
+uniform float uJump;
 in vec3 aPos; in vec3 aCol; in float aU;
 out vec3 vW; out vec3 vCol; out float vU;
-void main() { vW = aPos; vCol = aCol; vU = aU; gl_Position = uM * vec4(aPos, 1.0); }`;
+void main() {
+  vec3 p = vec3(aPos.xy, aPos.z + uJump);
+  vW = p; vCol = aCol; vU = aU;
+  gl_Position = uM * vec4(p, 1.0);
+}`;
 
 // track surface / skirts / kerbs: colour per vertex; kerbs stripe by distance
 const FS_FLAT = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform float uKerb;
+uniform float uDepthOn;
+uniform sampler2D uDepth;
+uniform vec2 uRes;
 in vec3 vW; in vec3 vCol; in float vU;
 out vec4 o;
 void main() {
+  if (uDepthOn > 0.5) {
+    float sceneD = texture(uDepth, gl_FragCoord.xy / uRes).r;
+    if (gl_FragCoord.z > sceneD + 1.0e-4) discard;
+  }
   vec3 col = vCol;
   if (uKerb > 0.5) col = mod(floor(vU / 3.5), 2.0) < 0.5 ? vec3(0.36, 0.05, 0.06) : vec3(0.36, 0.37, 0.4);
   col = mix(col, uFog, fogAmt(vW.xy) * 0.8);
@@ -121,13 +133,14 @@ const MAX_CARS = 22;
 const RAIL_HEIGHT = 7;
 
 const VS_GLOW = `#version 300 es
-uniform mat4 uM; uniform float uWidth;
+uniform mat4 uM; uniform float uWidth; uniform float uJump;
 in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost; in float aLim;
 out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn;
 void main() {
   // Constant screen-space width, pinched only by aLim so tight corners cannot fold.
+  // uJump lifts the whole strip in world Z so rails stay 7 m above the ribbon.
   float w = min(uWidth, max(aLim, 0.2));
-  vec3 p = aPos + vec3(aNrm * aSide * w, 0.0);
+  vec3 p = aPos + vec3(aNrm * aSide * w, uJump);
   vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn;
   gl_Position = uM * vec4(p, 1.0);
 }`;
@@ -402,6 +415,17 @@ export class GLScene {
       -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1,
     ]), [["aPos", 2]]);
     this.staticKey = "";
+    // 1x1 depth stub so FS_FLAT can keep a sampler bound during the bake,
+    // when tDepth is attached to the FBO and must not be sampled.
+    const stub = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, stub);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 1, 1, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, new Uint32Array([0xffffffff]));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.tDepthStub = stub;
     this.buildTextures();
     this.buildTerrain();
     this.buildBuildings();
@@ -823,9 +847,9 @@ export class GLScene {
   }
 
   /**
-   * Bake terrain, buildings and the track (no glow, no rails) when the camera
-   * changes. Glow and rails are cheap strips drawn every frame so the 10%
-   * near-car intensity can live in the shader without rebuilding geometry.
+   * Bake terrain, buildings and roads when the camera changes. The track
+   * ribbon, kerbs, glow and rails are drawn live so a beat jump is only a
+   * uniform, with no geometry rebuild.
    */
   _ensureStatic(T, view, drawScene) {
     const key = [T.w, T.h, T.scale, T.ox, T.oy, T.lift, view.yaw, view.tilted, view.tiltDeg || 0].join("|");
@@ -900,22 +924,17 @@ export class GLScene {
 
       if (this.roads) {
         common(this.pFlat);
+        gl.uniform1f(this.pFlat.u.uJump, 0);
+        gl.uniform1f(this.pFlat.u.uDepthOn, 0);
+        gl.uniform2f(this.pFlat.u.uRes, T.w, T.h);
+        bindTex(this.pFlat, "uDepth", 3, this.tDepthStub);
         gl.uniform1f(this.pFlat.u.uKerb, 0);
         draw(this.roads);
       }
 
       common(this.pBld);
       draw(this.blds);
-
-      if (this.trackSurf) {
-        common(this.pFlat);
-        gl.uniform1f(this.pFlat.u.uKerb, 0);
-        draw(this.trackSurf);
-        if (this.kerbs && S > 8) {
-          gl.uniform1f(this.pFlat.u.uKerb, 1);
-          draw(this.kerbs);
-        }
-      }
+      // Track and kerbs are drawn live so a beat jump is a uniform, not a bake.
     };
 
     this._ensureStatic(T, view, drawStatic);
@@ -932,10 +951,31 @@ export class GLScene {
     gl.uniform1i(this.pBlit.u.uTex, 0);
     draw(this.quad);
 
+    const jump = jumpMeters(T);
+
+    // Live track + kerbs, lifted by uJump, occluded against the baked scene depth.
+    if (this.trackSurf) {
+      gl.disable(gl.BLEND);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      common(this.pFlat);
+      gl.uniform1f(this.pFlat.u.uJump, jump);
+      gl.uniform1f(this.pFlat.u.uDepthOn, 1);
+      gl.uniform2f(this.pFlat.u.uRes, T.w, T.h);
+      bindTex(this.pFlat, "uDepth", 3, this.tDepth);
+      gl.uniform1f(this.pFlat.u.uKerb, 0);
+      draw(this.trackSurf);
+      if (this.kerbs && S > 8) {
+        gl.uniform1f(this.pFlat.u.uKerb, 1);
+        draw(this.kerbs);
+      }
+    }
+
     if (this.trackSurf && this.glow) {
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
       common(this.pGlow);
+      gl.uniform1f(this.pGlow.u.uJump, jump);
       // Width is in CSS pixels so a 2x display does not get a twice-as-wide
       // haze. Capped so retina fill-rate stays in check; modest at default zoom.
       const d = Math.min(T.dpr, 1.5);
@@ -961,8 +1001,10 @@ export class GLScene {
       bindTex(this.pGlow, "uDepth", 3, this.tDepth);
 
       gl.uniform1f(u.uRail, 0);
-      // A few percent of width swell on bass peaks; corners still pinch via aLim.
-      gl.uniform1f(u.uWidth, (bloomPx * (1 + 0.06 * pulse)) / S);
+      // A few percent of width swell on bass peaks, plus a slight spread at
+      // the landing of a jump. Corners still pinch via aLim.
+      const squash = Math.min(1, Math.max(0, glowFx.squash || 0));
+      gl.uniform1f(u.uWidth, (bloomPx * (1 + 0.06 * pulse + 0.08 * squash)) / S);
       gl.uniform1f(u.uCore, corePx / bloomPx);
       draw(this.glow);
 
