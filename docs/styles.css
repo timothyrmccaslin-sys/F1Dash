@@ -853,6 +853,10 @@ body { overflow: hidden; }
 .viz-seg label:hover span { background: rgba(255,255,255,0.08); color: #fff; }
 .viz-seg input:checked + span { background: var(--accent); color: #fff; }
 .viz-seg input:focus-visible + span { outline: 2px solid #fff; outline-offset: -2px; }
+.viz-fx-choice.is-locked { opacity: 0.55; }
+.viz-fx-choice.is-locked .viz-seg label,
+.viz-fx-choice.is-locked .viz-seg input { cursor: not-allowed; }
+.viz-fx-choice.is-locked .viz-seg label:hover span { background: transparent; color: inherit; }
 @media (pointer: coarse) { .viz-seg span { padding: 0.7rem 0.8rem; } }
 @media (forced-colors: active) { .viz-seg input:checked + span { outline: 2px solid Highlight; } }
 .viz-fx-slider input[type="range"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }

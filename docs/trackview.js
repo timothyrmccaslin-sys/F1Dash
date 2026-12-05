@@ -1428,7 +1428,7 @@ export class TrackView {
    * Cars: a team-colour ring with either a solid disc (default) or a dark
    * glass pad and a holographic wireframe car (opt-in). The selected marker
    * grows to the Visualizer's "Selected car size" (1.5×, 2×, 4×) over about
-   * 200 ms. Cars behind a building fade out.
+   * 200 ms when wireframe cars are on; in dot mode the marker stays the same size. Cars behind a building fade out.
    */
   drawCars(ctx, scene, opts) {
     const T = this.T;
@@ -1445,7 +1445,8 @@ export class TrackView {
     // Ring is at 0.38 of the sprite's full size (not of its half-size), so
     // the draw scale is (canvas half) / (S * 0.38) = 0.5 / 0.38.
     const pad = 0.5 / 0.38;
-    const selTarget = Math.min(4, Math.max(1, +carFx.selScale || 2));
+    // Selected-car size is a wireframe option; dots stay the same size when selected.
+    const selTarget = wire ? Math.min(4, Math.max(1, +carFx.selScale || 2)) : 1;
     const kSc = this._reduced ? 1 : 1 - Math.exp(-dt / 0.06);
     const kVis = this._reduced ? 1 : 1 - Math.exp(-dt / 0.08);
     const list = [];
@@ -1503,7 +1504,7 @@ export class TrackView {
       if (!wire || sel) {
         labels.push({
           text: c.down > 0 ? `${d.tla} +${c.down}` : d.tla,
-          x, y: top - (sel ? 5 : 3) * T.dpr,
+          x, y: top - 3 * T.dpr,
           vis: st.vis, sel,
         });
       }
@@ -1521,11 +1522,7 @@ export class TrackView {
       lx.clearRect(0, 0, T.w, T.h);
     }
     if (labels.length) {
-      const measure = (text, size) => {
-        lx.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-        return lx.measureText(text).width;
-      };
-      drawCarLabels(lx, layoutCarLabels(labels, { dpr: T.dpr, measure }), T.dpr);
+      drawCarLabels(lx, layoutCarLabels(labels, { dpr: T.dpr }), T.dpr);
     }
     ctx.restore();
   }

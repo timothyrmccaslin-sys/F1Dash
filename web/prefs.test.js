@@ -27,23 +27,23 @@ test("wireframe cars default off and persist in localStorage", () => {
   setWireframe(false);
 });
 
-test("selected label is 50% larger and bolder; overlaps nudge then fade", () => {
+test("selected label is 50% larger and bolder; placement stays fixed and fully opaque", () => {
   const dpr = 2;
   const sel = labelStyle(true, dpr);
   const reg = labelStyle(false, dpr);
   assert.equal(sel.size, Math.round(reg.size * LABEL_SEL_SCALE));
   assert.equal(sel.weight, 800);
   assert.equal(reg.weight, 700);
-  const measure = (text, size) => text.length * size;
   const placed = layoutCarLabels([
     { text: "VER", x: 100, y: 100, sel: false },
     { text: "PER", x: 102, y: 100, sel: false },
     { text: "NOR", x: 100, y: 100, sel: true },
-  ], { dpr, measure });
-  const nor = placed.find((p) => p.text === "NOR");
-  const others = placed.filter((p) => p.text !== "NOR");
-  assert.equal(nor.y, 100); // selected stays put
-  assert.ok(others.every((p) => p.y < 100), others);
-  // two regulars that started on the same spot should not both stay fully opaque if they still collide
-  assert.ok(others.some((p) => p.y < nor.y - 5) || others.some((p) => p.fade < 1));
+  ], { dpr });
+  assert.deepEqual(placed.map((p) => p.text), ["VER", "PER", "NOR"]); // selected last
+  for (const p of placed) {
+    assert.equal(p.fade, 1);
+    assert.equal(p.y, 100);
+  }
+  assert.equal(placed[0].x, 100);
+  assert.equal(placed[1].x, 102);
 });

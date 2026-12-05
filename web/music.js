@@ -3,6 +3,7 @@
 // every redirect hop), so an <audio crossorigin="anonymous"> element can feed
 // a Web Audio AnalyserNode. No API key needed; Audius asks for `app_name`.
 import { glowFx, carFx } from "./fx.js";
+import { wireframeOn, onWireframeChange } from "./prefs.js";
 
 const API = "https://api.audius.co/v1";
 const APP = "F1Dash";
@@ -44,7 +45,7 @@ export const VIZ_FX = [
   // Not audio-driven: blurs the map toward the top and bottom, track in focus.
   { id: "tilt", group: "camera", type: "slider", label: "Tilt shift", hint: "Miniature-style blur, track in focus", min: 0, max: 2, step: 0.05, def: 0.6 },
   // Not audio-driven: how much the selected driver's hologram car grows.
-  { id: "selsize", group: "cars", type: "choice", label: "Selected car size", hint: "Grows the selected driver's marker", options: [1.5, 2, 4], def: 2 },
+  { id: "selsize", group: "cars", type: "choice", label: "Selected car size", hint: "Grows the selected driver's car", options: [1.5, 2, 4], def: 2 },
   { id: "spill", group: "track", type: "slider", label: "Glow light spill", hint: "Glow lights buildings and terrain it touches", min: 0, max: 2, step: 0.05, def: 1 },
 ];
 export function defaultViz() {
@@ -800,8 +801,19 @@ function syncSliderVars(el, fx, value) {
   el.setAttribute("aria-valuetext", fmtVizSlider(value));
 }
 
+function syncSelsizeLock() {
+  const row = document.querySelector('.viz-fx-choice[data-fx="selsize"]');
+  if (!row) return;
+  const on = wireframeOn();
+  row.classList.toggle("is-locked", !on);
+  for (const r of row.querySelectorAll("input")) r.disabled = !on;
+  const hint = row.querySelector("small");
+  if (hint) hint.textContent = on ? "Grows the selected driver's car" : "Turn on Wireframe cars in Account";
+}
+
 export function syncVizPanel(values) {
   const v = values || vizParts;
+  syncSelsizeLock();
   for (const fx of VIZ_FX) {
     const el = $(`viz-${fx.id}`);
     if (!el) continue;
@@ -838,6 +850,7 @@ export function bindVizPanel(onChange) {
       // screen readers work for free.
       const row = document.createElement("div");
       row.className = "viz-fx-choice";
+      row.dataset.fx = fx.id;
       row.setAttribute("role", "radiogroup");
       row.setAttribute("aria-labelledby", `viz-${fx.id}-lbl`);
       row.innerHTML = `<span class="lr-name" id="viz-${fx.id}-lbl">${fx.label}<small>${fx.hint}</small></span>`
@@ -873,6 +886,8 @@ export function bindVizPanel(onChange) {
       host.appendChild(row);
     }
   }
+  syncSelsizeLock();
+  onWireframeChange(() => syncSelsizeLock());
 }
 
 export function bindVizPanelUi() {
