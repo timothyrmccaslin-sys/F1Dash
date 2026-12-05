@@ -12,6 +12,8 @@ const PACKS = [
 ];
 const TRACK_PARAM = new URLSearchParams(location.search).get("track");
 const CAMSPAN = Number(new URLSearchParams(location.search).get("camspan") || 0);
+// ?look=x,y,span pins the camera to a world point (screenshot / debug).
+const LOOK = (new URLSearchParams(location.search).get("look") || "").split(",").map(Number);
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
@@ -1147,7 +1149,9 @@ function loop(ts) {
     state.raf = requestAnimationFrame(loop);
     return;
   }
-  if (CAMSPAN > 0 && scene.cam && scene.cars) {
+  if (LOOK.length >= 2 && Number.isFinite(LOOK[0]) && Number.isFinite(LOOK[1]) && scene.cam) {
+    scene.cam = { cx: LOOK[0], cy: LOOK[1], span: (LOOK[2] > 0 && Number.isFinite(LOOK[2])) ? LOOK[2] : (CAMSPAN || 220) };
+  } else if (CAMSPAN > 0 && scene.cam && scene.cars) {
     const cars = scene.cars.filter((c) => !c.out && !c.pit && !(c.down > 0));
     if (cars.length) {
       const byPos = cars.toSorted((a, b) => a.pos - b.pos);

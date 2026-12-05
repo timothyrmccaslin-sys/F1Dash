@@ -118,10 +118,10 @@ void main() {
 
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
-in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost;
+in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost; in float aLim;
 out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn; out float vBoost;
 void main() {
-  float w = uWidth * mix(1.0, 1.4, aBoost);
+  float w = min(uWidth * mix(1.0, 1.4, aBoost), max(aLim, 0.2));
   vec3 p = aPos + vec3(aNrm * aSide * w, 0.0);
   vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn; vBoost = aBoost;
   gl_Position = uM * vec4(p, 1.0);
@@ -454,49 +454,70 @@ export class GLScene {
     blurCanvas(ac, 2);
     this.tAO = texFromCanvas(gl, ac, false);
 
-    // edge light wash (2 m/px): edges painted in their local colour (no additive
-    // build-up), then blurred; the shader scales it down to a mild light
+    // edge light wash (2 m/px): a curvature-clamped dilation of the ribbon,
+    // filled in local edge colour and blurred so the falloff follows the track
+    // instead of inverting into a blob at hairpins.
     const [wc, wg] = mk(2);
-    // opaque black base: the texture holds light, and transparent pixels would
-    // upload as un-premultiplied colour fringes
     wg.fillStyle = "#000";
     wg.fillRect(x0, y0, x1 - x0, y1 - y0);
+    wg.lineJoin = "round";
     wg.lineCap = "round";
-    const edges = [tv.left || tv.track.left, tv.right || tv.track.right].filter((e) => e?.length);
-    const n = tv.track.outline.length;
-    const BINS = 16;
-    const bins = Array.from({ length: BINS }, () => []);
-    for (let i = 0; i < n; i++) bins[Math.min(BINS - 1, Math.floor(tv.speed[i] * BINS))].push(i);
-    const strokeAll = (g2, w, a) => {
-      g2.lineWidth = w;
+    const WL = tv.washLeft, WR = tv.washRight;
+    const sp = tv.meshSpeed || tv.speed;
+    const nW = WL?.length || 0;
+    const fillWash = (g2, a) => {
+      if (!WL || !WR || nW < 3) return;
+      const BINS = 16;
+      const bins = Array.from({ length: BINS }, () => []);
+      for (let i = 0; i < nW; i++) bins[Math.min(BINS - 1, Math.floor(sp[i] * BINS))].push(i);
       g2.globalAlpha = a;
       for (let k = 0; k < BINS; k++) {
         if (!bins[k].length) continue;
-        const c = tv.edgeColor(bins[k][0]);
-        g2.strokeStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        const c = tv.colorAtSpeed((k + 0.5) / BINS);
+        g2.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
         g2.beginPath();
-        for (const e of edges) {
-          let last = -2;
-          for (const i of bins[k]) {
-            const j = (i + 1) % n;
-            if (i !== last + 1) g2.moveTo(e[i][0], e[i][1]);
-            g2.lineTo(e[j][0], e[j][1]);
-            last = i;
-          }
+        for (const i of bins[k]) {
+          const j = (i + 1) % nW;
+          g2.moveTo(WL[i][0], WL[i][1]);
+          g2.lineTo(WL[j][0], WL[j][1]);
+          g2.lineTo(WR[j][0], WR[j][1]);
+          g2.lineTo(WR[i][0], WR[i][1]);
+          g2.closePath();
         }
-        g2.stroke();
+        g2.fill();
       }
       g2.globalAlpha = 1;
     };
-    // wide soft falloff
-    strokeAll(wg, 56, 0.55);
+    fillWash(wg, 0.7);
     blurCanvas(wc, 6);
-    // tighter, brighter light near the kerb, added on top
     const [nc, ng] = mk(2);
     ng.fillStyle = "#000";
     ng.fillRect(x0, y0, x1 - x0, y1 - y0);
-    ng.lineCap = "round";
-    strokeAll(ng, 17, 1);
+    // tighter core: fill the asphalt ribbon itself so the light hugs the kerb
+    const ML = tv.meshLeft || tv.left, MR = tv.meshRight || tv.right;
+    if (ML && MR) {
+      const nM = ML.length;
+      const BINS = 16;
+      const bins = Array.from({ length: BINS }, () => []);
+      for (let i = 0; i < nM; i++) bins[Math.min(BINS - 1, Math.floor(sp[i] * BINS))].push(i);
+      ng.globalAlpha = 0.85;
+      for (let k = 0; k < BINS; k++) {
+        if (!bins[k].length) continue;
+        const c = tv.colorAtSpeed((k + 0.5) / BINS);
+        ng.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        ng.beginPath();
+        for (const i of bins[k]) {
+          const j = (i + 1) % nM;
+          ng.moveTo(ML[i][0], ML[i][1]);
+          ng.lineTo(ML[j][0], ML[j][1]);
+          ng.lineTo(MR[j][0], MR[j][1]);
+          ng.lineTo(MR[i][0], MR[i][1]);
+          ng.closePath();
+        }
+        ng.fill();
+      }
+      ng.globalAlpha = 1;
+    }
     blurCanvas(nc, 2);
     wg.setTransform(1, 0, 0, 1, 0, 0);
     wg.globalCompositeOperation = "lighter";
@@ -608,15 +629,19 @@ export class GLScene {
 
   buildTrack() {
     const gl = this.gl, tv = this.tv;
-    const L = tv.left3, R = tv.right3, O = tv.out3;
+    const L = tv.meshLeft3 || tv.left3, R = tv.meshRight3 || tv.right3, O = tv.meshOut3 || tv.out3;
     if (!L || !R) return;
     const n = L.length;
     const RAISE = tv.TRACK_RAISE;
+    const sp = tv.meshSpeed || tv.speed;
     const flat = [];
     const put = (p, z, col, u = 0) => flat.push(p[0], p[1], z, col[0], col[1], col[2], u);
     const asphalt = [0.03, 0.034, 0.042], under = [0.012, 0.013, 0.017];
+    const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
+      // skip the rare folded quad so a tight corner cannot flip winding
+      if (orient(L[i], R[i], R[j]) * orient(L[i], R[j], L[j]) < 0) continue;
       const zl0 = L[i][2] + RAISE, zl1 = L[j][2] + RAISE, zr0 = R[i][2] + RAISE, zr1 = R[j][2] + RAISE;
       // top
       put(L[i], zl0, asphalt); put(R[i], zr0, asphalt); put(R[j], zr1, asphalt);
@@ -633,7 +658,6 @@ export class GLScene {
     // kerbs on the slow corners: a strip 0.3..1.9 m outside each edge
     const kerb = [];
     let along = 0;
-    const sp = tv.speed;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const seg = Math.hypot(O[j][0] - O[i][0], O[j][1] - O[i][1]);
@@ -660,11 +684,33 @@ export class GLScene {
     // gets a brighter, more painterly stroke so it reads as the race line,
     // matching the photo. Straights stay two parallel strokes with a dark gap.
     const gv = [];
+    const circR = (a, b, c) => {
+      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      const ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+      const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+      if (area < 1e-9) return Infinity;
+      return (ab * bc * ca) / (4 * area);
+    };
+    const mid2 = L.map((p, i) => [(p[0] + R[i][0]) / 2, (p[1] + R[i][1]) / 2]);
+    const walk = (i, dir, window = 16) => {
+      let acc = 0, j = i;
+      for (let s = 0; s < n; s++) {
+        const k = (j + dir + n) % n;
+        acc += Math.hypot(mid2[k][0] - mid2[j][0], mid2[k][1] - mid2[j][1]);
+        j = k;
+        if (acc >= window) break;
+      }
+      return j;
+    };
     for (const [E, F] of [[L, R], [R, L]]) {
       let along = 0;
+      const rawN = new Float32Array(n), rawP = new Float32Array(n);
+      const rec = [];
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        const pi = E[(i - 1 + n) % n], pj = E[j];
+        const im = (i - 1 + n) % n;
+        const pi = E[im], pj = E[j];
         let tx = pj[0] - pi[0], ty = pj[1] - pi[1];
         const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
         const nx = -ty, ny = tx;
@@ -676,11 +722,49 @@ export class GLScene {
         const inner = Math.max(0, (0.5 - dE / tw) * 2);
         const corner = Math.max(0, 1 - sp[i] / 0.42);
         const boost = corner * (0.28 + 0.72 * inner);
-        const c = tv.edgeColor(i).map((v) => (v / 255) * (1 + 0.3 * boost));
+        const c = tv.colorAtSpeed(sp[i]).map((v) => (v / 255) * (1 + 0.3 * boost));
         const z = E[i][2] + RAISE + 0.15;
-        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, boost,
-                E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw, boost);
+        const mid = mid2[i];
+        const midm = mid2[walk(i, -1)], midp = mid2[walk(i, 1)];
+        const rad = circR(midm, mid, midp);
+        const turn = (mid[0] - midm[0]) * (midp[1] - mid[1]) - (mid[1] - midm[1]) * (midp[0] - mid[0]);
+        let mtx = midp[0] - midm[0], mty = midp[1] - midm[1];
+        const ml = Math.hypot(mtx, mty) || 1;
+        let cnX = -mty / ml, cnY = mtx / ml;
+        if (turn < 0) { cnX = -cnX; cnY = -cnY; }
+        const cR = (Number.isFinite(rad) && rad < 500) ? rad : 0;
+        const cx = mid[0] + cnX * cR, cy = mid[1] + cnY * cR;
+        const limFor = (side) => {
+          const dx = nx * side, dy = ny * side;
+          let lim = 80;
+          const ox = F[i][0] - E[i][0], oy = F[i][1] - E[i][1];
+          const towardOpp = ox * dx + oy * dy;
+          if (towardOpp > 0.2) lim = Math.min(lim, towardOpp * 0.85);
+          if (cR > 0) {
+            const ex = cx - E[i][0], ey = cy - E[i][1];
+            const dist = Math.hypot(ex, ey);
+            if (ex * dx + ey * dy > 0 && dist > 0.25) lim = Math.min(lim, dist * 0.55, 5);
+          }
+          return Math.max(0.2, lim);
+        };
+        rawN[i] = limFor(-1);
+        rawP[i] = limFor(1);
+        rec.push({ nx, ny, inw, c, z, along, boost });
         along += Math.hypot(E[j][0] - E[i][0], E[j][1] - E[i][1]);
+      }
+      // Smooth limits so a single tight vertex cannot pinch or spike the strip.
+      const smooth = (src) => {
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          out[i] = (src[(i - 1 + n) % n] + src[i] * 2 + src[(i + 1) % n]) / 4;
+        }
+        return out;
+      };
+      const limN = smooth(rawN), limP = smooth(rawP);
+      for (let i = 0; i < n; i++) {
+        const { nx, ny, inw, c, z, along, boost } = rec[i];
+        gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, boost, limN[i],
+                E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw, boost, limP[i]);
       }
     }
     const gi = [];
@@ -692,7 +776,7 @@ export class GLScene {
       }
     }
     this.glow = makeVAO(gl, this.pGlow, new Float32Array(gv),
-      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1], ["aBoost", 1]], new Uint32Array(gi));
+      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1], ["aBoost", 1], ["aLim", 1]], new Uint32Array(gi));
   }
 
   /** Render the scene for a TrackView transform T into this.canvas. */
