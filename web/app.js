@@ -6,6 +6,7 @@ import { timingKind, boardFromTiming, boardFromLaps, fmtLapTime, parseLapStr } f
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts, defaultViz, migrateViz, bindVizPanel, bindVizPanelUi, syncVizPanel } from "./music.js";
+import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -1410,6 +1411,7 @@ function bindLayers() {
 function loop(ts) {
   const eng = state.engine;
   if (!eng) return;
+  loopOffair(eng, ts);
   const dt = state.lastTs ? Math.min(50, ts - state.lastTs) : 16.6;
   state.lastTs = ts;
   eng.tick(dt);
@@ -1582,7 +1584,7 @@ function fmtNext(n) {
   if (!n) return "";
   const d = new Date(n.start);
   const when = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-  return `${n.event.replace("Grand Prix", "GP")} · ${n.session} · ${when}`;
+  return `${(n.event || "").replace("Grand Prix", "GP")} · ${n.session} · ${when}`;
 }
 /** Time remaining until `endMs`, using Temporal when present and Intl.DurationFormat when present. */
 function remainingDuration(endMs) {
@@ -1611,27 +1613,59 @@ function fmtRemain(endMs) {
 }
 function nextPollMs() {
   if (live.available) return 60_000;
-  const start = Date.parse(live.status?.next?.start);
+  const start = nextAfter(Date.now(), live.status, live.offair?.schedule)?.start;
   if (!Number.isFinite(start)) return 5 * 60_000;
   const dt = start - Date.now();
   if (dt < 20 * 60_000) return 15_000;  // warmup and just after the scheduled start
   if (dt < 6 * 3600e3) return 60_000;
   return 5 * 60_000;
 }
+/** The next session after now, in the relay's /status `next` shape (its own entry goes stale once that session has started). */
+function upcoming() {
+  const n = nextAfter(Date.now(), live.status, live.offair?.schedule);
+  return n ? { event: n.event || n.location || "", session: n.session, start: new Date(n.start).toISOString() } : null;
+}
+/** Off-air note: what is replaying, when the next session starts, and a countdown. */
+function renderOffair(note, b) {
+  const d = describeOffair(live.offair.man, { status: live.status, schedule: live.offair.schedule });
+  b.title = d.plain;
+  const span = (cls, text) => { const e = document.createElement("span"); e.className = cls; e.textContent = text; return e; };
+  const nodes = [span("oa-what", [d.head, d.stale].filter(Boolean).join(" · "))];
+  if (d.nextText) {
+    const nx = span("oa-next", d.nextText);
+    if (d.nextMs > Date.now()) {
+      const t = document.createElement("time");
+      t.dateTime = new Date(d.nextMs).toISOString();
+      t.textContent = ` · in ${fmtRemain(d.nextMs) || "under a minute"}`;
+      nx.append(t);
+    }
+    nodes.push(span("oa-sep", " · "), nx);
+  }
+  note.replaceChildren(...nodes);
+  note.classList.add("offair");
+  note.hidden = false;
+  document.body.classList.remove("is-live");
+  clearTimeout(live.uiTimer);
+  if (!document.hidden) live.uiTimer = setTimeout(liveUi, d.nextMs - Date.now() < 3600e3 ? 15_000 : 30_000);
+}
 function liveUi() {
   const b = $("live-btn"), note = $("live-note");
   const on = live.mode === "live";
+  const off = !on && !live.available && !!live.offair?.active;
+  if (!off) note.classList.remove("offair");
   b.classList.toggle("avail", live.available);
+  b.classList.toggle("armed", off);
   b.classList.toggle("on", on);
   b.querySelector(".lv-txt").textContent = SIM ? "SIM" : "LIVE";
-  b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-pressed", String(on || off));
+  if (off) { renderOffair(note, b); return; }
   let msg = "";
   if (on) msg = (SIM ? "Simulated live feed through the relay" : "Live timing from F1") + (live.gps && live.engine?.posLive() ? " · car positions from OpenF1" : "");
   else if (live.available) msg = "A session is live: tap LIVE to follow it";
   else if (live.status) {
     const sess = live.status.session;
     const ended = sess && /finalis|finish|ended|ends/i.test(sess.status || "");
-    const nxt = live.status.next;
+    const nxt = upcoming();
     const remain = nxt ? fmtRemain(Date.parse(nxt.start)) : "";
     const endedBit = ended ? `${sess.name || "Session"} ended` : "No live session";
     if (remain) msg = `${endedBit}. Up next: ${nxt.session} in ${remain}`;
@@ -1640,7 +1674,7 @@ function liveUi() {
   } else msg = "Live timing relay unreachable";
   b.title = msg;
   // Keep a machine-readable <time> for the next session start (local countdown is the visible text)
-  const nxt = !on && live.status?.next, startMs = nxt ? Date.parse(nxt.start) : NaN;
+  const nxt = !on && live.status && upcoming(), startMs = nxt ? Date.parse(nxt.start) : NaN;
   if (nxt && Number.isFinite(startMs) && startMs > Date.now()) {
     const label = document.createTextNode(msg.replace(/\. Up next:.*$/, ". Up next: "));
     const time = document.createElement("time");
@@ -1660,7 +1694,7 @@ async function pollStatus() {
   if (!SIM) {
     try {
       live.status = await live.feed.status();
-      live.available = !!live.status.live;
+      live.available = onAir(live.status);
     } catch { live.status = null; live.available = false; }
     if (!live.board && (live.available || live.status?.connect) && !live.feed.ws && live.wantLive) live.feed.open();
     if (!live.available && live.mode === "live" && !live.board) exitLive();
@@ -1683,6 +1717,7 @@ function swapIn(b) {
   if (doppler) { doppler.setTrack(b.track.outline); doppler.setWeather(b.weather); }
   $("session-title").textContent = b.title;
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
+  if (b.isReplay) { $("scrub").max = String(Math.floor(b.engine.duration_ms())); $("lap").max = String(b.engine.max_lap()); }
   refreshStandings();
 }
 let circuitReg = null;
@@ -1729,6 +1764,7 @@ async function enterLive(snapState) {
     live.rcSeen = 0;
     live.engine.rc = [];
     const title = `${si?.Meeting?.Name || "Live session"} · ${si?.Name || ""}${SIM ? " · simulated" : ""}`;
+    if (live.offair) live.offair.active = false; // real data takes over from the off-air replay
     swapIn({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
       laps: live.engine.laps, weather: live.engine.weather, title, dopNote: "Live track weather (radar cells are stylized)" });
     live.mode = "live";
@@ -1739,15 +1775,16 @@ function exitLive() {
   if (live.mode !== "live") return;
   live.mode = "replay";
   swapIn(live.replay);
+  if (live.wantLive && live.offair?.man) startOffair(); // the session is over: back to the off-air replay
   liveUi();
 }
 function onLiveMessage(m) {
   if (m.type === "hello") {
-    live.status = m.status; live.available = m.mode === "live" || m.mode === "sim";
+    live.status = m.status; live.available = m.mode === "sim" || (m.mode === "live" && onAir(m.status));
     if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
     liveUi();
   } else if (m.type === "status") {
-    live.status = m.status; live.available = !!m.status?.live;
+    live.status = m.status; live.available = SIM ? !!m.status?.live : onAir(m.status);
     if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
     liveUi();
   } else if (m.type === "snap") {
@@ -1857,7 +1894,9 @@ function bindLive() {
   fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; applyLivePhotos(); }).catch(() => {});
   $("live-btn").addEventListener("click", () => {
     if (live.mode === "live") { live.wantLive = false; exitLive(); return; }
+    if (live.offair?.active && !live.available) { live.wantLive = false; stopOffair(); return; }
     live.wantLive = true;
+    if (!live.available && live.offair?.man) { startOffair(); return; }
     if (!live.available) {
       liveUi();
       const el = $("rc-toast");
@@ -1879,12 +1918,71 @@ function bindLive() {
     else liveUi();
   });
   pollStatus();
+  refreshSchedule();
 }
 
-async function loadFirstAvailablePack() {
+// ---- off-air replay -----------------------------------------------------------
+// Live selected and nothing running: loop a replay of the latest session we have packed
+// (data/latest_session.json) with a note saying what it is and when the next session starts.
+// enterLive() takes over as soon as the relay reports a session live.
+async function refreshSchedule() {
+  const o = live.offair;
+  if (!o || Date.now() - (o.scheduleAt || 0) < 10 * 60_000) return;
+  o.scheduleAt = Date.now();
+  const sched = await fetchSchedule();
+  if (sched) { o.schedule = sched; liveUi(); } else o.scheduleAt = Date.now() - 8 * 60_000; // retry in ~2 min
+}
+function offairPack(man) {
+  return { id: `latest-${man.key}`, offair: true, label: `${man.meeting} ${man.session}`, url: man.pack, scenery: man.scenery, meta: man.meta, weather: man.weather };
+}
+/** Load `pack` into the replay engine and show it (not while live data is on screen). */
+async function showReplay(pack) {
+  const tok = (live.replayTok = (live.replayTok || 0) + 1);
+  const res = await fetch(pack.url, { cache: "force-cache" });
+  if (!res.ok) throw new Error(`pack ${res.status}`);
+  const text = await res.text();
+  if (tok !== live.replayTok) return false;
+  const b = await prepareReplay(live.replay.engine, pack, text);
+  if (tok !== live.replayTok || live.mode === "live") return false;
+  b.dopNote = live.replay.dopNote;
+  live.replay = b;
+  swapIn(b);
+  b.engine.set_playing(true);
+  return true;
+}
+async function startOffair() {
+  const o = live.offair;
+  if (!o?.man || live.mode === "live") return;
+  o.active = true;
+  liveUi();
+  refreshSchedule();
+  if (live.replay.pack?.id !== offairPack(o.man).id) {
+    try { if (!(await showReplay(offairPack(o.man)))) return; } catch { o.active = false; liveUi(); return; }
+  } else live.replay.engine.set_playing(true);
+  liveUi();
+}
+async function stopOffair() {
+  const o = live.offair;
+  if (!o) return;
+  o.active = false;
+  liveUi();
+  if (live.replay.pack?.offair) { try { await showReplay(PACKS[0]); } catch { /* keep what's on screen */ } }
+}
+/** Restart the replay a couple of seconds after it reaches its end. */
+function loopOffair(eng, ts) {
+  const o = live.offair;
+  if (!o?.active || live.mode === "live" || eng !== live.replay.engine) return;
+  const d = eng.duration_ms();
+  if (d > 0 && !eng.playing() && eng.playhead() >= d - 1) {
+    o.endT ||= ts;
+    if (ts - o.endT > 2500) { o.endT = 0; eng.set_playhead(0); eng.set_playing(true); }
+  } else o.endT = 0;
+}
+
+async function loadFirstAvailablePack(first) {
   const title = $("session-title");
   const want = TRACK_PARAM ? PACKS.filter((p) => p.alias === TRACK_PARAM || p.id === TRACK_PARAM) : [];
-  for (const p of [...want, ...PACKS]) {
+  for (const p of [...(first ? [first] : []), ...want, ...PACKS]) {
     try {
       const res = await fetch(p.url, { cache: "force-cache" });
       if (!res.ok) continue;
@@ -1898,13 +1996,8 @@ async function loadFirstAvailablePack() {
   throw new Error("No race pack found. Run scripts/pack_session.py first.");
 }
 
-async function main() {
-  bind();
-  $("session-title").textContent = "Starting engine…";
-  await init();
-  const engine = new Engine();
-  state.engine = engine;
-  const { pack, text } = await loadFirstAvailablePack();
+/** Load a replay pack into the WASM engine and gather what the UI needs (drivers, laps, track, scenery, weather). */
+async function prepareReplay(engine, pack, text) {
   // scenery (terrain, buildings, roads) is optional: start it now, don't block on it
   const sceneryP = pack.scenery
     ? fetch(pack.scenery, { cache: "force-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
@@ -1918,22 +2011,43 @@ async function main() {
   engine.set_battle_zoom(new URLSearchParams(location.search).has("battle"));
   engine.set_gps_mode(false);
   const session = JSON.parse(engine.session_json());
-  state.session = session;
-  state.drivers = JSON.parse(engine.drivers_json());
+  const drivers = JSON.parse(engine.drivers_json());
   const meta = await metaP;
-  for (const d of state.drivers) {
+  for (const d of drivers) {
     const m = meta?.drivers?.[d.n];
     if (m) Object.assign(d, { first: m.first, last: m.last, cc: m.cc, photo: m.photo });
   }
-  for (const [n, arr] of Object.entries(meta?.laps || {})) state.laps.set(Number(n), arr);
-  state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
-  state.track = JSON.parse(engine.track_json());
+  const laps = new Map();
+  for (const [n, arr] of Object.entries(meta?.laps || {})) laps.set(Number(n), arr);
+  const b = {
+    engine, pack, session, drivers, laps, isReplay: true, track: JSON.parse(engine.track_json()), scenery: null,
+    weather: await weatherP, title: `${session.year} ${session.name} · ${session.session}`, dopNote: "",
+  };
   sceneryP.then((sc) => {
-    if (live.mode === "live") return; // the live bundle owns the map right now
+    b.scenery = sc;
+    if (live.mode === "live" || state.engine !== engine || state.track !== b.track) return; // not the map on screen
     state.scenery = sc;
     state.trackView = null; // rebuilt with scenery on next frame
   });
-  $("session-title").textContent = `${session.year} ${session.name} · ${session.session}`;
+  return b;
+}
+
+async function main() {
+  bind();
+  $("session-title").textContent = "Starting engine…";
+  await init();
+  const engine = new Engine();
+  state.engine = engine;
+  // Live is selected by default: with nothing on air, start on the latest session replay (not with ?sim / ?track previews)
+  const man = SIM || TRACK_PARAM || BOARD_PARAM ? null : await loadManifest();
+  const { pack, text } = await loadFirstAvailablePack(man && offairPack(man));
+  const rb = await prepareReplay(engine, pack, text);
+  state.session = rb.session;
+  state.drivers = rb.drivers;
+  state.laps = rb.laps;
+  state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
+  state.track = rb.track;
+  $("session-title").textContent = rb.title;
   refreshStandings();
   $("scrub").max = String(Math.floor(engine.duration_ms()));
   $("lap").max = String(engine.max_lap());
@@ -1946,14 +2060,12 @@ async function main() {
     rainLbl: $("dop-rain-lbl"), rainSub: $("dop-rain-sub"), note: $("dop-note"),
   });
   doppler.setTrack(state.track.outline);
-  doppler.setWeather(await weatherP);
+  doppler.setWeather(rb.weather);
   doppler.setVisible(state.layers.doppler);
 
-  live.replay = {
-    engine, drivers: state.drivers, track: state.track, scenery: null, laps: state.laps, weather: await weatherP,
-    title: $("session-title").textContent, dopNote: $("dop-note")?.textContent || "",
-  };
-  sceneryP.then((sc) => { live.replay.scenery = sc; });
+  rb.dopNote = $("dop-note")?.textContent || "";
+  live.replay = rb;
+  if (man) live.offair = { man, active: !!pack.offair, schedule: null, scheduleAt: 0, endT: 0 };
   engine.set_playing(true);
   requestAnimationFrame(loop);
   bindLive();

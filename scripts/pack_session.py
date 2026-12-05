@@ -83,13 +83,19 @@ def get_json(url: str, retries: int = 6):
     raise RuntimeError(f"failed {url}: {last_err}")
 
 
-def openf1(path: str, **params):
+def openf1(path: str, optional: bool = False, **params):
+    """GET an OpenF1 endpoint. optional=True turns a 404 'No results found' into []."""
     q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, safe=":><=")
     # OpenF1 uses date> and date< as keys; urlencode will encode them
     url = f"https://api.openf1.org/v1/{path}"
     if q:
         url += "?" + q
-    return get_json(url)
+    try:
+        return get_json(url)
+    except urllib.error.HTTPError as e:
+        if optional and e.code == 404:
+            return []
+        raise
 
 
 # ---------- geometry ----------
@@ -367,11 +373,12 @@ def main():
     print("pits", len(pits), flush=True)
     stints = openf1("stints", session_key=args.session_key)
     print("stints", len(stints), flush=True)
-    intervals = openf1("intervals", session_key=args.session_key)
+    # practice / qualifying sessions have no intervals (404); the grid is synthesized below
+    intervals = openf1("intervals", optional=True, session_key=args.session_key)
     print("intervals", len(intervals), flush=True)
     positions = openf1("position", session_key=args.session_key)
     print("positions", len(positions), flush=True)
-    rc = openf1("race_control", session_key=args.session_key)
+    rc = openf1("race_control", optional=True, session_key=args.session_key)
     print("race_control", len(rc), flush=True)
 
     # session result if any
@@ -567,6 +574,42 @@ def main():
     pit_loss_sc = min(pit_loss_sc, pit_loss_green - 1)
     pit_loss_vsc = min(max(pit_loss_vsc, pit_loss_sc + 0.5), pit_loss_green - 0.5)
     print(f"pit loss SC={pit_loss_sc:.2f} VSC={pit_loss_vsc:.2f}", flush=True)
+
+    # --- sessions without intervals (practice, qualifying) ---
+    # Build the position/gap grid from OpenF1 position changes: the gap is each driver's
+    # best lap so far minus the best lap so far (the leader's), so the tower shows the
+    # usual qualifying deficit. Rows start at the first lap and end at the last lap.
+    if not intervals and positions:
+        lap_spans = [(int(L["driver_number"]), to_ms(parse_dt(L["date_start"])), float(L["lap_duration"]))
+                     for L in laps if L.get("date_start") and L.get("lap_duration")]
+        first_lap_ms = min((to_ms(parse_dt(L["date_start"])) for L in laps if L.get("date_start")), default=None)
+        last_lap_ms = max((a + int(d * 1000) for _, a, d in lap_spans), default=None)
+        flying = sorted((a + int(d * 1000), dn, d) for dn, a, d in lap_spans)
+        grid = sorted({to_ms(parse_dt(p["date"])) for p in positions if p.get("date")})
+        grid = [t for t in grid if first_lap_ms is not None and first_lap_ms <= t <= last_lap_ms + 60_000]
+        best_so_far = {}
+        fi = 0
+        synth = []
+        for t in grid:
+            while fi < len(flying) and flying[fi][0] <= t:
+                _, dn, d = flying[fi]
+                if dn not in best_so_far or d < best_so_far[dn]:
+                    best_so_far[dn] = d
+                fi += 1
+            # classification at t = drivers with a time, fastest first (interval = gap to the car ahead)
+            order = sorted(best_so_far, key=best_so_far.get)
+            ahead = {dn: (best_so_far[order[i - 1]] if i else None) for i, dn in enumerate(order)}
+            lead = best_so_far[order[0]] if order else None
+            iso = datetime.fromtimestamp(t / 1000, tz=timezone.utc).isoformat()
+            for dn in drivers:
+                if dn in best_so_far:
+                    gap = round(best_so_far[dn] - lead, 3)
+                    itv = round(best_so_far[dn] - ahead[dn], 3) if ahead[dn] is not None else None
+                    synth.append({"date": iso, "driver_number": dn, "gap_to_leader": gap, "interval": itv})
+                else:
+                    synth.append({"date": iso, "driver_number": dn, "gap_to_leader": None, "interval": None})
+        intervals = synth
+        print("synthesized qualifying grid rows", len(grid), flush=True)
 
     # --- time range ---
     # Prefer first lights-out-ish: first interval or first lap 1 start

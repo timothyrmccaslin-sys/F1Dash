@@ -1004,11 +1004,15 @@ body { overflow: hidden; }
 .live-btn .lv-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #59606f; }
 .live-btn.avail { color: #ffd0d6; border-color: rgba(255,70,90,0.55); }
 .live-btn.avail .lv-dot { background: #ff3b50; box-shadow: 0 0 0 0 rgba(255,59,80,0.6); animation: lvpulse 1.6s ease-out infinite; }
+.live-btn.armed { color: #fff; border-color: rgba(255,75,69,0.8); background: rgba(225,6,0,0.28); }
+.live-btn.armed .lv-dot { background: #ff3b50; }
 .live-btn.on { background: #e10600; color: #fff; border-color: #ff4b45; }
 .live-btn.on .lv-dot { background: #fff; animation: lvpulse 1.6s ease-out infinite; }
 @keyframes lvpulse { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,0.55); } 80%, 100% { box-shadow: 0 0 0 0.45rem rgba(255,255,255,0); } }
 .live-note { font-size: 0.66rem; opacity: 0.85; }
 .live-note.flash { animation: lvflash 1.2s ease-out; }
+/* off-air replay note: "what is replaying" then "when the next session starts" (+ countdown) */
+.live-note.offair .oa-next time { font-variant-numeric: tabular-nums; }
 @keyframes lvflash { 0% { color: #fff; } 100% { color: var(--muted); } }
 body.is-live .transport .play, body.is-live #scrub, body.is-live .lap-jump, body.is-live .speeds { display: none; }
 body.is-live .transport { justify-content: flex-start; }
@@ -1035,6 +1039,11 @@ body.is-live .transport { justify-content: flex-start; }
     /* padding + line + border; keep the standings drawer below this bar */
     --live-note-h: calc(0.56rem + 0.84rem + 1px);
   }
+  body:not(.is-live):has(#live-note.offair:not([hidden])) { --live-note-h: calc(0.56rem + 1.68rem + 1px); } /* two lines */
+  body:not(.is-live):has(#live-note:not([hidden])) .map-overlay { top: calc(0.7rem + var(--live-note-h, 0px)); } /* tabs sit below the bar */
+  body:not(.is-live) .live-note.offair:not([hidden]) { white-space: normal; }
+  .live-note.offair .oa-what, .live-note.offair .oa-next { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .live-note.offair .oa-sep { display: none; }
   body:not(.is-live) .live-note:not([hidden]) {
     display: block;
     position: fixed;

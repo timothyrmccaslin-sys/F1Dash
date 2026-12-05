@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v61";
+const CACHE = "f1dash-v62";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const PRECACHE = [
   "./glscene.js",
   "./doppler.js",
   "./live.js",
+  "./offair.js",
   "./auth.js",
   "./chat.js",
   "./chat.css",
@@ -148,6 +149,14 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
+  // the off-air replay manifest changes whenever a new session is packed: network first, cache when offline
+  if (url.pathname.endsWith("/data/latest_session.json")) {
+    e.respondWith(fetch(e.request).then((res) => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      return res;
+    }).catch(() => caches.match(e.request)));
+    return;
+  }
   // App shell: cache-first. Data packs: stale-while-revalidate.
   e.respondWith(
     caches.match(e.request).then((cached) => {
