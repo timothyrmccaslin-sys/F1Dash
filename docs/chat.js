@@ -1,10 +1,10 @@
-// Right-side chat panel (Layers toggle). Reading is open; posting needs a signed-in
+// Right-side chat overlay (Layers toggle). Reading is open; posting needs a signed-in
 // session. Tickets are short-lived and single-use; the socket is the live room.
 import { RELAY } from "./live.js";
 import { auth } from "./auth.js";
 
 const KEY = "f1dash-layers-v1"; // layers persist chat on/off via app.js; this file only talks to the socket
-const PHONE = "(max-width: 600px)";
+const PHONE = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const MAX = 280;
 
 let root, logEl, form, input, sendBtn, signBtn, closeBtn, jumpBtn, statusEl, onlineEl, titleEl;

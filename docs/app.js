@@ -5,6 +5,9 @@ import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, 
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 
+const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
+const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
+
 
 const PACKS = [
   { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json",
@@ -1123,7 +1126,7 @@ function flagCopy(kind, scene) {
 
 function openPhoneTower() {
   const t = $("tower");
-  if (!t || !window.matchMedia("(max-width: 860px)").matches) return;
+  if (!t || !isCompact()) return;
   if (t.classList.contains("open")) return;
   t.classList.add("open");
   t.inert = false;
@@ -1389,20 +1392,20 @@ function bind() {
   $("view-track").addEventListener("click", () => setView("track"));
   $("view-circle").addEventListener("click", () => setView("circle"));
   const syncTowerInert = () => {
-    const t = $("tower"), compact = window.matchMedia("(max-width: 860px)").matches;
+    const t = $("tower"), compact = isCompact();
     const open = t.classList.contains("open");
     t.inert = compact && !open;
     $("btn-tower").setAttribute("aria-expanded", String(compact && open));
   };
   $("btn-tower").addEventListener("click", () => { $("tower").classList.toggle("open"); syncTowerInert(); });
-  window.matchMedia("(max-width: 860px)").addEventListener("change", syncTowerInert);
+  window.matchMedia(COMPACT_MQ).addEventListener("change", syncTowerInert);
   syncTowerInert();
   $("standings").addEventListener("click", (ev) => {
     const li = ev.target.closest("li[data-n]");
     if (!li) return;
     const n = Number(li.dataset.n);
     const opened = tapDriver(n);
-    if (opened && window.matchMedia("(max-width: 860px)").matches) { $("tower").classList.remove("open"); $("tower").inert = true; $("btn-tower").setAttribute("aria-expanded", "false"); }
+    if (opened && isCompact()) { $("tower").classList.remove("open"); $("tower").inert = true; $("btn-tower").setAttribute("aria-expanded", "false"); }
   });
   initChat();
   bindLayers();

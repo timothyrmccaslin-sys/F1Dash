@@ -19,12 +19,22 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
+  /* Resolved gaps: in a PWA, iPadOS often reports 0 for the top inset while the
+     status bar still overlays the page, so standalone mode uses a 24px floor plus 8px. */
+  --safe-t-gap: var(--safe-t);
+  --safe-t-extra: 0px;
+  --safe-l-gap: var(--safe-l);
+  --safe-r-gap: var(--safe-r);
   --tower-w: 20.5rem;
   --top-h: 3.15rem;
   --logo-h: 0.9rem;
   --bar-h: 3.6rem;
   --cond: "Barlow Condensed", "Avenir Next Condensed", "Arial Narrow", "Segoe UI Narrow", sans-serif;
   font-synthesis: none;
+}
+/* iPad / tablet (incl. 12.9" landscape): a narrow column, never most of the screen. */
+@media (max-width: 1366px) {
+  :root { --tower-w: 16.5rem; }
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,19 +49,21 @@ body { overflow: hidden; }
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
+  position: relative;
   display: grid;
-  grid-template-columns: var(--tower-w) 1fr;
-  grid-template-rows: calc(var(--top-h) + var(--safe-t)) 1fr var(--bar-h) auto;
+  /* Map always fills the stage; drivers and chat float over it. */
+  grid-template-columns: 1fr;
+  grid-template-rows: calc(var(--top-h) + var(--safe-t-gap) + var(--safe-t-extra)) 1fr var(--bar-h) auto;
   grid-template-areas:
-    "top top"
-    "tower stage"
-    "bar bar"
-    "disc disc";
+    "top"
+    "stage"
+    "bar"
+    "disc";
 }
 .top {
   grid-area: top;
   display: flex; align-items: center; gap: 0.9rem;
-  padding: calc(0.45rem + var(--safe-t)) calc(1rem + var(--safe-r)) 0.45rem calc(1rem + var(--safe-l));
+  padding: calc(0.45rem + var(--safe-t-gap) + var(--safe-t-extra)) calc(1rem + var(--safe-r-gap)) 0.45rem calc(1rem + var(--safe-l-gap));
   background: linear-gradient(180deg, var(--bg-2), var(--bg));
   border-bottom: 1px solid var(--line);
 }
@@ -87,27 +99,32 @@ body { overflow: hidden; }
 .status-pill.red { background: #3a1014; color: #ff6b7d; border-color: #8a2030; }
 
 .tower {
-  grid-area: tower;
-  background:
-    radial-gradient(120% 60% at 0% 0%, rgba(120,128,110,0.16), transparent 60%),
-    linear-gradient(170deg, #2b2e33 0%, #1b1d21 45%, #121316 100%);
-  border-right: 1px solid var(--line);
+  grid-area: stage;
+  justify-self: start;
+  width: var(--tower-w);
+  z-index: 16;
+  background: color-mix(in oklab, var(--bg-2) 50%, transparent);
+  border-right: 1px solid color-mix(in oklab, white 18%, transparent);
+  box-shadow: 10px 0 24px rgba(0, 0, 0, 0.22);
   overflow: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
   padding-bottom: 0.5rem;
   --card-h: 3.9rem;
+  min-width: 0;
+  min-height: 0;
 }
 .tower::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .tower-head {
   position: sticky; top: 0; z-index: 50;
   display: flex; align-items: baseline; justify-content: space-between;
   padding: 0.55rem 0.95rem 0.4rem;
-  background: linear-gradient(180deg, #2b2e33 70%, rgba(43,46,51,0));
+  background: color-mix(in oklab, var(--bg-2) 72%, transparent);
 }
 .th-title {
   font-family: var(--cond); font-weight: 800; font-size: 1.55rem; letter-spacing: 0.02em;
   text-transform: uppercase; line-height: 1; color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 .th-labels { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; width: 100%; }
 .th-hint { font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -277,7 +294,7 @@ body { overflow: hidden; }
   border-left: 3px solid var(--car, #888);
   background:
     radial-gradient(90% 140% at 78% 60%, color-mix(in srgb, var(--car, #888) 16%, transparent), transparent 70%),
-    linear-gradient(180deg, rgba(40,42,47,0.96), rgba(22,23,27,0.98));
+    linear-gradient(180deg, color-mix(in oklab, #282a2f 78%, transparent), color-mix(in oklab, #16171b 82%, transparent));
   box-shadow: 0 1px 0 rgba(255,255,255,0.05), 0 3px 8px rgba(0,0,0,0.35);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -289,7 +306,7 @@ body { overflow: hidden; }
 .c-strip {
   flex: none; display: flex; align-items: center; gap: 0.35rem;
   height: 0.98rem; padding: 0 0 0 0.45rem;
-  background: #0a0b0d; color: rgba(255,255,255,0.78);
+  background: color-mix(in oklab, #0a0b0d 82%, transparent); color: rgba(255,255,255,0.78);
   font-size: 0.54rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
 }
 .c-strip .tla { font-family: var(--cond); font-weight: 800; font-size: 0.7rem; letter-spacing: 0.06em; color: #fff; }
@@ -486,9 +503,13 @@ body { overflow: hidden; }
 #map { width: 100%; height: 100%; display: block; touch-action: none; }
 .map-overlay {
   position: absolute; inset: 0.7rem 0.7rem auto 0.7rem;
+  left: calc(0.7rem + var(--tower-w));
   display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: center;
   pointer-events: none;
 }
+#app.is-chat .map-overlay { right: calc(0.7rem + var(--chat-w)); }
+#app.is-chat .spot { right: calc(0.9rem + var(--chat-w)); }
+#app.is-chat .doppler { right: calc(var(--dop-r, 0.9rem) + var(--chat-w)); }
 .map-overlay > * { pointer-events: auto; }
 .view-toggle { display: flex; background: color-mix(in srgb, var(--panel) 88%, transparent);
   border: 1px solid var(--line); border-radius: 999px; overflow: hidden; backdrop-filter: blur(8px); }
@@ -724,9 +745,10 @@ body { overflow: hidden; }
 }
 .disclaimer a { color: color-mix(in srgb, var(--accent) 70%, #fff); }
 
-@media (max-width: 860px) {
-  :root { --tower-w: 0px; }
-  #app { grid-template-columns: 1fr; grid-template-areas: "top" "stage" "bar" "disc"; }
+/* Phones, and tall/narrow “Request Desktop Site” phone viewports (~980px CSS width).
+   iPad / tablet keep the always-visible narrow floating column. */
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
+  :root { --chat-sheet-h: 56vh; }
   .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 2.1rem; height: 2.1rem; border-radius: 8px;
@@ -734,13 +756,20 @@ body { overflow: hidden; }
     font-size: 1.1rem; cursor: pointer; flex-shrink: 0;
   }
   .tower {
-    position: absolute; z-index: 5;
-    top: calc(var(--top-h) + var(--safe-t) + var(--live-note-h, 0px));
-    left: 0; bottom: calc(var(--bar-h) + var(--safe-b)); width: min(22rem, 88vw);
+    position: absolute; z-index: 18;
+    top: calc(var(--top-h) + var(--safe-t-gap) + var(--safe-t-extra) + var(--live-note-h, 0px));
+    left: 0; bottom: calc(var(--bar-h) + var(--safe-b));
+    width: min(var(--tower-w), 76vw);
     transform: translateX(-105%); transition: transform 0.2s ease, top 0.2s ease;
-    box-shadow: 8px 0 30px rgba(0,0,0,0.4);
+    box-shadow: 8px 0 24px rgba(0,0,0,0.28);
   }
-  .tower.open { transform: none; z-index: 7; }
+  .tower.open { transform: none; z-index: 18; }
+  .map-overlay, #app.is-chat .map-overlay { left: 0.7rem; right: 0.7rem; }
+  #app.is-chat .spot { right: 0.5rem; bottom: calc(var(--chat-sheet-h) - var(--bar-h) + 0.4rem); }
+  #app.is-chat .doppler { right: var(--dop-r, 0.9rem); bottom: calc(var(--dop-b, 0.9rem) + var(--chat-sheet-h) - var(--bar-h)); }
+}
+
+@media (max-width: 860px) {
   .spot {
     left: 0.5rem; right: 0.5rem; top: auto; bottom: 0.5rem; width: auto; height: auto;
     display: grid; grid-template-columns: 40% 1fr; grid-template-rows: auto auto; border-radius: 16px;
@@ -780,6 +809,12 @@ body { overflow: hidden; }
 }
 
 @media (display-mode: standalone), (display-mode: fullscreen) {
+  :root {
+    --safe-t-gap: max(var(--safe-t), 24px);
+    --safe-t-extra: 8px;
+    --safe-l-gap: max(var(--safe-l), 0px);
+    --safe-r-gap: max(var(--safe-r), 0px);
+  }
   .disclaimer { opacity: 0.85; }
 }
 
@@ -827,7 +862,7 @@ body.is-live .transport { justify-content: flex-start; }
   body:not(.is-live) .live-note:not([hidden]) {
     display: block;
     position: fixed;
-    top: calc(var(--top-h) + var(--safe-t));
+    top: calc(var(--top-h) + var(--safe-t-gap) + var(--safe-t-extra));
     left: 0; right: 0;
     z-index: 6;
     max-width: none;
