@@ -1009,7 +1009,7 @@ export class TrackView {
       const liftRails = (E) => E.map((p) => [p[0], p[1], p[2] + RAIL_HEIGHT]);
       const rails = [liftRails(left), liftRails(right)];
       this.strokeEdges(ctx, rails, 0.05, 3.4 * d * zf);
-      this.strokeEdges(ctx, rails, 0.55, 1.1 * d * zf, 0.7);
+      this.strokeEdges(ctx, rails, 0.275, 1.1 * d * zf, 0.7);
     }
     ctx.restore();
     ctx.lineCap = "round";
