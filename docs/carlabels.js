@@ -1,9 +1,9 @@
 // TLA labels above car markers. Regular labels match the old selected-driver
-// style (Barlow Condensed, 10 CSS px, weight 700). The selected label is 50%
+// style (Saira Condensed, 10 CSS px, weight 700). The selected label is 50%
 // larger and weight 800. Every label sits at a fixed offset above its dot;
 // overlaps simply stack, with the selected name drawn last so it stays on top.
 
-export const LABEL_FONT = `"Barlow Condensed", "Arial Narrow", sans-serif`;
+export const LABEL_FONT = `"Saira Condensed", "Arial Narrow", sans-serif`;
 export const LABEL_SIZE = 10;       // CSS px, unselected
 export const LABEL_SEL_SCALE = 1.5;
 

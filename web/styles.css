@@ -1,6 +1,7 @@
-@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-600.woff2) format("woff2"); }
-@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-700.woff2) format("woff2"); }
-@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-800.woff2) format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 600; font-style: normal; font-display: swap; src: url(./fonts/SairaCondensed-600.woff2) format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 700; font-style: normal; font-display: swap; src: url(./fonts/SairaCondensed-700.woff2) format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 800; font-style: normal; font-display: swap; src: url(./fonts/SairaCondensed-800.woff2) format("woff2"); }
+@font-face { font-family: Saira; font-weight: 800; font-style: normal; font-display: swap; src: url(./fonts/Saira-800.woff2) format("woff2"); }
 :root {
   --bg: #07080c;
   --bg-2: #0e1118;
@@ -29,7 +30,8 @@
   --top-h: 3.15rem;
   --logo-h: 0.9rem;
   --bar-h: 3.6rem;
-  --cond: "Barlow Condensed", "Avenir Next Condensed", "Arial Narrow", "Segoe UI Narrow", sans-serif;
+  --cond: "Saira Condensed", "Avenir Next Condensed", "Arial Narrow", "Segoe UI Narrow", sans-serif;
+  --display: Saira, "Saira Condensed", "Avenir Next Condensed", sans-serif;
   font-synthesis: none;
 }
 /* iPad / tablet (incl. 12.9" landscape): a narrow column, never most of the screen. */
@@ -39,8 +41,9 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; background: var(--bg); color: var(--text);
-  font-family: "Barlow", "Avenir Next Condensed", "Segoe UI Narrow", "Arial Narrow", "Trebuchet MS", sans-serif;
+  font-family: var(--cond);
   letter-spacing: 0.01em;
+  font-size-adjust: from-font;
 }
 body { overflow: hidden; }
 #app {
@@ -128,7 +131,7 @@ body { overflow: hidden; }
   overflow: hidden;
 }
 .th-title {
-  font-family: var(--cond); font-weight: 800; font-size: 1.55rem; letter-spacing: 0.02em;
+  font-family: var(--display); font-weight: 800; font-size: 1.55rem; letter-spacing: 0.02em;
   text-transform: uppercase; line-height: 1; color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
@@ -345,10 +348,11 @@ body { overflow: hidden; }
 .c-time { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1; }
 .c-lbl { font-size: 0.5rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .standings .intv {
-  text-align: left; font-family: var(--cond); font-weight: 800; font-size: 1.5rem; letter-spacing: 0.01em;
-  color: #fff; line-height: 1.02; white-space: nowrap;
+  text-align: left; font-family: var(--cond); font-weight: 800; font-size: 1.42rem; letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: #fff; line-height: 1; white-space: nowrap;
 }
-.standings .intv.is-time { font-size: 1.36rem; letter-spacing: 0; }
+.standings .intv.is-time { font-size: 1.28rem; letter-spacing: 0; }
 .c-strip .badge.out {
   color: #ff8a7a;
   letter-spacing: 0.08em;
@@ -371,7 +375,7 @@ body { overflow: hidden; }
   background: color-mix(in srgb, var(--car, #888) 28%, #1a1c20);
 }
 .c-id { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; min-width: 0; line-height: 1; }
-.c-id .num { font-family: var(--cond); font-weight: 800; font-size: 1.55rem; color: #fff; line-height: 1; }
+.c-id .num { font-family: var(--cond); font-weight: 800; font-size: 1.45rem; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
 .c-id .team {
   margin-top: 0.12rem; max-width: 4.2rem; text-align: right; font-size: 0.5rem; font-weight: 700;
   letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); line-height: 1.05;
@@ -463,13 +467,13 @@ body { overflow: hidden; }
 }
 .spot-times { flex: none; background: rgba(0,0,0,0.34); padding: 0.55rem 0.9rem 0.6rem; backdrop-filter: blur(6px); }
 .s-lbl { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.82); }
-.s-big { display: flex; align-items: baseline; font-family: var(--cond); font-weight: 800; line-height: 1; margin: 0.1rem 0 0.3rem; }
+.s-big { display: flex; align-items: baseline; font-family: var(--display); font-weight: 800; line-height: 1; margin: 0.1rem 0 0.3rem; font-variant-numeric: tabular-nums; }
 .s-int { font-size: 2.9rem; letter-spacing: 0.01em; }
 .s-ms { font-size: 1.9rem; margin-left: 0.05rem; color: color-mix(in srgb, var(--car, #c00) 45%, #ffd6d6); filter: brightness(1.15); }
 .s-row { display: flex; justify-content: space-between; align-items: baseline; padding: 0.12rem 0; }
 .s-v { font-family: var(--cond); font-weight: 700; font-size: 1.1rem; }
 .spot-id { flex: none; background: color-mix(in oklab, #08090b 88%, transparent); padding: 0.7rem 0.9rem 0.7rem; display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.6rem; align-items: center; }
-.s-name { display: flex; flex-direction: column; font-family: var(--cond); font-weight: 800; font-size: 1.7rem; line-height: 0.98; letter-spacing: 0.01em; text-transform: uppercase; min-width: 0; }
+.s-name { display: flex; flex-direction: column; font-family: var(--display); font-weight: 800; font-size: 1.7rem; line-height: 0.98; letter-spacing: 0.01em; text-transform: uppercase; min-width: 0; }
 .s-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-team { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
 .s-emblem {
@@ -1073,7 +1077,7 @@ body { overflow: hidden; }
 /* ---- Live mode ---- */
 .live-btn {
   display: inline-flex; align-items: center; gap: 0.38rem; flex: 0 0 auto;
-  font: 700 0.7rem/1 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.16em;
+  font: 700 0.7rem/1 var(--cond); letter-spacing: 0.16em;
   padding: 0.3rem 0.62rem; border-radius: 999px; cursor: pointer;
   background: rgba(255,255,255,0.04); color: #8b93a7; border: 1px solid rgba(255,255,255,0.12);
 }
@@ -1098,7 +1102,7 @@ body.is-live .transport { justify-content: flex-start; }
   padding: 0.5rem 0.85rem; border-radius: 0.7rem; z-index: 6;
   background: rgba(16,18,24,0.62); border: 1px solid rgba(255,255,255,0.14);
   backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  color: #e9ecf3; font: 600 0.8rem/1.25 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: 0.02em;
+  color: #e9ecf3; font: 600 0.8rem/1.25 var(--cond); letter-spacing: 0.02em;
   transition: opacity 0.35s ease, transform 0.35s ease;
 }
 .rc-toast.show { opacity: 1; transform: translate(-50%, 0); }

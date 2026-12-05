@@ -171,7 +171,7 @@ function drawCircle(ctx, canvas, scene) {
       ctx.lineWidth = 2.5; ctx.strokeStyle = "#5ee2a8"; ctx.stroke();
     }
     ctx.fillStyle = contrastText(d.color);
-    ctx.font = `700 ${selected ? 10 : 9}px "Barlow", "Arial Narrow", sans-serif`;
+    ctx.font = `700 ${selected ? 10 : 9}px "Saira Condensed", "Arial Narrow", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(d.tla, x, y + 0.5);
@@ -187,7 +187,7 @@ function drawCircle(ctx, canvas, scene) {
   if (dsel) {
     const drv = state.driverByN.get(dsel.n);
     ctx.fillStyle = "#e9ecf3";
-    ctx.font = '700 28px "Barlow", "Arial Narrow", sans-serif';
+    ctx.font = '700 28px "Saira Condensed", "Arial Narrow", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(drv?.tla || "", cx, cy - 16);

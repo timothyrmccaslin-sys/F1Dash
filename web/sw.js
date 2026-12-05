@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v74";
+const CACHE = "f1dash-v75";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -33,9 +33,10 @@ const PRECACHE = [
   "./data/yas_marina_scenery.json",
   "./data/circuits.json",
   "./data/drivers_meta.json",
-  "./fonts/BarlowCondensed-600.woff2",
-  "./fonts/BarlowCondensed-700.woff2",
-  "./fonts/BarlowCondensed-800.woff2",
+  "./fonts/SairaCondensed-600.woff2",
+  "./fonts/SairaCondensed-700.woff2",
+  "./fonts/SairaCondensed-800.woff2",
+  "./fonts/Saira-800.woff2",
   "./img/drivers/1.webp",
   "./img/drivers/2.webp",
   "./img/drivers/3.webp",
