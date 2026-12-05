@@ -1,7 +1,11 @@
 // Turn numbers: a static annotation layer, redrawn only when the camera or
 // track changes — never with the cars or effects. Corner coordinates are
-// MultiViewer's trackPosition, already in the same metre frame as our outlines
-// after dividing by 10 (same as trackFromOutline).
+// MultiViewer's trackPosition, divided by 10 into the packed-outline metre
+// frame (same as trackFromOutline), then snapped to the drawn centreline.
+// Labels must use the terrain-draped ribbon height (tv.z + raise), not a
+// flat z: the 3D projection lifts high corners (Copse, Maggotts) by tens of
+// metres of exaggerated elevation, and a flat z makes the numbers look like
+// they belong to a different track.
 
 export function cornersFromMv(mv) {
   const list = [];
@@ -21,10 +25,50 @@ export function cornersFromMv(mv) {
   return list;
 }
 
+/** Nearest point on a closed or open polyline, in metres. */
+export function nearestOnPolyline(outline, x, y) {
+  if (!outline?.length) return { x, y, dist: Infinity, i: 0, t: 0 };
+  let best = { x: outline[0][0], y: outline[0][1], dist: Infinity, i: 0, t: 0 };
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const a = outline[i], b = outline[(i + 1) % n];
+    const sx = b[0] - a[0], sy = b[1] - a[1];
+    const seg2 = sx * sx + sy * sy;
+    const t = seg2 > 1e-12 ? Math.max(0, Math.min(1, ((x - a[0]) * sx + (y - a[1]) * sy) / seg2)) : 0;
+    const px = a[0] + sx * t, py = a[1] + sy * t;
+    const dist = Math.hypot(x - px, y - py);
+    if (dist < best.dist) best = { x: px, y: py, dist, i, t };
+  }
+  return best;
+}
+
+/** Project each corner onto the outline the app actually draws. */
+export function snapCorners(track, corners) {
+  const outline = track?.outline;
+  if (!corners?.length) return corners || [];
+  if (!outline?.length) return corners;
+  return corners.map((c) => {
+    const p = nearestOnPolyline(outline, c.x, c.y);
+    if (!Number.isFinite(p.dist) || p.dist > 80) return c;
+    if (p.dist < 1e-6) return c;
+    const next = { n: c.n, x: p.x, y: p.y, a: c.a };
+    if (c.l) next.l = c.l;
+    return next;
+  });
+}
+
 export function attachCorners(track, corners) {
   if (!track || !corners?.length) return track;
-  if (track.corners === corners) return track;
-  return { ...track, corners };
+  const snapped = snapCorners(track, corners);
+  if (track.corners === snapped) return track;
+  return { ...track, corners: snapped };
+}
+
+/** Ribbon height in metres: ground (exaggerated terrain) plus the raised surface. */
+export function pointHeight(tv, x, y) {
+  const raise = (tv.TRACK_RAISE || 0) + 0.6;
+  const ground = typeof tv.z === "function" ? Number(tv.z(x, y)) : 0;
+  return (Number.isFinite(ground) ? ground : 0) + raise;
 }
 
 /** Deterministic 0..1 hash so each number has a stable tilt / wobble. */
@@ -39,10 +83,9 @@ export function turnText(c) {
 
 function minScreenDist(tv, xCss, yCss, outline) {
   const dpr = tv.T.dpr || 1;
-  const z = tv.TRACK_RAISE || 0;
   let best = Infinity;
   for (const p of outline) {
-    const s = tv.px(p[0], p[1], z);
+    const s = tv.px(p[0], p[1], pointHeight(tv, p[0], p[1]));
     const d = Math.hypot(s[0] / dpr - xCss, s[1] / dpr - yCss);
     if (d < best) best = d;
   }
@@ -53,17 +96,18 @@ function outlineScreenNormal(tv, c) {
   const outline = tv.track?.outline;
   if (!outline?.length) return null;
   const dpr = tv.T.dpr || 1;
-  const z = tv.TRACK_RAISE || 0;
+  const z = pointHeight(tv, c.x, c.y);
   const p0 = tv.px(c.x, c.y, z);
   let bestI = 0, bestD = Infinity;
   for (let i = 0; i < outline.length; i++) {
-    const s = tv.px(outline[i][0], outline[i][1], z);
+    const s = tv.px(outline[i][0], outline[i][1], pointHeight(tv, outline[i][0], outline[i][1]));
     const d = Math.hypot(s[0] - p0[0], s[1] - p0[1]);
     if (d < bestD) { bestD = d; bestI = i; }
   }
   const a = outline[(bestI - 1 + outline.length) % outline.length];
   const b = outline[(bestI + 1) % outline.length];
-  const pa = tv.px(a[0], a[1], z), pb = tv.px(b[0], b[1], z);
+  const pa = tv.px(a[0], a[1], pointHeight(tv, a[0], a[1]));
+  const pb = tv.px(b[0], b[1], pointHeight(tv, b[0], b[1]));
   let tx = (pb[0] - pa[0]) / dpr, ty = (pb[1] - pa[1]) / dpr;
   const len = Math.hypot(tx, ty) || 1;
   return { x: -ty / len, y: tx / len };
@@ -74,10 +118,10 @@ function outlineScreenNormal(tv, c) {
  *  track, we flip or use the outline's screen normal instead. */
 export function projectTurn(tv, c, { meters = 36, minCss = 28 } = {}) {
   const dpr = tv.T.dpr || 1;
-  const z = tv.TRACK_RAISE || 0;
+  const z = pointHeight(tv, c.x, c.y);
   const rad = (c.a * Math.PI) / 180;
   const p0 = tv.px(c.x, c.y, z);
-  const p1 = tv.px(c.x + Math.cos(rad) * meters, c.y + Math.sin(rad) * meters, z);
+  const p1 = tv.px(c.x + Math.cos(rad) * meters, c.y + Math.sin(rad) * meters, pointHeight(tv, c.x + Math.cos(rad) * meters, c.y + Math.sin(rad) * meters));
   let dx = (p1[0] - p0[0]) / dpr, dy = (p1[1] - p0[1]) / dpr;
   let len = Math.hypot(dx, dy);
   if (len < 4) {
