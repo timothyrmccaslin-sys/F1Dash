@@ -109,7 +109,155 @@ body { overflow: hidden; }
   font-family: var(--cond); font-weight: 800; font-size: 1.55rem; letter-spacing: 0.02em;
   text-transform: uppercase; line-height: 1; color: #fff;
 }
+.th-labels { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; width: 100%; }
 .th-hint { font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+
+/* Broadcast-style caution / event card over the Drivers header */
+.tower-head:has(#flag-card:not([hidden])) {
+  display: block;
+  padding: 0;
+  background: #15151e;
+  border-bottom: none;
+}
+.tower-head:has(#flag-card:not([hidden])) .th-labels { display: none; }
+.flag-card {
+  display: block;
+  overflow: hidden;
+  background: #15151e;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.45);
+  transform-origin: 50% 0;
+  opacity: 1;
+  translate: 0;
+  transition: display 0.35s, opacity 0.35s ease, translate 0.35s ease;
+  transition-behavior: allow-discrete;
+}
+@starting-style {
+  .flag-card { opacity: 0; translate: 0 -12px; }
+}
+.flag-card[hidden] {
+  display: none;
+  opacity: 0;
+  translate: 0 -12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flag-card { transition-duration: 0.12s; }
+  @starting-style { .flag-card { translate: none; } }
+  .flag-card[hidden] { translate: none; }
+}
+.flag-banner {
+  display: flex; align-items: center; justify-content: center; gap: 0.55rem;
+  padding: 0.55rem 0.7rem 0.45rem;
+  font-family: var(--cond);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 0.9;
+  clip-path: polygon(0 0, 100% 0, 100% 82%, 0 100%);
+  box-shadow: 0 6px 0 rgba(0,0,0,0.35);
+}
+.flag-title { font-size: 1.55rem; text-align: center; }
+.flag-card[data-kind="vsc"] .flag-title,
+.flag-card[data-kind="vscending"] .flag-title,
+.flag-card[data-kind="scending"] .flag-title { font-size: 1.22rem; letter-spacing: 0.04em; }
+.flag-card[data-kind="dyellow"] .flag-title { font-size: 1.35rem; }
+.flag-fia {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.55rem; height: 1.55rem; flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  font-size: 0.52rem; font-weight: 800; letter-spacing: 0.04em;
+  background: rgba(0,0,0,0.18);
+}
+.flag-fia[hidden] { display: none; }
+.flag-body {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 0.12rem 0.55rem;
+  padding: 0.45rem 0.75rem 0.55rem; background: #15151e;
+}
+.flag-sub {
+  font-family: var(--cond); font-weight: 800; font-size: 0.95rem;
+  letter-spacing: 0.14em; text-transform: uppercase; color: #ffe44a;
+  line-height: 1.1; flex: 1 1 auto;
+}
+.flag-sub:empty, .flag-detail:empty, .flag-lap:empty { display: none; }
+.flag-meta {
+  display: flex; align-items: baseline; justify-content: flex-end; gap: 0.5rem;
+  margin: 0; margin-left: auto;
+  font-family: var(--cond); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.flag-card[data-kind="fastest"] .flag-body { flex-direction: column; align-items: stretch; }
+.flag-card[data-kind="fastest"] .flag-meta { margin-left: 0; justify-content: space-between; width: 100%; }
+.flag-detail { font-size: 1.35rem; color: #fff; letter-spacing: 0.04em; }
+.flag-lap { font-size: 0.78rem; color: #d6d8e0; letter-spacing: 0.12em; margin-left: auto; }
+
+.flag-card[data-kind="yellow"] .flag-banner,
+.flag-card[data-kind="dyellow"] .flag-banner,
+.flag-card[data-kind="sc"] .flag-banner,
+.flag-card[data-kind="scending"] .flag-banner,
+.flag-card[data-kind="vsc"] .flag-banner,
+.flag-card[data-kind="vscending"] .flag-banner {
+  background: linear-gradient(180deg, #ffe94a 0%, #f3c800 100%);
+  color: #111;
+}
+.flag-card[data-kind="yellow"] .flag-sub,
+.flag-card[data-kind="dyellow"] .flag-sub { color: #ffe44a; }
+.flag-card[data-kind="dyellow"] .flag-banner {
+  background: repeating-linear-gradient(-55deg, #ffe94a 0 10px, #111 10px 14px, #ffe94a 14px 24px);
+  color: #111;
+}
+.flag-card[data-kind="dyellow"] .flag-title {
+  background: #ffe94a; padding: 0.08rem 0.35rem; color: #111;
+}
+.flag-card[data-kind="sc"] .flag-sub,
+.flag-card[data-kind="scending"] .flag-sub,
+.flag-card[data-kind="vsc"] .flag-sub,
+.flag-card[data-kind="vscending"] .flag-sub { color: #ffe44a; }
+.flag-card[data-kind="red"] {
+  background: #1a0508;
+  box-shadow: 0 0 24px rgba(255, 40, 40, 0.45), inset 0 0 40px rgba(255, 60, 20, 0.25);
+}
+.flag-card[data-kind="red"] .flag-banner {
+  background: linear-gradient(180deg, #ff2a2a 0%, #c40012 70%, #8a000c 100%);
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.35);
+}
+.flag-card[data-kind="red"] .flag-body { background: #1a0508; }
+.flag-card[data-kind="red"] .flag-sub { color: #ffb0a8; }
+.flag-card[data-kind="fastest"] .flag-banner {
+  background: linear-gradient(180deg, #b14cff 0%, #7a1fe0 100%);
+  color: #fff;
+  clip-path: none;
+}
+.flag-card[data-kind="fastest"] .flag-body { background: #1a1028; }
+.flag-card[data-kind="fastest"] .flag-sub { color: #e2b8ff; }
+.flag-card[data-kind="fastest"] .flag-detail { font-size: 1.7rem; font-weight: 800; letter-spacing: 0.02em; }
+.flag-card[data-kind="chequered"] .flag-banner {
+  background:
+    linear-gradient(rgba(0,0,0,0.15), rgba(0,0,0,0.15)),
+    repeating-conic-gradient(#0d0d10 0% 25%, #f3f3f3 0% 50%) 0 0 / 16px 16px;
+  color: #fff;
+  clip-path: none;
+}
+.flag-card[data-kind="chequered"] .flag-title {
+  background: rgba(0,0,0,0.72); padding: 0.15rem 0.45rem;
+}
+.flag-card[data-kind="chequered"] .flag-body { background: #15151e; }
+.flag-card[data-kind="chequered"] .flag-sub { color: #fff; }
+
+@media (max-width: 860px) {
+  #btn-tower.caution { box-shadow: 0 0 0 2px var(--caution, #f3c800); }
+  #btn-tower.caution-red { --caution: #ff2a2a; }
+  #btn-tower.caution-yellow,
+  #btn-tower.caution-dyellow,
+  #btn-tower.caution-sc,
+  #btn-tower.caution-vsc,
+  #btn-tower.caution-scending,
+  #btn-tower.caution-vscending { --caution: #f3c800; }
+  #btn-tower.caution-fastest { --caution: #b14cff; }
+  #btn-tower.caution-chequered { --caution: #eee; }
+}
+
 .r { text-align: right; }
 .standings {
   list-style: none;

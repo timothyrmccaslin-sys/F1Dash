@@ -35,7 +35,7 @@
         </div>
       </div>
       <button id="live-btn" class="live-btn" type="button" aria-pressed="false" title="Live timing"><span class="lv-dot" aria-hidden="true"></span><span class="lv-txt">LIVE</span></button>
-      <div class="status-pill" id="status-pill">—</div>
+      <div class="status-pill" id="status-pill" hidden>—</div>
       <div class="top-actions">
         <button id="refresh-btn" class="refresh-btn" type="button" title="Refresh" aria-label="Refresh app">
           <svg class="refresh-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -65,8 +65,23 @@
 
     <aside id="tower" class="tower">
       <div class="tower-head">
-        <span class="th-title">Drivers</span>
-        <span class="th-hint">Interval · to leader</span>
+        <div class="th-labels">
+          <span class="th-title">Drivers</span>
+          <span class="th-hint">Interval · to leader</span>
+        </div>
+        <div id="flag-card" class="flag-card" hidden data-kind="" role="status" aria-live="polite" aria-atomic="true">
+          <div class="flag-banner">
+            <span class="flag-fia" hidden>FIA</span>
+            <span class="flag-title"></span>
+          </div>
+          <div class="flag-body">
+            <div class="flag-sub"></div>
+            <div class="flag-meta">
+              <span class="flag-detail"></span>
+              <span class="flag-lap"></span>
+            </div>
+          </div>
+        </div>
       </div>
       <ol id="standings" class="standings"></ol>
     </aside>

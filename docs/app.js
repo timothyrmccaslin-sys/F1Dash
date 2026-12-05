@@ -780,11 +780,253 @@ function updateInset() {
   if (state.trackView) state.trackView.inset = [i[0], i[1]];
 }
 
-function renderChrome(scene) {
-  const st = scene.status || "GREEN";
+
+const FLAGDEMO = new URLSearchParams(location.search).get("flagdemo");
+const FLAG_EVENT_MS = { fastest: 7000, chequered: 8000 };
+const FLAG_TITLES = {
+  yellow: "YELLOW FLAG",
+  dyellow: "DOUBLE YELLOW",
+  sc: "SAFETY CAR",
+  scending: "SAFETY CAR",
+  vsc: "VIRTUAL SAFETY CAR",
+  vscending: "VSC ENDING",
+  red: "RED FLAG",
+  fastest: "FASTEST LAP",
+  chequered: "CHEQUERED FLAG",
+};
+const flagMem = { seeded: false, bestKey: "", lastT: 0, event: null, eventUntil: 0, openedFor: "", cheqKey: "" };
+
+function parseLapStr(s) {
+  if (s == null) return NaN;
+  s = String(s).trim().replace(/^\+/, "");
+  if (!s || /L|LAP/i.test(s)) return NaN;
+  const p = s.split(":");
+  return p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]);
+}
+function tidyFlagMsg(msg) {
+  if (!msg) return "";
+  let s = String(msg).replace(/\s+/g, " ").trim();
+  s = s.replace(/^(YELLOW FLAG|DOUBLE YELLOW(?: FLAGS?)?|RED FLAG|SAFETY CAR|VIRTUAL SAFETY CAR|VSC|CHEQUERED FLAG|FASTEST LAP)\s*[-:—]*\s*/i, "");
+  return s.toUpperCase();
+}
+function flagSector(msg) {
+  const m = /SECTOR\s+(\d+)/i.exec(msg || "");
+  return m ? `SECTOR ${m[1]}` : "";
+}
+function totalLaps() {
+  try {
+    const eng = state.engine;
+    if (!eng || typeof eng.max_lap !== "function") return 0;
+    return Number(eng.max_lap()) || 0;
+  } catch { return 0; }
+}
+function isRaceSession(scene) {
+  if (scene?.race) return true;
+  const title = ($("session-title")?.textContent || "");
+  return /\b(Race|Sprint)\b/i.test(title) && !/Shootout|Qualifying|Practice/i.test(title);
+}
+function flagLapLine(scene) {
+  if (!isRaceSession(scene)) return "";
+  const tot = totalLaps();
+  const lap = scene.lap > 0 ? scene.lap : 1;
+  return tot > 1 ? `LAP ${lap}/${tot}` : `LAP ${lap}`;
+}
+function sessionBestAt(tMs) {
+  let best = null;
+  if (!state.laps) return null;
+  for (const [n, arr] of state.laps) {
+    if (!arr) continue;
+    for (const l of arr) {
+      if (l[1] <= tMs && l[2] > 0 && (!best || l[2] < best.sec - 1e-6)) best = { n: Number(n), sec: l[2], at: l[1], lap: l[0] };
+    }
+  }
+  return best;
+}
+function liveSessionBest() {
+  if (live.mode !== "live" || !live.engine) return null;
+  const lines = live.engine.S?.TimingData?.Lines || {};
+  let best = null;
+  for (const [k, l] of Object.entries(lines)) {
+    const sec = parseLapStr(l?.BestLapTime?.Value);
+    if (Number.isFinite(sec) && sec > 0 && (!best || sec < best.sec - 1e-6)) best = { n: Number(k), sec };
+  }
+  return best;
+}
+function driverTla(n) {
+  return state.driverByN?.get(n)?.tla || "";
+}
+function recentRc() {
+  if (live.mode !== "live" || !live.engine?.rc?.length) return [];
+  return live.engine.rc;
+}
+function lastRcMatch(pred) {
+  const rc = recentRc();
+  for (let i = rc.length - 1; i >= 0; i--) {
+    const m = rc[i];
+    if (m && pred(m)) return m;
+  }
+  return null;
+}
+
+function cautionKind(scene) {
+  const demo = (FLAGDEMO || "").toLowerCase();
+  if (demo && demo !== "green") {
+    if (demo === "scending") return "scending";
+    if (FLAG_TITLES[demo]) return demo;
+  }
+  const msg = scene.msg || "";
+  let ts = "";
+  if (live.mode === "live" && live.engine) ts = String(live.engine.S?.TrackStatus?.Status || "");
+  const st = (scene.status || "GREEN").toUpperCase();
+  const flagOf = (m) => String(m?.Flag || "").toUpperCase();
+  const textOf = (m) => `${m?.Message || ""} ${m?.Flag || ""}`.toUpperCase();
+  const lastFlag = lastRcMatch((m) => flagOf(m) && flagOf(m) !== "BLUE" && flagOf(m) !== "GREEN" && flagOf(m) !== "CLEAR")
+    || { Message: msg, Flag: "" };
+
+  if (ts === "7" || (st === "VSC" && /VSC ENDING|ENDING/i.test(msg))) return "vscending";
+  if (ts === "6" || st === "VSC") return "vsc";
+  if (ts === "5" || st === "RED") return "red";
+  if (ts === "4" || st === "SC") {
+    const ending = lastRcMatch((m) => /SAFETY CAR/.test(textOf(m)) && /IN THIS LAP|ENDING/.test(textOf(m)));
+    if (ending || /IN THIS LAP|ENDING/i.test(msg)) return "scending";
+    return "sc";
+  }
+  if (ts === "2" || ts === "3" || st === "YELLOW") {
+    const dy = lastRcMatch((m) => flagOf(m) === "DOUBLE YELLOW" || /DOUBLE YELLOW/.test(textOf(m)));
+    if (dy || /DOUBLE YELLOW/i.test(msg)) return "dyellow";
+    return "yellow";
+  }
+  return null;
+}
+
+function pickEvent(scene, caution) {
+  const demo = (FLAGDEMO || "").toLowerCase();
+  if (demo === "fastest" || demo === "chequered") {
+    if (demo === "fastest") {
+      return { kind: "fastest", sub: "RUSSELL", detail: "+0.959", lap: flagLapLine(scene) };
+    }
+    return { kind: "chequered", sub: scene.race ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
+  }
+  const now = performance.now();
+  if (flagMem.event && now < flagMem.eventUntil && !caution) return flagMem.event;
+
+  const msg = scene.msg || "";
+  const cheqRc = lastRcMatch((m) => String(m.Flag || "").toUpperCase() === "CHEQUERED" || /CHEQUERED/i.test(m.Message || ""));
+  const cheq = cheqRc || (/CHEQUERED/i.test(msg) ? { Message: msg, Flag: "CHEQUERED" } : null);
+  if (cheq && !caution) {
+    const key = `${cheq.Message || "CHEQUERED"}|${cheq.Lap || scene.lap || ""}`;
+    if (flagMem.cheqKey !== key) {
+      flagMem.cheqKey = key;
+      const ev = { kind: "chequered", sub: scene.race ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
+      flagMem.event = ev;
+      flagMem.eventUntil = now + FLAG_EVENT_MS.chequered;
+      return ev;
+    }
+  } else if (!cheq) {
+    flagMem.cheqKey = "";
+  }
+
+  const t = scene.t || 0;
+  const rewound = flagMem.seeded && t + 250 < flagMem.lastT;
+  flagMem.lastT = t;
+  let best = live.mode === "live" ? liveSessionBest() : sessionBestAt(t);
+  const flRc = lastRcMatch((m) => /FASTEST LAP/i.test(`${m.Category || ""} ${m.Message || ""} ${m.Flag || ""}`));
+  if (!best && flRc) {
+    const tla = /\b([A-Z]{3})\b/.exec((flRc.Message || "").toUpperCase().replace("LAP", ""));
+    const sec = parseLapStr((flRc.Message || "").match(/(\d+:\d{2}\.\d+)/)?.[1]);
+    const n = Number(flRc.RacingNumber || flRc.Scope || 0);
+    best = { n, sec: Number.isFinite(sec) ? sec : 0, tla: tla ? tla[1] : "" };
+  }
+  if (best) {
+    const key = `${best.n}:${best.sec.toFixed(3)}`;
+    if (!flagMem.seeded || rewound) {
+      flagMem.seeded = true;
+      flagMem.bestKey = key;
+    } else if (key !== flagMem.bestKey && !caution) {
+      const prevSec = Number((flagMem.bestKey.split(":")[1]) || 0);
+      flagMem.bestKey = key;
+      const d = state.driverByN?.get(best.n);
+      const tla = d?.tla || best.tla || "";
+      let detail = best.sec ? fmtLapTime(best.sec) : "";
+      let delta = "";
+      if (prevSec > 0 && best.sec && best.sec < prevSec) {
+        delta = `-${(prevSec - best.sec).toFixed(3)}`;
+      }
+      const ev = { kind: "fastest", sub: tla, detail: delta || detail, lap: detail && delta ? detail : flagLapLine(scene) };
+      flagMem.event = ev;
+      flagMem.eventUntil = now + FLAG_EVENT_MS.fastest;
+      return ev;
+    }
+  }
+  if (flagMem.event && now < flagMem.eventUntil && !caution) return flagMem.event;
+  if (now >= flagMem.eventUntil) flagMem.event = null;
+  return null;
+}
+
+function flagCopy(kind, scene) {
+  const msg = scene.msg || lastRcMatch(() => true)?.Message || "";
+  const tidy = tidyFlagMsg(msg);
+  const sector = flagSector(msg) || flagSector(tidy);
+  const lap = flagLapLine(scene);
+  const title = FLAG_TITLES[kind] || kind.toUpperCase();
+  if (kind === "yellow") return { title, sub: sector || (tidy && tidy !== title ? tidy : "TRACK HAZARD"), detail: "", lap };
+  if (kind === "dyellow") return { title, sub: sector || (tidy && !/DOUBLE YELLOW/.test(tidy) ? tidy : "DOUBLE YELLOW FLAGS"), detail: "", lap };
+  if (kind === "sc") return { title, sub: tidy && !/^SAFETY CAR$/.test(tidy) ? tidy : "DEPLOYED", detail: "", lap };
+  if (kind === "scending") return { title, sub: /IN THIS LAP/i.test(msg) ? "IN THIS LAP" : (tidy || "ENDING"), detail: "", lap };
+  if (kind === "vsc") return { title, sub: tidy && !/VIRTUAL SAFETY CAR|VSC/.test(tidy) ? tidy : "DEPLOYED", detail: "", lap };
+  if (kind === "vscending") return { title, sub: tidy && !/ENDING|VSC/.test(tidy) ? tidy : "ENDING", detail: "", lap };
+  if (kind === "red") return { title, sub: tidy && tidy !== "RED FLAG" ? tidy : "SESSION SUSPENDED", detail: "", lap };
+  return { title, sub: "", detail: "", lap };
+}
+
+function openPhoneTower() {
+  const t = $("tower");
+  if (!t || !window.matchMedia("(max-width: 860px)").matches) return;
+  if (t.classList.contains("open")) return;
+  t.classList.add("open");
+  t.inert = false;
+  $("btn-tower")?.setAttribute("aria-expanded", "true");
+}
+
+function renderFlagCard(scene) {
+  const card = $("flag-card");
   const pill = $("status-pill");
-  pill.textContent = st;
-  pill.className = "status-pill " + st.toLowerCase();
+  if (pill) pill.hidden = true;
+  if (!card) return;
+  const caution = cautionKind(scene);
+  const ev = pickEvent(scene, caution);
+  const kind = caution || ev?.kind || null;
+  const btn = $("btn-tower");
+  if (btn) {
+    for (const c of [...btn.classList]) if (c === "caution" || c.startsWith("caution-")) btn.classList.remove(c);
+    if (kind) btn.classList.add("caution", `caution-${kind}`);
+  }
+  if (!kind) {
+    if (!card.hidden) card.hidden = true;
+    card.dataset.kind = "";
+    flagMem.openedFor = "";
+    return;
+  }
+  const copy = ev && ev.kind === kind ? { title: FLAG_TITLES[kind], sub: ev.sub, detail: ev.detail, lap: ev.lap } : flagCopy(kind, scene);
+  if (FLAGDEMO === "fastest" && ev) Object.assign(copy, { title: FLAG_TITLES.fastest, sub: ev.sub, detail: ev.detail, lap: ev.lap });
+  card.querySelector(".flag-title").textContent = copy.title;
+  card.querySelector(".flag-sub").textContent = copy.sub || "";
+  card.querySelector(".flag-detail").textContent = copy.detail || "";
+  card.querySelector(".flag-lap").textContent = copy.lap || "";
+  const fia = card.querySelector(".flag-fia");
+  if (fia) fia.hidden = !["sc", "scending", "vsc", "vscending", "red"].includes(kind);
+  if (card.dataset.kind !== kind) card.dataset.kind = kind;
+  if (card.hidden) card.hidden = false;
+  if (caution && caution !== flagMem.openedFor) {
+    flagMem.openedFor = caution;
+    openPhoneTower();
+  }
+}
+
+function renderChrome(scene) {
+  const pill = $("status-pill");
+  if (pill) pill.hidden = true;
+  renderFlagCard(scene);
   const tot = live.mode === "live" ? state.engine.max_lap() : 0;
   $("clock").textContent = live.mode === "live" ? `${fmtClock(scene.t)} · LAP ${scene.lap || 1}${tot > 1 ? ` / ${tot}` : ""}` : fmtClock(scene.t);
   $("scrub").value = String(Math.round(scene.t));
