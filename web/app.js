@@ -1414,10 +1414,11 @@ function bindLayers() {
 function loop(ts) {
   const eng = state.engine;
   if (!eng) return;
-  loopOffair(eng, ts);
   const dt = state.lastTs ? Math.min(50, ts - state.lastTs) : 16.6;
   state.lastTs = ts;
+  const wasPlaying = live.mode !== "live" && typeof eng.playing === "function" && eng.playing();
   eng.tick(dt);
+  loopReplay(eng, ts, wasPlaying);
   let scene;
   try {
     scene = eng.scene ? eng.scene() : JSON.parse(eng.scene_json());
@@ -1488,14 +1489,17 @@ function bindQuality() {
 function bind() {
   $("btn-play").addEventListener("click", () => {
     const e = state.engine;
+    cancelReplayLoop();
     if (e.playhead() >= e.duration_ms() - 1) e.set_playhead(0);
     e.set_playing(!e.playing());
   });
   $("scrub").addEventListener("input", (ev) => {
+    cancelReplayLoop();
     state.engine.set_playing(false);
     state.engine.set_playhead(Number(ev.target.value));
   });
   $("lap").addEventListener("change", (ev) => {
+    cancelReplayLoop();
     state.engine.jump_to_lap(Number(ev.target.value) || 1);
   });
   try {
@@ -1810,6 +1814,9 @@ function onLiveMessage(m) {
   } else if (m.type === "pos") {
     live.engine?.positions(m);
     if (!live.gps) { live.gps = true; liveUi(); }
+  } else if (m.type === "end" && SIM) {
+    // the relay's simulated feed has finished: restart it after the same brief pause as a pack replay
+    loopSim();
   } else if (m.type === "d" && live.lastSnap) {
     for (const [t, d, rep] of m.items) live.lastSnap[t] = rep ? d : mergeState(live.lastSnap[t] ?? {}, d); // keep a usable snapshot until we switch in
   }
@@ -1977,15 +1984,37 @@ async function stopOffair() {
   liveUi();
   if (live.replay.pack?.offair) { try { await showReplay(PACKS[0]); } catch { /* keep what's on screen */ } }
 }
-/** Restart the replay a couple of seconds after it reaches its end. */
-function loopOffair(eng, ts) {
-  const o = live.offair;
-  if (!o?.active || live.mode === "live" || eng !== live.replay.engine) return;
+/** Auto-loop any historical replay (off-air, Silverstone, ?track=, packs) when playback
+ *  runs off the end on its own. A user pause, scrub, or lap jump cancels it. Live timing
+ *  is not looped; ?sim= restarts from the "end" message via loopSim(). */
+const replayLoop = { endT: 0, armed: false };
+function cancelReplayLoop() {
+  replayLoop.armed = false;
+  replayLoop.endT = 0;
+  clearTimeout(live.simLoopTimer);
+}
+function loopReplay(eng, ts, wasPlaying) {
+  if (live.mode === "live" || typeof eng.duration_ms !== "function") return;
   const d = eng.duration_ms();
-  if (d > 0 && !eng.playing() && eng.playhead() >= d - 1) {
-    o.endT ||= ts;
-    if (ts - o.endT > 2500) { o.endT = 0; eng.set_playhead(0); eng.set_playing(true); }
-  } else o.endT = 0;
+  const atEnd = d > 0 && eng.playhead() >= d - 1 && !eng.playing();
+  if (atEnd && wasPlaying) replayLoop.armed = true;
+  if (!atEnd || !replayLoop.armed) { if (!atEnd) cancelReplayLoop(); return; }
+  replayLoop.endT ||= ts;
+  if (ts - replayLoop.endT < 2500) return;
+  replayLoop.endT = 0;
+  replayLoop.armed = false;
+  eng.set_playhead(0);
+  eng.set_playing(true); // speed and selected driver stay as they are
+}
+/** Reopen the simulated live feed so it starts again from the beginning (or ?lap=). */
+function loopSim() {
+  if (!SIM || !live.wantLive) return;
+  clearTimeout(live.simLoopTimer);
+  live.simLoopTimer = setTimeout(() => {
+    if (!SIM || !live.wantLive || live.mode !== "live") return;
+    live.feed?.close();
+    live.feed?.open();
+  }, 2500);
 }
 
 async function loadFirstAvailablePack(first) {
