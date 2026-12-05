@@ -2023,12 +2023,22 @@ async function prepareReplay(engine, pack, text) {
     engine, pack, session, drivers, laps, isReplay: true, track: JSON.parse(engine.track_json()), scenery: null,
     weather: await weatherP, title: `${session.year} ${session.name} · ${session.session}`, dopNote: "",
   };
-  sceneryP.then((sc) => {
+  // Scenery is optional and must not block the first paint, but a cached pack often
+  // resolves in the same turn. If we ignore it until later, main() / swapIn() start
+  // a TrackView with no terrain and the then-callback can miss because state.track
+  // is not this pack yet — that is how the off-air replay lost the 3D basemap.
+  const applyScenery = (sc) => {
     b.scenery = sc;
-    if (live.mode === "live" || state.engine !== engine || state.track !== b.track) return; // not the map on screen
-    state.scenery = sc;
-    state.trackView = null; // rebuilt with scenery on next frame
-  });
+    if (live.mode === "live" || state.engine !== engine) return;
+    if (state.track === b.track) {
+      state.scenery = sc;
+      state.trackView = null; // rebuilt with scenery on next frame
+    }
+  };
+  let settled = false;
+  const pending = sceneryP.then((sc) => { settled = true; applyScenery(sc); });
+  if (!settled) await Promise.resolve(); // one microtask: a fulfilled fetch applies now
+  if (!settled) pending.catch(() => {});
   return b;
 }
 
@@ -2047,6 +2057,7 @@ async function main() {
   state.laps = rb.laps;
   state.driverByN = new Map(state.drivers.map((d) => [d.n, d]));
   state.track = rb.track;
+  state.scenery = rb.scenery;
   $("session-title").textContent = rb.title;
   refreshStandings();
   $("scrub").max = String(Math.floor(engine.duration_ms()));
