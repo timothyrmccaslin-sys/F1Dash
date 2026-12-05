@@ -861,12 +861,30 @@ export function bindVizPanelUi() {
   };
   if (hasPopover) {
     panel.removeAttribute("hidden");
+    // Don't use popovertarget on the gear: the Layers menu is also an auto
+    // popover, and the same click that opens this panel would light-dismiss it.
+    gear.removeAttribute("popovertarget");
     panel.addEventListener("toggle", (ev) => {
       const on = ev.newState === "open";
       gear.setAttribute("aria-expanded", String(on));
       if (on) place();
     });
     window.addEventListener("resize", () => { if (panel.matches(":popover-open")) place(); });
+    const setOpen = (v) => {
+      const on = panel.matches(":popover-open");
+      if (v && !on) { place(); try { panel.showPopover(); } catch {} }
+      else if (!v && on) { try { panel.hidePopover(); } catch {} }
+    };
+    gear.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const willOpen = !panel.matches(":popover-open");
+      if (menu?.matches(":popover-open") && typeof menu.hidePopover === "function") {
+        try { menu.hidePopover(); } catch {}
+      }
+      // Let the menu's close (and its light-dismiss) finish first.
+      requestAnimationFrame(() => requestAnimationFrame(() => setOpen(willOpen)));
+    });
   } else {
     panel.removeAttribute("popover");
     gear.removeAttribute("popovertarget");
@@ -883,11 +901,4 @@ export function bindVizPanelUi() {
     document.addEventListener("click", () => open(false));
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
-  // Opening the panel from inside the Layers popover dismisses that menu, which is what we want.
-  gear.addEventListener("click", () => {
-    if (hasPopover && menu?.matches(":popover-open") && typeof menu.hidePopover === "function") {
-      // Let the new popover open first; hide the menu on the next frame.
-      requestAnimationFrame(() => { try { menu.hidePopover(); } catch {} });
-    }
-  });
 }
