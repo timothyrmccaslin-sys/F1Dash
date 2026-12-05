@@ -17,6 +17,8 @@ const NONCE_TTL_S = 30 * 60;
 const MAX_SESSIONS = 10;
 const CLOCK_SKEW_S = 120;
 const TOKEN_PREFIX = "f1s_";
+const PICKUP_PREFIX = "f1c_";
+const TICKET_TTL_S = 10 * 60;
 const DEFAULT_APP_URL = "https://timothyrmccaslin-sys.github.io/F1Dash/";
 
 export class AuthError extends Error {
@@ -143,6 +145,7 @@ async function sweep(env, nowS) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowS),
     env.DB.prepare("DELETE FROM nonces WHERE expires_at < ?").bind(nowS),
+    env.DB.prepare("DELETE FROM tickets WHERE expires_at < ?").bind(nowS),
     env.DB.prepare("DELETE FROM rate_limits WHERE w < ?").bind(Math.floor(nowS / 60) - 120),
   ]);
 }
@@ -180,6 +183,30 @@ export async function authenticate(req, env, nowS = Math.floor(Date.now() / 1000
   return { user: row, tokenHash, expiresAt };
 }
 
+
+async function consumeNonce(env, nonce, nowS) {
+  if (typeof nonce !== "string" || nonce.length > 100) throw new AuthError("bad_nonce", 400);
+  const used = await env.DB.prepare("DELETE FROM nonces WHERE h=? AND expires_at>? RETURNING h").bind(await sha256Hex(nonce), nowS).first();
+  if (!used) throw new AuthError("bad_nonce", 400);
+}
+async function upsertUser(env, claims, nowS) {
+  const name = cleanText(claims.name || claims.given_name || claims.email.split("@")[0], 60);
+  const user = await env.DB.prepare(
+    `INSERT INTO users(id,google_sub,email,name,display_name,avatar_url,created_at,last_login) VALUES(?,?,?,?,?,?,?,?)
+     ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email, name=excluded.name, avatar_url=excluded.avatar_url, last_login=excluded.last_login
+     RETURNING id,email,name,display_name,avatar_url,role,banned`
+  ).bind(crypto.randomUUID(), claims.sub, claims.email.toLowerCase(), name, name, cleanAvatar(claims.picture), nowS, nowS).first();
+  if (user.banned) throw new AuthError("banned", 403);
+  return user;
+}
+async function issueTicket(env, userId, nonce, nowS) {
+  const code = PICKUP_PREFIX + randomToken(24);
+  await env.DB.prepare("INSERT INTO tickets(nonce_h,pickup_h,user_id,expires_at) VALUES(?,?,?,?)").bind(
+    await sha256Hex(nonce), await sha256Hex(code), userId, nowS + TICKET_TTL_S
+  ).run();
+  return code;
+}
+
 // ---- route handler -------------------------------------------------------
 // Returns a Response for /auth/* paths. `allowedOrigin(origin, env)` is the Worker's CORS allowlist.
 export async function handleAuth(req, env, { allowedOrigin, jwks = defaultJwks, now = () => Date.now() } = {}) {
@@ -196,17 +223,35 @@ export async function handleAuth(req, env, { allowedOrigin, jwks = defaultJwks, 
   const ip = req.headers.get("CF-Connecting-IP") || "anon";
   try {
     // Google redirect-mode endpoint (iOS / installed PWA). Google POSTs the ID token here (cross-site, so
-    // no Origin allowlist and no cookies). It is relayed untouched to the app's fixed URL in the URL
-    // fragment; the page then sends it to /auth/google. Nothing is verified or stored here.
+    // no Origin allowlist and no cookies). The session is created on this request: returning the JWT in a
+    // fragment often never reaches the page (the installed PWA reopens at its start URL). The app is sent
+    // back with a short pickup code and can also collect the session by polling with the nonce it already has.
     if (path === "/auth/google/redirect") {
       if (req.method !== "POST") return fail("method_not_allowed", 405);
-      const back = (frag) => new Response(null, { status: 303, headers: { Location: appUrl(env) + "#" + frag, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
-      if (!authEnabled(env)) return back("f1auth_error=not_configured");
-      if (!memLimit(`rd:${ip}`, 20, 60_000, now())) return back("f1auth_error=rate_limited");
+      const back = (target) => {
+        const u = new URL(appUrl(env));
+        if (target.error) u.hash = "f1auth_error=" + target.error;
+        else { u.searchParams.set("f1s", target.code); u.hash = "f1s=" + target.code; }
+        return new Response(null, { status: 303, headers: { Location: u.href, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+      };
+      if (!authEnabled(env)) return back({ error: "not_configured" });
+      if (!memLimit(`rd:${ip}`, 20, 60_000, now())) return back({ error: "rate_limited" });
       let cred = "";
-      try { cred = String((await req.formData()).get("credential") || ""); } catch {}
-      if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(cred) || cred.length > 4096) return back("f1auth_error=missing");
-      return back("f1auth=" + cred);
+      try {
+        const fd = await req.formData();
+        cred = String(fd.get("credential") || fd.get("id_token") || "");
+      } catch {}
+      if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(cred) || cred.length > 8192) return back({ error: "missing" });
+      try {
+        const claims = await verifyGoogleIdToken(cred, { clientId: env.GOOGLE_CLIENT_ID, jwks, now: now() / 1000 });
+        await consumeNonce(env, claims.nonce, nowS);
+        const user = await upsertUser(env, claims, nowS);
+        const code = await issueTicket(env, user.id, claims.nonce, nowS);
+        return back({ code });
+      } catch (e) {
+        if (e instanceof AuthError) return back({ error: e.code });
+        throw e;
+      }
     }
 
     if (path === "/auth/config") {
@@ -237,20 +282,33 @@ export async function handleAuth(req, env, { allowedOrigin, jwks = defaultJwks, 
         body = JSON.parse(raw);
       } catch { return fail("bad_request"); }
       const claims = await verifyGoogleIdToken(body?.credential, { clientId: env.GOOGLE_CLIENT_ID, jwks, now: now() / 1000 });
-      // The nonce Google signed into the token must be one this server issued, and works once.
-      if (typeof claims.nonce !== "string" || claims.nonce.length > 100) throw new AuthError("bad_nonce", 400);
-      const used = await env.DB.prepare("DELETE FROM nonces WHERE h=? AND expires_at>? RETURNING h").bind(await sha256Hex(claims.nonce), nowS).first();
-      if (!used) throw new AuthError("bad_nonce", 400);
+      await consumeNonce(env, claims.nonce, nowS);
+      const user = await upsertUser(env, claims, nowS);
+      const sess = await createSession(env, user.id, req.headers.get("User-Agent"), nowS);
+      return reply({ token: sess.token, expiresAt: sess.expiresAt, user: publicUser(user) });
+    }
 
-      const name = cleanText(claims.name || claims.given_name || claims.email.split("@")[0], 60);
+    if (path === "/auth/claim") {
+      if (req.method !== "POST") return fail("method_not_allowed", 405);
+      if (!allowedOrigin(origin, env)) return fail("origin_not_allowed", 403);
+      if (!(await dbLimit(env, `claim:${ip}`, 30, 60, nowS))) return fail("rate_limited", 429);
+      let body;
+      try { body = await req.json(); } catch { return fail("bad_request"); }
+      const code = typeof body?.code === "string" ? body.code : "";
+      const nonce = typeof body?.nonce === "string" ? body.nonce : "";
+      if (code && !/^f1c_[A-Za-z0-9_-]{32}$/.test(code)) return fail("bad_request");
+      if (!code && (!nonce || nonce.length > 100)) return fail("bad_request");
+      const h = await sha256Hex(code || nonce);
+      const row = await env.DB.prepare(
+        "SELECT user_id, expires_at FROM tickets WHERE " + (code ? "pickup_h=?" : "nonce_h=?")
+      ).bind(h).first();
+      if (!row || row.expires_at <= nowS) return fail("pending", 404);
       const user = await env.DB.prepare(
-        `INSERT INTO users(id,google_sub,email,name,display_name,avatar_url,created_at,last_login) VALUES(?,?,?,?,?,?,?,?)
-         ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email, name=excluded.name, avatar_url=excluded.avatar_url, last_login=excluded.last_login
-         RETURNING id,email,name,display_name,avatar_url,role,banned`
-      ).bind(crypto.randomUUID(), claims.sub, claims.email.toLowerCase(), name, name, cleanAvatar(claims.picture), nowS, nowS).first();
-      if (user.banned) throw new AuthError("banned", 403);
-      const s = await createSession(env, user.id, req.headers.get("User-Agent"), nowS);
-      return reply({ token: s.token, expiresAt: s.expiresAt, user: publicUser(user) });
+        "SELECT id,email,name,display_name,avatar_url,role,banned FROM users WHERE id=?"
+      ).bind(row.user_id).first();
+      if (!user || user.banned) throw new AuthError("banned", 403);
+      const sess = await createSession(env, user.id, req.headers.get("User-Agent"), nowS);
+      return reply({ token: sess.token, expiresAt: sess.expiresAt, user: publicUser(user) });
     }
 
     if (path === "/auth/me") {

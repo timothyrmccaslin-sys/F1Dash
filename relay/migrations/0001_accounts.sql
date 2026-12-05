@@ -51,3 +51,14 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_room ON messages(room, id);
 CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id, id);
+
+-- One-time (or briefly reusable) tickets so a redirect-mode sign-in can finish even if the
+-- return URL never reaches the page (common in an installed iOS / Android PWA).
+CREATE TABLE IF NOT EXISTS tickets (
+  nonce_h    TEXT PRIMARY KEY,                  -- SHA-256 of the Google nonce
+  pickup_h   TEXT NOT NULL UNIQUE,              -- SHA-256 of the short pickup code
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tickets_pickup ON tickets(pickup_h);
+CREATE INDEX IF NOT EXISTS tickets_exp ON tickets(expires_at);

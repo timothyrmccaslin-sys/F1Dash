@@ -1,5 +1,6 @@
 /* Accounts (Sign in with Google). Self-contained: only reads the theme variables from styles.css. */
-.auth { position: relative; flex: 0 0 auto; }
+.auth { position: relative; flex: 0 0 auto; flex-shrink: 0; }
+.top-actions { flex-shrink: 0; }
 .auth[hidden] { display: none; }
 .auth-btn {
   display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer;
@@ -9,7 +10,11 @@
 }
 .auth-btn:hover, .auth-btn[aria-expanded="true"] { border-color: rgba(255,255,255,0.28); }
 .auth-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.auth.is-in .auth-btn { padding: 0.25rem 0.55rem 0.25rem 0.3rem; text-transform: none; letter-spacing: 0.02em; font-size: 0.82rem; }
+.auth.is-in .auth-btn {
+  padding: 0.25rem 0.55rem 0.25rem 0.3rem; text-transform: none; letter-spacing: 0.02em; font-size: 0.82rem;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.auth.is-in .auth-avatar { background: var(--accent); border-color: transparent; color: #fff; }
 .auth-ico { width: 0.95rem; height: 0.95rem; display: block; flex: none; }
 .auth-avatar {
   width: 1.45rem; height: 1.45rem; border-radius: 50%; flex: none; object-fit: cover;
@@ -20,10 +25,17 @@
 .auth-pop {
   position: absolute; z-index: 90; right: 0; top: calc(100% + 0.4rem);
   /* Reset UA [popover] styles so the popover and the no-popover fallback look the same. */
-  inset: unset; margin: 0; overflow: visible; height: auto; width: min(18rem, calc(100vw - 1.5rem));
+  inset: unset; margin: 0; overflow: visible; height: auto;
+  width: min(20rem, calc(100vw - 1.5rem - var(--safe-l, 0px) - var(--safe-r, 0px)));
   color: var(--text); font: inherit; letter-spacing: inherit;
-  background: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
-  padding: 0.85rem; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--bg-2) 92%, #000);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-top: 2px solid var(--accent);
+  border-radius: 12px;
+  padding: 0.9rem 1rem 0.8rem;
+  box-shadow: 0 16px 40px rgba(0,0,0,0.55);
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
   box-sizing: border-box;
   outline: none;
 }
@@ -38,15 +50,64 @@
 @supports not (position-area: block-end) {
   #auth-pop[popover] { position: fixed; }
 }
-.auth-pop h2 { font-size: 1rem; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 0.3rem; }
-.auth-pop p { font-size: 0.78rem; line-height: 1.35; color: var(--muted); }
-.auth-gis {
-  min-height: 40px; margin-top: 0.7rem; width: 100%; max-width: 100%;
-  overflow: hidden; border-radius: 22px; line-height: 0;
-  background: #131314; color-scheme: dark;
+/* Enter/exit from the trigger. @starting-style + allow-discrete: Modern Web Guidance, animate-to-from-top-layer. */
+#auth-pop[popover] {
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.18s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
 }
-.auth-gis iframe { max-width: 100%; color-scheme: dark; }
-.auth-msg { margin-top: 0.55rem; min-height: 1em; color: var(--muted); }
+#auth-pop[popover]:popover-open { opacity: 1; }
+#auth-pop[popover]:popover-open {
+  @starting-style { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #auth-pop[popover] {
+    transform: translateY(-0.35rem);
+    transition-property: opacity, transform, display, overlay;
+  }
+  #auth-pop[popover]:popover-open { transform: none; }
+  #auth-pop[popover]:popover-open {
+    @starting-style { opacity: 0; transform: translateY(-0.35rem); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #auth-pop[popover] { transition-duration: 0.1s; }
+}
+.auth-pop h2 {
+  font-family: var(--cond);
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  line-height: 1.15;
+  margin: 0 0 0.35rem;
+  color: var(--text);
+}
+.auth-pop p { font-size: 0.8rem; line-height: 1.4; color: var(--muted); margin: 0; }
+.auth-gis { width: 100%; max-width: 100%; margin-top: 0.75rem; }
+.auth-google {
+  display: flex; align-items: center; justify-content: center; gap: 0.65rem;
+  width: 100%; max-width: 100%; box-sizing: border-box;
+  min-height: 2.75rem; padding: 0.45rem 0.9rem;
+  border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+  background: var(--panel-2); color: #fff;
+  font-family: var(--cond); font-weight: 700; font-size: 1rem; letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.auth-google:hover { border-color: color-mix(in srgb, var(--accent) 65%, #fff); background: color-mix(in srgb, var(--panel-2) 85%, var(--accent)); }
+.auth-google:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.auth-google-g {
+  flex: none; width: 1.35rem; height: 1.35rem; padding: 0.12rem;
+  background: #fff; border-radius: 4px;
+  display: grid; place-items: center;
+}
+.auth-google-g svg { display: block; width: 100%; height: 100%; }
+.auth-google-txt { white-space: nowrap; }
+.auth-msg { margin-top: 0.4rem; color: var(--muted); font-size: 0.75rem; }
+.auth-msg:empty { display: none; }
 .auth-msg.err { color: #ff8a8a; }
 .auth-me { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
 .auth-me .auth-avatar { width: 2.4rem; height: 2.4rem; font-size: 1rem; }
@@ -54,7 +115,7 @@
 .auth-me-name { font-size: 0.95rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .auth-me-mail { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .auth-out {
-  margin-top: 0.75rem; width: 100%; cursor: pointer; font: inherit; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase;
+  margin-top: 0.75rem; width: 100%; cursor: pointer; font-family: var(--cond); font-weight: 700; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--text); background: rgba(255,255,255,0.06); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.6rem;
 }
 .auth-out:hover { border-color: rgba(255,255,255,0.28); }
@@ -62,8 +123,9 @@
 @media (max-width: 860px) {
   .auth-txt, .auth-name { display: none; }
   .auth-btn { padding: 0.45rem 0.55rem; }
-  .auth.is-in .auth-btn { padding: 0.25rem; }
-  .auth-pop { padding: 0.85rem 0.7rem; width: min(18rem, calc(100vw - 1.25rem - var(--safe-l) - var(--safe-r))); }
+  .auth.is-in .auth-btn { padding: 0.2rem; }
+  .auth.is-in .auth-avatar { width: 1.7rem; height: 1.7rem; font-size: 0.8rem; }
+  .auth-pop { width: min(20rem, calc(100vw - 1.25rem - var(--safe-l, 0px) - var(--safe-r, 0px))); }
 }
 /* The account button takes ~2.5rem of header width; let the session title ellipsize inside the space left
    instead of running under the LIVE pill. Scoped to when the button is visible, so nothing changes while dormant. */
@@ -72,7 +134,10 @@
   :root:has(.auth:not([hidden])) .top { gap: 0.45rem; }
 }
 
-.auth-legal { margin-top: 0.7rem; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.02em; }
+.auth-legal { margin-top: 0.65rem; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.auth-handoff { margin-top: 0.65rem !important; font-size: 0.72rem !important; }
 .auth-legal a { color: inherit; text-decoration: none; }
 .auth-legal a:hover { color: var(--text); }
 .auth-legal a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.auth.is-wait .auth-btn { letter-spacing: 0.04em; text-transform: none; }

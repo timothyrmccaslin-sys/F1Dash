@@ -225,24 +225,68 @@ test("rate limiting: sign-in and nonce are limited per IP per minute", async () 
   assert.equal(n.filter((c) => c === 429).length, 2);
 });
 
-test("redirect-mode relay sends the credential to the app URL in the fragment only", async () => {
-  const { provider } = jwksFor([]); const e = env();
-  const post = (cred) => {
+test("redirect-mode creates the user and returns a short pickup code, not the ID token", async () => {
+  const k = await makeKey("k1"); const { provider } = jwksFor([k]); const e = env();
+  const post = (cred, ip = "7.7.7.7") => {
     const fd = new URLSearchParams(); if (cred !== undefined) fd.set("credential", cred); fd.set("g_csrf_token", "x");
-    return handleAuth(new Request("https://relay.test/auth/google/redirect", { method: "POST", body: fd, headers: { Origin: "https://accounts.google.com", "CF-Connecting-IP": "7.7.7.7" } }), e, { allowedOrigin, jwks: provider, now: () => NOW * 1000 });
+    return handleAuth(new Request("https://relay.test/auth/google/redirect", { method: "POST", body: fd, headers: { Origin: "https://accounts.google.com", "CF-Connecting-IP": ip } }), e, { allowedOrigin, jwks: provider, now: () => NOW * 1000 });
   };
-  let r = await post("aaa.bbb.ccc");
-  assert.equal(r.status, 303);
-  assert.equal(r.headers.get("Location"), "https://timothyrmccaslin-sys.github.io/F1Dash/#f1auth=aaa.bbb.ccc");
-  assert.equal(r.headers.get("Referrer-Policy"), "no-referrer");
-  r = await post("not a token");
-  assert.equal(r.headers.get("Location"), "https://timothyrmccaslin-sys.github.io/F1Dash/#f1auth_error=missing");
+  let r = await post("not a token");
+  assert.match(r.headers.get("Location"), /#f1auth_error=missing$/);
   r = await post(undefined);
   assert.match(r.headers.get("Location"), /f1auth_error=missing$/);
   const off = { DB: e.DB };
-  r = await handleAuth(new Request("https://relay.test/auth/google/redirect", { method: "POST", body: new URLSearchParams({ credential: "a.b.c" }) }), off, { allowedOrigin });
+  r = await handleAuth(new Request("https://relay.test/auth/google/redirect", { method: "POST", body: new URLSearchParams({ credential: "a.b.c" }) }), off, { allowedOrigin, jwks: provider, now: () => NOW * 1000 });
   assert.match(r.headers.get("Location"), /f1auth_error=not_configured$/);
   assert.equal((await call(e, provider, "GET", "/auth/google/redirect")).status, 405);
+
+  const n = await nonce(e, provider);
+  r = await post(await sign(k, claims({ nonce: n })));
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get("Referrer-Policy"), "no-referrer");
+  const loc = new URL(r.headers.get("Location"));
+  assert.equal(loc.origin + loc.pathname, "https://timothyrmccaslin-sys.github.io/F1Dash/");
+  const code = loc.searchParams.get("f1s");
+  assert.equal(code, loc.hash.replace(/^#f1s=/, ""));
+  assert.match(code, /^f1c_[A-Za-z0-9_-]{32}$/);
+  assert.ok(!r.headers.get("Location").includes(n));
+  assert.equal(e.DB.raw.prepare("SELECT count(*) c FROM users").get().c, 1);
+  assert.equal(e.DB.raw.prepare("SELECT count(*) c FROM sessions").get().c, 0); // session is issued on claim
+
+  // claim by pickup code (the return URL reached the page)
+  r = await call(e, provider, "POST", "/auth/claim", { body: { code } });
+  assert.equal(r.status, 200);
+  const a = await r.json();
+  assert.match(a.token, /^f1s_/);
+  assert.equal(a.user.email, "fan@example.com");
+  assert.equal((await call(e, provider, "GET", "/auth/me", { token: a.token })).status, 200);
+
+  // the same ticket can be claimed again with the original nonce (installed PWA that never saw the return URL)
+  r = await call(e, provider, "POST", "/auth/claim", { body: { nonce: n } });
+  assert.equal(r.status, 200);
+  const b = await r.json();
+  assert.notEqual(b.token, a.token);
+  assert.equal(b.user.id, a.user.id);
+  assert.equal(e.DB.raw.prepare("SELECT count(*) c FROM sessions").get().c, 2);
+
+  // a nonce that has not finished at Google yet is "pending", so the page can poll
+  const n2 = await nonce(e, provider);
+  r = await call(e, provider, "POST", "/auth/claim", { body: { nonce: n2 } });
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).error, "pending");
+
+  // a bad token on the redirect is an error, not a user row
+  r = await post(await sign(k, claims({ nonce: await nonce(e, provider), aud: "x.apps.googleusercontent.com" })), "7.7.7.8");
+  assert.match(r.headers.get("Location"), /f1auth_error=bad_audience/);
+
+  // OpenID Connect form_post (our on-brand button) sends id_token instead of GIS's credential
+  const n3 = await nonce(e, provider);
+  const fd = new URLSearchParams({ id_token: await sign(k, claims({ nonce: n3 })) });
+  r = await handleAuth(new Request("https://relay.test/auth/google/redirect", { method: "POST", body: fd, headers: { "CF-Connecting-IP": "7.7.7.9" } }), e, { allowedOrigin, jwks: provider, now: () => NOW * 1000 });
+  const loc3 = new URL(r.headers.get("Location"));
+  assert.match(loc3.searchParams.get("f1s"), /^f1c_/);
+  r = await call(e, provider, "POST", "/auth/claim", { body: { nonce: n3 } });
+  assert.equal(r.status, 200);
 });
 
 test("authenticate() helper (for the chat room) and schema constraints", async () => {

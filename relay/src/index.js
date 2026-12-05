@@ -145,7 +145,7 @@ export default {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/auth/config", "/auth/google", "/auth/me", "/auth/logout"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/auth/config", "/auth/google", "/auth/claim", "/auth/me", "/auth/logout"] });
     if (url.pathname === "/status") {
       const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       const fromHub = await hub.fetch("https://hub/status").then((r) => r.json()).catch(() => null);
