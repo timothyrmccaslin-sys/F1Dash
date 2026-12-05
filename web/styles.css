@@ -691,12 +691,13 @@ body { overflow: hidden; }
     font-size: 1.1rem; cursor: pointer; flex-shrink: 0;
   }
   .tower {
-    position: absolute; z-index: 5; top: calc(var(--top-h) + var(--safe-t));
+    position: absolute; z-index: 5;
+    top: calc(var(--top-h) + var(--safe-t) + var(--live-note-h, 0px));
     left: 0; bottom: calc(var(--bar-h) + var(--safe-b)); width: min(22rem, 88vw);
-    transform: translateX(-105%); transition: transform 0.2s ease;
+    transform: translateX(-105%); transition: transform 0.2s ease, top 0.2s ease;
     box-shadow: 8px 0 30px rgba(0,0,0,0.4);
   }
-  .tower.open { transform: none; }
+  .tower.open { transform: none; z-index: 7; }
   .spot {
     left: 0.5rem; right: 0.5rem; top: auto; bottom: 0.5rem; width: auto; height: auto;
     display: grid; grid-template-columns: 40% 1fr; grid-template-rows: auto auto; border-radius: 16px;
@@ -774,6 +775,10 @@ body.is-live .transport { justify-content: flex-start; }
 @media (max-width: 860px) {
   /* The header column is too narrow for the note, so sit it as a full-width bar under the chrome. */
   body.is-live .live-note { display: none; }
+  body:not(.is-live):has(#live-note:not([hidden])) {
+    /* padding + line + border; keep the standings drawer below this bar */
+    --live-note-h: calc(0.56rem + 0.84rem + 1px);
+  }
   body:not(.is-live) .live-note:not([hidden]) {
     display: block;
     position: fixed;
@@ -786,10 +791,12 @@ body.is-live .transport { justify-content: flex-start; }
     text-overflow: ellipsis;
     text-align: center;
     padding: 0.28rem 0.7rem;
+    line-height: 1.2;
     background: rgba(7, 8, 12, 0.88);
     border-bottom: 1px solid var(--line);
     font-size: 0.7rem;
   }
+  body:not(.is-live):has(#live-note:not([hidden])) .rc-toast { top: calc(3.2rem + var(--live-note-h, 0px)); }
   .live-btn { padding: 0.28rem 0.5rem; }
   .rc-toast { top: 3.2rem; max-width: 92%; }
 }
