@@ -19,9 +19,11 @@ const pts = (a) => a.map((p) => [r(p[0]), r(p[1])]);
 for (const k of ["outline", "left", "right", "raceline"]) track[k] = pts(track[k]);
 track.refT = track.refT.map(Math.round);
 const reg = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : { v: 1, circuits: {} };
+const prev = reg.circuits[key] || {};
 reg.circuits[key] = {
   name, track, pit: JSON.parse(e.pit_loss_json()), sectors: pack.sectors || null,
   scenery: scenery || null, source: `${pack.session.year} ${pack.session.name} replay pack (OpenF1, CC BY-NC-SA 4.0)`,
 };
+if (prev.corners) reg.circuits[key].corners = prev.corners;
 fs.writeFileSync(out, JSON.stringify(reg));
 console.log("wrote", out, key, name, "outline", track.outline.length, "lap", track.tLapRef, "pit", JSON.stringify(reg.circuits[key].pit), "bytes", fs.statSync(out).size);

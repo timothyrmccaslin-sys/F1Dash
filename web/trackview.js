@@ -9,6 +9,7 @@
 import { GLScene, lineUnit } from "./glscene.js";
 import { jumpMeters, carFx } from "./fx.js";
 import { HOLO_EDGES, HOLO_EDGE_COUNT, HOLO_LOD_COUNT, HOLO_EDGE_MIDX, HOLO_STRIDE, HoloGL, holoPair } from "./holocar.js";
+import { syncTurnLabels } from "./turns.js";
 
 const SLOW = [255, 128, 36];  // corners: amber/orange
 const FAST = [40, 210, 255];  // straights: cyan
@@ -1585,5 +1586,8 @@ export class TrackView {
       this.drawCarLight(ctx, scene);
     }
     this.drawCars(ctx, scene, opts);
+    // Turn numbers live on their own DOM layer and skip this call when the
+    // camera has not moved (jump/music does not count as a view change).
+    syncTurnLabels(this, { on: opts?.turns, view: opts?.view });
   }
 }

@@ -8,16 +8,17 @@ import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts, defaultViz, migrateViz, bindVizPanel, bindVizPanelUi, syncVizPanel } from "./music.js";
 import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_MODES } from "./quality.js";
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
+import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
 
 
 const PACKS = [
-  { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json",
+  { id: "silverstone_2024_race", circuitKey: 2, label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json",
     meta: "./data/drivers_meta.json", weather: "./data/weather.json" },
   // ?track=yas previews Yas Marina (2025 Abu Dhabi race replay) with the same scenery, 3D and overlays
-  { id: "yas_marina_2025_race", alias: "yas", label: "2025 Abu Dhabi Grand Prix", url: "./data/yas_marina_2025_race.json", scenery: "./data/yas_marina_scenery.json",
+  { id: "yas_marina_2025_race", alias: "yas", circuitKey: 70, label: "2025 Abu Dhabi Grand Prix", url: "./data/yas_marina_2025_race.json", scenery: "./data/yas_marina_scenery.json",
     meta: "./data/drivers_meta_yas_2025.json", weather: "./data/weather_yas_2025.json" },
 ];
 const TRACK_PARAM = new URLSearchParams(location.search).get("track");
@@ -41,7 +42,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false, viz: defaultViz() },
+  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false, turns: true, viz: defaultViz() },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -245,6 +246,7 @@ function render() {
   ctx.clearRect(0, 0, w, h);
   if (state.view === "circle") {
     syncMapStack(w, h, false);
+    hideTurnLabels();
     drawCircle(ctx, canvas, scene);
   } else {
     if (!state.trackView) {
@@ -257,6 +259,8 @@ function render() {
       driverByN: state.driverByN,
       selected: state.engine.selected(),
       contrastText,
+      turns: state.layers.turns,
+      view: state.view,
     });
   }
 }
@@ -1349,6 +1353,7 @@ function loadLayers() {
       // v60 stored glow/pulse/jump as booleans; migrateViz turns those into
       // sliders (true → 1, false → 0) and fills in new keys such as jitter.
       state.layers.viz = migrateViz(v.viz);
+      if ("turns" in v) state.layers.turns = !!v.turns;
     }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
@@ -1364,6 +1369,7 @@ function applyLayers() {
   $("layer-chat").checked = L.chat;
   $("layer-music-controls").checked = L.musicControls;
   $("layer-visualizer").checked = L.visualizer;
+  $("layer-turns").checked = L.turns;
   $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.musicControls || L.visualizer);
   setChatOpen(L.chat);
   setMusicControls(L.musicControls);
@@ -1405,7 +1411,7 @@ function bindLayers() {
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
   const saveLayers = () => { try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {} };
-  for (const k of ["performance", "doppler", "chat", "music-controls", "visualizer"]) {
+  for (const k of ["performance", "doppler", "chat", "music-controls", "visualizer", "turns"]) {
     const key = k === "music-controls" ? "musicControls" : k;
     $(`layer-${k}`).addEventListener("change", (ev) => {
       state.layers[key] = ev.target.checked;
@@ -1757,13 +1763,13 @@ async function liveTrackFor(si) {
     const c = circuitReg.circuits?.[key];
     if (c) {
       const scenery = c.scenery ? await fetch(c.scenery).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-      return { track: c.track, scenery, pit: c.pit, sectors: c.sectors };
+      return { track: attachCorners(c.track, c.corners), scenery, pit: c.pit, sectors: c.sectors };
     }
   } catch { /* fall through to the generic outline */ }
   try {
     const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${key}/${year}`);
     const c = await r.json();
-    const tr = trackFromOutline(c.x, c.y, 90);
+    const tr = attachCorners(trackFromOutline(c.x, c.y, 90), cornersFromMv(c));
     const pl = c.pitLoss || {};
     const pit = { green: Number(pl.normal) || 21, sc: Number(pl.sc) || 12, vsc: Number(pl.vsc) || 14 };
     return { track: tr, scenery: null, pit, sectors: null };
@@ -1962,7 +1968,7 @@ async function refreshSchedule() {
   if (sched) { o.schedule = sched; liveUi(); } else o.scheduleAt = Date.now() - 8 * 60_000; // retry in ~2 min
 }
 function offairPack(man) {
-  return { id: `latest-${man.key}`, offair: true, label: `${man.meeting} ${man.session}`, url: man.pack, scenery: man.scenery, meta: man.meta, weather: man.weather };
+  return { id: `latest-${man.key}`, offair: true, circuitKey: man.circuitKey, label: `${man.meeting} ${man.session}`, url: man.pack, scenery: man.scenery, meta: man.meta, weather: man.weather };
 }
 /** Load `pack` into the replay engine and show it (not while live data is on screen). */
 async function showReplay(pack) {
@@ -2074,6 +2080,13 @@ async function prepareReplay(engine, pack, text) {
     engine, pack, session, drivers, laps, isReplay: true, track: JSON.parse(engine.track_json()), scenery: null,
     weather: await weatherP, title: `${session.year} ${session.name} · ${session.session}`, dopNote: "",
   };
+  const ck = pack.circuitKey;
+  if (ck) {
+    try {
+      circuitReg ||= await fetch("./data/circuits.json").then((r) => r.json());
+      b.track = attachCorners(b.track, circuitReg.circuits?.[ck]?.corners);
+    } catch { /* labels stay off if the registry is missing */ }
+  }
   // Scenery is optional and must not block the first paint, but a cached pack often
   // resolves in the same turn. If we ignore it until later, main() / swapIn() start
   // a TrackView with no terrain and the then-callback can miss because state.track
