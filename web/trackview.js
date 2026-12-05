@@ -20,7 +20,7 @@ const EXAG_BUILDING = 1.2;
 // relatively narrower. 1.4 = 40% wider than the recorded ribbon.
 const TRACK_WIDTH_SCALE = 1.4;
 // Must match RAIL_HEIGHT in glscene.js (see comment there).
-const RAIL_HEIGHT = 14;
+const RAIL_HEIGHT = 7;
 // Marker outer diameter relative to the on-screen ribbon width.
 const MARKER_TO_RIBBON = 1.3;
 // Ring thickness as a fraction of the ring's outer radius (was 0.10).

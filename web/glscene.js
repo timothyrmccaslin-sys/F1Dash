@@ -115,10 +115,10 @@ void main() {
 }`;
 
 const MAX_CARS = 22;
-// World-space lift of the floating rails. 3–6 m collapsed to a pixel or two
-// at the default full-track zoom, so this is tall enough to read as a second
-// pair of lines above the coloured edges (~5 CSS px on a desktop default view).
-const RAIL_HEIGHT = 14;
+// World-space lift of the floating rails. 14 m read clearly as a second layer
+// (~5 CSS px at the default full-track zoom) but sat too high above the ribbon;
+// 7 m is half that, close enough to hug the track while still sitting above it.
+const RAIL_HEIGHT = 7;
 
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
