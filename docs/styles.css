@@ -587,7 +587,8 @@ body.is-live .transport { justify-content: flex-start; }
 .rc-toast[data-flag="green"], .rc-toast[data-flag="clear"] { border-color: rgba(90,230,140,0.55); }
 .rc-toast[data-flag="blue"] { border-color: rgba(90,160,255,0.6); }
 @media (max-width: 860px) {
-  .live-note { display: none; }
+  /* Keep the between-sessions countdown visible; only hide the note once live mode is on. */
+  body.is-live .live-note { display: none; }
   .live-btn { padding: 0.28rem 0.5rem; }
   .rc-toast { top: 3.2rem; max-width: 92%; }
 }
