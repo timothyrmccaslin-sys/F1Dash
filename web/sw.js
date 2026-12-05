@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v29";
+const CACHE = "f1dash-v30";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -78,9 +78,12 @@ const PRECACHE = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())
-  );
+  // Precache only; stay in "waiting" until the page asks us to take over, so a
+  // running session is never replaced until the user taps Refresh / the update prompt.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
+});
+self.addEventListener("message", (e) => {
+  if (e.data === "skipWaiting" || e.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {

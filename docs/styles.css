@@ -20,7 +20,8 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --tower-w: 20.5rem;
-  --top-h: 3.6rem;
+  --top-h: 3.15rem;
+  --logo-h: 0.9rem;
   --bar-h: 3.6rem;
   --cond: "Barlow Condensed", "Avenir Next Condensed", "Arial Narrow", "Segoe UI Narrow", sans-serif;
   font-synthesis: none;
@@ -61,11 +62,11 @@ body { overflow: hidden; }
   gap: 0.1rem; min-width: 0; max-width: 100%; flex: 1 1 auto;
 }
 .brand-lockup picture {
-  display: block; min-width: 0; max-width: 100%; height: 1.8rem; line-height: 0; flex-shrink: 1;
+  display: block; min-width: 0; max-width: 100%; height: var(--logo-h); line-height: 0; flex-shrink: 1;
 }
 .brand-logo {
   display: block;
-  height: 1.8rem; /* explicit height: WebKit ignores max-height when height is auto */
+  height: var(--logo-h); /* explicit height: WebKit ignores max-height when height is auto */
   width: auto;
   max-width: 100%;
   aspect-ratio: 1484 / 96;
@@ -322,7 +323,29 @@ body { overflow: hidden; }
 .swatch.sc { background: repeating-linear-gradient(90deg, #f0d24a 0 4px, transparent 4px 7px); }
 
 /* ---- Layers dropdown (header, upper right) ---- */
-.top-actions { position: relative; display: flex; align-items: center; }
+.top-actions { position: relative; display: flex; align-items: center; gap: 0.4rem; }
+.refresh-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  flex: 0 0 auto; cursor: pointer;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 0.4rem; font: inherit; font-size: 0.72rem;
+  letter-spacing: 0.03em;
+}
+.refresh-btn:hover { border-color: rgba(255,255,255,0.28); }
+.refresh-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.refresh-ico { width: 0.95rem; height: 0.95rem; display: block; }
+.refresh-hint { display: none; white-space: nowrap; font-weight: 600; letter-spacing: 0.04em; }
+.refresh-btn.has-update {
+  padding: 0.4rem 0.65rem;
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  color: #fff;
+}
+.refresh-btn.has-update .refresh-hint { display: inline; }
+.refresh-btn.busy .refresh-ico { animation: refresh-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .refresh-btn.busy .refresh-ico { animation: none; }
+}
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
 .layers { position: relative; }
 .layers-btn {
   display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer;
@@ -538,8 +561,14 @@ body { overflow: hidden; }
   .clock { min-width: 3.4rem; font-size: 0.8rem; }
   .lap-jump input { width: 2.6rem; }
   .speeds button { padding: 0.25rem 0.28rem; }
-  .brand-lockup picture,
-  .brand-logo { height: 1.15rem; }
+  :root { --logo-h: 0.65rem; }
+  .refresh-btn.has-update .refresh-hint { display: none; } /* title/aria carry the prompt; the header is tight */
+  .refresh-btn.has-update { position: relative; }
+  .refresh-btn.has-update::after {
+    content: "";
+    position: absolute; top: 0.18rem; right: 0.18rem;
+    width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--accent);
+  }
   .sub { max-width: 32vw; }
   /* Keep the chrome inside the viewport; 0.25× / 16× remain available on desktop */
   @media (max-width: 430px) {

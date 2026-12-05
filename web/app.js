@@ -1387,9 +1387,71 @@ async function main() {
     window.__f1dash = { engine, getState: () => state, tower };
   }
 
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
+  bindRefresh();
+}
+
+/** In-app refresh for installed / standalone PWAs (iPad Safari has no reload button).
+ *  Checks for a waiting service worker, activates it on tap, then reloads.
+ *  Never reloads on its own, so a live session is not interrupted. */
+function bindRefresh() {
+  const btn = $("refresh-btn");
+  if (!btn) return;
+  const hint = "Update available, tap to refresh";
+  const setBusy = (on) => { btn.classList.toggle("busy", on); btn.disabled = on; };
+  const markUpdate = (on) => {
+    btn.classList.toggle("has-update", on);
+    btn.title = on ? hint : "Refresh";
+    btn.setAttribute("aria-label", on ? hint : "Refresh app");
+  };
+  let armed = false; // only reload after a user tap, never on a background controllerchange
+  const applyAndReload = async (reg) => {
+    armed = true;
+    const waiting = reg?.waiting;
+    if (waiting) {
+      const done = new Promise((res) => {
+        navigator.serviceWorker.addEventListener("controllerchange", res, { once: true });
+        setTimeout(res, 1500);
+      });
+      waiting.postMessage({ type: "SKIP_WAITING" });
+      await done;
+    }
+    location.reload();
+  };
+  const watch = (reg) => {
+    if (!reg) return;
+    const onState = (sw) => {
+      if (sw.state === "installed" && navigator.serviceWorker.controller) markUpdate(true);
+    };
+    if (reg.waiting) markUpdate(true);
+    if (reg.installing) reg.installing.addEventListener("statechange", () => onState(reg.installing));
+    reg.addEventListener("updatefound", () => {
+      const sw = reg.installing;
+      if (sw) sw.addEventListener("statechange", () => onState(sw));
+    });
+  };
+  btn.addEventListener("click", async () => {
+    setBusy(true);
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          try { await reg.update(); } catch { /* offline or iOS cache; still reload */ }
+          await applyAndReload(reg);
+          return;
+        }
+      }
+    } catch { /* fall through to a plain reload */ }
+    location.reload();
+  });
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
+    watch(reg);
+    const check = () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); };
+    document.addEventListener("visibilitychange", check);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (armed) location.reload();
+  });
 }
 
 main().catch((err) => {
