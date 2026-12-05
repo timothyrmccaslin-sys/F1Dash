@@ -239,6 +239,63 @@ in vec2 vUv;
 out vec4 o;
 void main() { o = texture(uTex, vUv); }`;
 
+
+// Tilt-shift post pass. The scene is drawn to a texture; a half-res separable
+// blur then runs with a radius that grows with the distance from a focus band
+// (the track's projected vertical extent), and the composite fades from the
+// sharp scene to the blurred one outside that band.
+// Tilt-shift focus band: padding past the ribbon (fraction of the view height,
+// keeps the neon halo sharp) and the length over which blur ramps to full.
+const TILT_PAD = 0.012, TILT_RAMP = 0.14, TILT_INSET = 0.11;
+
+const FS_TILT_BLUR = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uStep;     // uv step of one source texel along the blur axis
+uniform vec3 uBand;     // focus band top, bottom (0..1 from the top) and ramp length
+uniform float uRadius;  // blur radius in source texels at full mask
+in vec2 vUv;
+out vec4 o;
+float tiltMask(float yTop) {
+  float d = max(max(uBand.x - yTop, yTop - uBand.y), 0.0);
+  float t = clamp(d / uBand.z, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+void main() {
+  float r = uRadius * tiltMask(1.0 - vUv.y);
+  vec4 c = texture(uTex, vUv);
+  if (r < 0.05) { o = c; return; }
+  float stepPx = r / 8.0;
+  vec4 acc = c; float wsum = 1.0;
+  for (int i = 1; i <= 8; i++) {
+    float fi = float(i);
+    float w = exp(-0.5 * (fi * fi) / 12.25);   // sigma ~ 3.5 taps
+    vec2 d = uStep * (fi * stepPx);
+    acc += (texture(uTex, vUv + d) + texture(uTex, vUv - d)) * w;
+    wsum += 2.0 * w;
+  }
+  o = acc / wsum;
+}`;
+
+const FS_TILT_COMP = `#version 300 es
+precision highp float;
+uniform sampler2D uSharp;
+uniform sampler2D uBlur;
+uniform vec3 uBand;
+in vec2 vUv;
+out vec4 o;
+float tiltMask(float yTop) {
+  float d = max(max(uBand.x - yTop, yTop - uBand.y), 0.0);
+  float t = clamp(d / uBand.z, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+void main() {
+  float m = tiltMask(1.0 - vUv.y);
+  vec4 a = texture(uSharp, vUv);
+  if (m <= 0.0) { o = a; return; }
+  o = mix(a, texture(uBlur, vUv), clamp(m * 2.2, 0.0, 1.0));
+}`;
+
 function compile(gl, vs, fs) {
   const mk = (type, src) => {
     const s = gl.createShader(type);
@@ -415,7 +472,9 @@ export class GLScene {
       const canvas = document.createElement("canvas");
       const gl = canvas.getContext("webgl2", { antialias: !SOFTWARE_HINT, premultipliedAlpha: true, preserveDrawingBuffer: true, alpha: true });
       if (!gl) return null;
-      return new GLScene(canvas, gl, tv);
+      const sc = new GLScene(canvas, gl, tv);
+      sc._software = SOFTWARE_HINT;
+      return sc;
     } catch (e) {
       console.warn("F1Dash: WebGL scene unavailable, using 2D", e);
       return null;
@@ -433,6 +492,13 @@ export class GLScene {
     this.pFlat = compile(gl, VS_FLAT, FS_FLAT);
     this.pGlow = compile(gl, VS_GLOW, FS_GLOW);
     this.pBlit = compile(gl, VS_BLIT, FS_BLIT);
+    try {
+      this.pTiltBlur = compile(gl, VS_BLIT, FS_TILT_BLUR);
+      this.pTiltComp = compile(gl, VS_BLIT, FS_TILT_COMP);
+    } catch (e) {
+      console.warn("F1Dash: tilt-shift unavailable", e);
+      this.pTiltBlur = this.pTiltComp = null;
+    }
     this.quad = makeVAO(gl, this.pBlit, new Float32Array([
       -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1,
     ]), [["aPos", 2]]);
@@ -683,6 +749,13 @@ export class GLScene {
       }
     }
     this.trackSurf = makeVAO(gl, this.pFlat, new Float32Array(flat), [["aPos", 3], ["aCol", 3], ["aU", 1]]);
+    // Ribbon edge points (ground-level and rail-top) for the tilt-shift focus band.
+    const pts = [];
+    const stride = Math.max(1, Math.floor(n / 600));
+    for (let i = 0; i < n; i += stride) {
+      for (const E of [L, R]) pts.push(E[i][0], E[i][1], E[i][2] + RAISE, E[i][0], E[i][1], E[i][2] + RAISE + RAIL_HEIGHT);
+    }
+    this.focusPts = new Float32Array(pts);
 
     // kerbs on the slow corners: a strip 0.3..1.9 m outside each edge
     const kerb = [];
@@ -940,6 +1013,135 @@ export class GLScene {
     gl.deleteRenderbuffer(ms.depth);
   }
 
+  /** Vertical extent of the track on screen as fractions of the height from
+   *  the top, projected through the same matrix the scene uses. */
+  _focusBand(M, H) {
+    const P = this.focusPts;
+    if (!P || !P.length) return null;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < P.length; i += 3) {
+      const cy = M[1] * P[i] + M[5] * P[i + 1] + M[9] * P[i + 2] + M[13];
+      const y = (1 - cy) * 0.5;
+      if (y < lo) lo = y;
+      if (y > hi) hi = y;
+    }
+    return [lo, hi];
+  }
+
+  _freeTilt() {
+    const gl = this.gl, t = this._tilt;
+    if (!t) return;
+    for (const x of [t.scene, t.a, t.b]) if (x) gl.deleteTexture(x);
+    for (const x of [t.fboScene, t.fboA, t.fboB, t.fboMs]) if (x) gl.deleteFramebuffer(x);
+    if (t.rb) gl.deleteRenderbuffer(t.rb);
+    this._tilt = null;
+  }
+
+  /** Scene colour target (multisampled when available) plus two half-res
+   *  blur buffers, all sized from the live canvas size so any render-scale
+   *  or DPR cap applied upstream carries through. */
+  _allocTilt(w, h) {
+    const t = this._tilt;
+    if (t && t.w === w && t.h === h) return t;
+    this._freeTilt();
+    const gl = this.gl;
+    const tex = (tw, th) => {
+      const x = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, x);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return x;
+    };
+    const fbo = (x) => {
+      const f = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0);
+      return f;
+    };
+    const hw = Math.max(1, (w + 1) >> 1), hh = Math.max(1, (h + 1) >> 1);
+    const n = { w, h, hw, hh, scene: tex(w, h), a: tex(hw, hh), b: tex(hw, hh), rb: null, fboMs: null };
+    n.fboScene = fbo(n.scene);
+    n.fboA = fbo(n.a);
+    n.fboB = fbo(n.b);
+    let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    // Keep the default framebuffer's antialiasing: draw into a multisampled
+    // renderbuffer and resolve into the scene texture.
+    if (!this._software) {
+      try {
+        const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+        if (samples > 1) {
+          const rb = gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+          const f = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) { n.rb = rb; n.fboMs = f; }
+          else { gl.deleteFramebuffer(f); gl.deleteRenderbuffer(rb); }
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        }
+      } catch { /* fall back to a plain texture target */ }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!ok) { this._tiltBroken = true; this._tilt = null; return null; }
+    this._tilt = n;
+    return n;
+  }
+
+  /** Blur + composite the scene texture to the canvas. `band` = [top, bottom, ramp]. */
+  _tiltPass(T, band, strength) {
+    const gl = this.gl, t = this._tilt;
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.quad.vao);
+    if (t.fboMs) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.fboMs);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fboScene);
+      gl.blitFramebuffer(0, 0, t.w, t.h, 0, 0, t.w, t.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    const tex = (unit, x) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, x); };
+    // 1. half-res downsample (bilinear = exact 2x2 average)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fboA);
+    gl.viewport(0, 0, t.hw, t.hh);
+    gl.useProgram(this.pBlit.p);
+    tex(0, t.scene);
+    gl.uniform1i(this.pBlit.u.uTex, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    // 2/3. separable blur at half res. Radius is in CSS px, so a 2x display
+    // does not get half the blur; it follows T.dpr (the live render scale).
+    const radius = Math.min(48, strength * 20 * (T.dpr || 1) * 0.5);
+    const pb = this.pTiltBlur;
+    gl.useProgram(pb.p);
+    gl.uniform3f(pb.u.uBand, band[0], band[1], band[2]);
+    gl.uniform1f(pb.u.uRadius, radius);
+    gl.uniform1i(pb.u.uTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fboB);
+    tex(0, t.a);
+    gl.uniform2f(pb.u.uStep, 1 / t.hw, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fboA);
+    tex(0, t.b);
+    gl.uniform2f(pb.u.uStep, 0, 1 / t.hh);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    // composite to the canvas
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, T.w, T.h);
+    const pc = this.pTiltComp;
+    gl.useProgram(pc.p);
+    tex(0, t.scene);
+    tex(1, t.a);
+    gl.uniform1i(pc.u.uSharp, 0);
+    gl.uniform1i(pc.u.uBlur, 1);
+    gl.uniform3f(pc.u.uBand, band[0], band[1], band[2]);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   /** Render the scene for a TrackView transform T into this.canvas.
    *  `cars` is an optional { alongs, loop, sigma } for the 10% near-car lift. */
   render(T, view, cars) {
@@ -1013,8 +1215,41 @@ export class GLScene {
 
     this._ensureStatic(T, view, drawStatic);
 
+    // Tilt shift: when on and part of the view is outside the track's band,
+    // draw the live scene into a texture and blur it afterwards. 0 skips it.
+    const tilt = Math.min(2, Math.max(0, glowFx.tilt || 0));
+    let tiltBand = null;
+    if (tilt > 0.01 && this.pTiltBlur && !this._tiltBroken) {
+      if (this._bandKey !== this.staticKey || this._bandH !== Hh) {
+        this._band = this._focusBand(M, Hh);
+        this._bandKey = this.staticKey;
+        this._bandH = Hh;
+      }
+      const b = this._band;
+      // The whole ribbon and its rails stay sharp; blur ramps in beyond it.
+      // Skip when the track already fills the view top to bottom (zoomed in).
+      if (b && (b[0] > 0.02 || b[1] < 0.98)) {
+        const top = Math.max(0, b[0]), bot = Math.min(1, b[1]);
+        // The band also pulls in from the ribbon's far and near ends as the
+        // slider rises (a few % at the default), so the dark terrain margins
+        // are not the only thing blurred. Cars are 2D and always stay sharp.
+        const span = bot - top;
+        const inset = span * TILT_INSET * tilt;
+        tiltBand = [Math.max(0, top - TILT_PAD) + inset, Math.min(1, bot + TILT_PAD) - inset, TILT_RAMP];
+      }
+    }
+    if (tiltBand && this._allocTilt(T.w, T.h)) {
+      const t = this._tilt;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fboMs || t.fboScene);
+      gl.viewport(0, 0, T.w, T.h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } else {
+      tiltBand = null;
+      if (this._tilt) this._freeTilt();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     // Composite the baked colour, then the live neon and rails.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, T.w, T.h);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -1094,6 +1329,7 @@ export class GLScene {
       }
       gl.disable(gl.BLEND);
     }
+    if (tiltBand) this._tiltPass(T, tiltBand, tilt);
     gl.depthMask(true);
     gl.bindVertexArray(null);
     return c;

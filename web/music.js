@@ -25,10 +25,12 @@ let showCtrl = false, showViz = false;
 // new ones are easy to add. Bottom-strip parts also need the Visualizer
 // layer on; track effects run whenever music is playing, even if that layer
 // is off. Reflection rides with bars; the waveform halo rides with waves.
+// Tilt shift (Camera) is a view effect and works with or without music.
 // Track sliders: 0 = off, 1 = the original intensity, 2 = 2×.
 export const VIZ_GROUPS = [
   { id: "strip", label: "Bottom strip" },
   { id: "track", label: "Track" },
+  { id: "camera", label: "Camera" },
 ];
 export const VIZ_FX = [
   { id: "bars", group: "strip", type: "toggle", label: "Bars", hint: "Spectrum and reflection", def: true },
@@ -38,6 +40,8 @@ export const VIZ_FX = [
   { id: "pulse", group: "track", type: "slider", label: "Track pulse", hint: "Width swell and ripple", min: 0, max: 2, step: 0.05, def: 1 },
   { id: "jump", group: "track", type: "slider", label: "Track jump", hint: "Hop on the beat", min: 0, max: 2, step: 0.05, def: 1 },
   { id: "jitter", group: "track", type: "slider", label: "Rail jitter", hint: "Rails shake to the music", min: 0, max: 2, step: 0.05, def: 0.5 },
+  // Not audio-driven: blurs the map toward the top and bottom, track in focus.
+  { id: "tilt", group: "camera", type: "slider", label: "Tilt shift", hint: "Miniature-style blur, track in focus", min: 0, max: 2, step: 0.05, def: 0.6 },
 ];
 export function defaultViz() {
   return Object.fromEntries(VIZ_FX.map((fx) => [fx.id, fx.def]));
@@ -772,6 +776,7 @@ export function setVisualizer(v) {
 export function setVizParts(p) {
   if (p && typeof p === "object") Object.assign(vizParts, migrateViz(p));
   glowFx.jumpAmt = amt("jump");
+  glowFx.tilt = amt("tilt");
   if (!amt("jitter")) glowFx.jitter = 0;
   if (!amt("glow")) glowFx.bass = 0;
   if (!amt("pulse")) { glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0; }

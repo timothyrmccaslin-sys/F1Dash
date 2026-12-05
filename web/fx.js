@@ -13,6 +13,9 @@
 export const glowFx = {
   bass: 0, pulse: 0, ripple: 0, rippleAmp: 0,
   jump: 0, jumpAmt: 1, squash: 0, jitter: 0,
+  // Tilt-shift strength (0–2, 0 = off). A view effect, not audio-driven:
+  // it is set from the Visualizer slider and read by glscene.js.
+  tilt: 0,
 };
 
 /** World-Z lift in metres for the current camera, scaled so a full jump

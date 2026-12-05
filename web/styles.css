@@ -710,7 +710,7 @@ body { overflow: hidden; }
 .viz-panel {
   inset: unset; margin: 0; overflow-x: hidden; overflow-y: auto;
   width: min(22.5rem, calc(100vw - 1.2rem));
-  max-height: min(90dvh, 42rem);
+  max-height: min(calc(100dvh - 4.5rem), 50rem);
   color: var(--text); font: inherit; letter-spacing: inherit;
   background: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
   padding: 0; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(10px);
