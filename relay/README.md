@@ -1,6 +1,6 @@
 # f1dash-live relay
 
-Cloudflare Worker + Durable Object (`LiveHub`, SQLite-backed, free plan) that relays F1's live-timing SignalR Core stream to F1Dash. See the main README's "Live mode" section for the protocol and the legal note.
+Cloudflare Worker + Durable Objects (`LiveHub` and `ChatRoom`, SQLite-backed, free plan) that relays F1's live-timing SignalR Core stream to F1Dash. See the main README's "Live mode" section for the protocol and the legal note.
 
 ```bash
 cd relay
@@ -15,4 +15,4 @@ Optional secret: `F1TV_TOKEN` (an F1 TV subscription token) unlocks `Position.z`
 
 OpenF1 live positions: secrets `OPENF1_USERNAME` and `OPENF1_PASSWORD` (an OpenF1 paid account). Set them with `wrangler secret put` or the Cloudflare API, never in files. `/openf1` self-tests the login without revealing it.
 
-Accounts (Sign in with Google): `src/auth.js`, D1 binding `DB` (database `f1dash`), `migrations/0001_accounts.sql`, var `GOOGLE_CLIENT_ID` (public). Endpoints: `/auth/config`, `/auth/nonce`, `/auth/google`, `/auth/google/redirect`, `/auth/me`, `/auth/logout`. Tests: `node --test test/*.test.mjs`. Deploy: `node tools/make-deploy.mjs [--client-id <id>] > deploy.js` and run it with the Cloudflare MCP `execute` tool (it uploads the modules and keeps the `secret_text` bindings). See the main README for the full flow.
+Accounts (Sign in with Google): `src/auth.js`, D1 binding `DB` (database `f1dash`), `migrations/0001_accounts.sql`, var `GOOGLE_CLIENT_ID` (public). Endpoints: `/auth/config`, `/auth/nonce`, `/auth/google`, `/auth/google/redirect`, `/auth/me`, `/auth/logout`, `/auth/ws-ticket`. Chat: `/chat`, `/chat/ws`. Tests: `node --test test/*.test.mjs`. Deploy: `node tools/make-deploy.mjs [--client-id <id>] > deploy.js` and run it with the Cloudflare MCP `execute` tool (it uploads the modules and keeps the `secret_text` bindings). See the main README for the full flow.

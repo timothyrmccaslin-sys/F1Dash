@@ -19,6 +19,8 @@ const CLOCK_SKEW_S = 120;
 const TOKEN_PREFIX = "f1s_";
 const PICKUP_PREFIX = "f1c_";
 const TICKET_TTL_S = 10 * 60;
+const WS_TICKET_PREFIX = "f1t_";
+const WS_TICKET_TTL_S = 30;
 const DEFAULT_APP_URL = "https://timothyrmccaslin-sys.github.io/F1Dash/";
 
 export class AuthError extends Error {
@@ -146,6 +148,7 @@ async function sweep(env, nowS) {
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowS),
     env.DB.prepare("DELETE FROM nonces WHERE expires_at < ?").bind(nowS),
     env.DB.prepare("DELETE FROM tickets WHERE expires_at < ?").bind(nowS),
+    env.DB.prepare("DELETE FROM ws_tickets WHERE expires_at < ?").bind(nowS),
     env.DB.prepare("DELETE FROM rate_limits WHERE w < ?").bind(Math.floor(nowS / 60) - 120),
   ]);
 }
@@ -172,7 +175,7 @@ export async function authenticate(req, env, nowS = Math.floor(Date.now() / 1000
   if (!token || !env.DB) return null;
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
-    "SELECT s.expires_at, u.id, u.email, u.name, u.display_name, u.avatar_url, u.role, u.banned FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
+    "SELECT s.expires_at, u.id, u.email, u.name, u.display_name, u.avatar_url, u.role, u.banned, u.google_sub FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
   ).bind(tokenHash).first();
   if (!row || row.expires_at <= nowS || row.banned) return null;
   let expiresAt = row.expires_at;
@@ -205,6 +208,41 @@ async function issueTicket(env, userId, nonce, nowS) {
     await sha256Hex(nonce), await sha256Hex(code), userId, nowS + TICKET_TTL_S
   ).run();
   return code;
+}
+
+
+// Owner of the chat room (delete anyone's messages, mute). Matched by Worker
+// secret/var CHAT_OWNER_EMAIL or CHAT_OWNER_SUB — never hardcode these in the client.
+export function isChatOwner(user, env) {
+  if (!user) return false;
+  if (user.role === "admin" || user.role === "mod") return true;
+  const emails = String(env?.CHAT_OWNER_EMAIL || "").toLowerCase().split(/[,;\s]+/).filter(Boolean);
+  const subs = String(env?.CHAT_OWNER_SUB || "").split(/[,;\s]+/).filter(Boolean);
+  if (user.email && emails.includes(String(user.email).toLowerCase())) return true;
+  if (user.google_sub && subs.includes(String(user.google_sub))) return true;
+  return false;
+}
+
+export async function issueWsTicket(env, userId, nowS) {
+  const ticket = WS_TICKET_PREFIX + randomToken(24);
+  await env.DB.prepare("INSERT INTO ws_tickets(ticket_h,user_id,expires_at) VALUES(?,?,?)").bind(
+    await sha256Hex(ticket), userId, nowS + WS_TICKET_TTL_S
+  ).run();
+  return { ticket, expiresAt: nowS + WS_TICKET_TTL_S };
+}
+
+const WS_TICKET_RE = /^f1t_[A-Za-z0-9_-]{32}$/;
+export async function consumeWsTicket(env, ticket, nowS = Math.floor(Date.now() / 1000)) {
+  if (!env?.DB || !WS_TICKET_RE.test(String(ticket || ""))) return null;
+  const row = await env.DB.prepare(
+    `DELETE FROM ws_tickets WHERE ticket_h=? AND expires_at>? RETURNING user_id`
+  ).bind(await sha256Hex(ticket), nowS).first();
+  if (!row) return null;
+  const user = await env.DB.prepare(
+    "SELECT id, email, name, display_name, avatar_url, role, banned, google_sub FROM users WHERE id=?"
+  ).bind(row.user_id).first();
+  if (!user || user.banned) return null;
+  return user;
 }
 
 // ---- route handler -------------------------------------------------------
@@ -317,6 +355,17 @@ export async function handleAuth(req, env, { allowedOrigin, jwks = defaultJwks, 
       const a = await authenticate(req, env, nowS);
       if (!a) return fail("unauthorized", 401);
       return reply({ user: publicUser(a.user), expiresAt: a.expiresAt });
+    }
+
+    if (path === "/auth/ws-ticket") {
+      if (req.method !== "POST") return fail("method_not_allowed", 405);
+      if (!allowedOrigin(origin, env)) return fail("origin_not_allowed", 403);
+      if (!authEnabled(env)) return fail("not_configured", 503);
+      if (!(await dbLimit(env, `wst:${ip}`, 30, 60, nowS))) return fail("rate_limited", 429);
+      const a = await authenticate(req, env, nowS);
+      if (!a) return fail("unauthorized", 401);
+      const t = await issueWsTicket(env, a.user.id, nowS);
+      return reply({ ticket: t.ticket, expiresAt: t.expiresAt, ttl: WS_TICKET_TTL_S });
     }
 
     if (path === "/auth/logout") {

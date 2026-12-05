@@ -3,6 +3,7 @@ import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
+import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 
 
 const PACKS = [
@@ -33,7 +34,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false },
+  layers: { performance: false, doppler: false, chat: false },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -1216,7 +1217,7 @@ const LAYERS_KEY = "f1dash-layers-v1";
 function loadLayers() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
-    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; }
+    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; state.layers.chat = !!v.chat; }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
 }
@@ -1228,7 +1229,9 @@ function applyLayers() {
   else $("doppler").hidden = !L.doppler;
   $("layer-performance").checked = L.performance;
   $("layer-doppler").checked = L.doppler;
-  $("layers").classList.toggle("has-on", L.performance || L.doppler);
+  $("layer-chat").checked = L.chat;
+  $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat);
+  setChatOpen(L.chat);
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
@@ -1263,7 +1266,7 @@ function bindLayers() {
     document.addEventListener("click", () => open(false));
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
-  for (const k of ["performance", "doppler"]) {
+  for (const k of ["performance", "doppler", "chat"]) {
     $(`layer-${k}`).addEventListener("change", (ev) => {
       state.layers[k] = ev.target.checked;
       try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
@@ -1401,6 +1404,7 @@ function bind() {
     const opened = tapDriver(n);
     if (opened && window.matchMedia("(max-width: 860px)").matches) { $("tower").classList.remove("open"); $("tower").inert = true; $("btn-tower").setAttribute("aria-expanded", "false"); }
   });
+  initChat();
   bindLayers();
   const speeds = $("speeds");
   for (const s of SPEEDS) {

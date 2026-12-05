@@ -19,6 +19,12 @@ export const auth = {
   get enabled() { return !!cfg?.enabled; },
   onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   signOut: () => signOut(),
+  openSignIn() {
+    if (session) return;
+    render();
+    openPop();
+    prepareSignIn();
+  },
 };
 const emit = () => { for (const fn of listeners) try { fn(auth.user); } catch {} document.dispatchEvent(new CustomEvent("f1auth:change", { detail: { user: auth.user } })); };
 

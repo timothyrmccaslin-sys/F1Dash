@@ -62,3 +62,12 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 CREATE INDEX IF NOT EXISTS tickets_pickup ON tickets(pickup_h);
 CREATE INDEX IF NOT EXISTS tickets_exp ON tickets(expires_at);
+
+-- Short-lived, single-use tickets so a browser can authenticate a Chat WebSocket
+-- (browsers can't set Authorization on the WebSocket handshake).
+CREATE TABLE IF NOT EXISTS ws_tickets (
+  ticket_h   TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ws_tickets_exp ON ws_tickets(expires_at);

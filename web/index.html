@@ -19,6 +19,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./auth.css" />
+  <link rel="stylesheet" href="./chat.css" />
 </head>
 <body>
   <div id="app">
@@ -58,6 +59,7 @@
             </button>
             <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
+            <label class="layer-row"><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
           </div>
         </div>
       </div>
@@ -126,6 +128,25 @@
       <div class="speeds" id="speeds"></div>
     </footer>
 
+
+    <aside id="chat" class="chat" hidden role="complementary" aria-labelledby="chat-title">
+      <header class="chat-head">
+        <h2 id="chat-title">Chat</h2>
+        <span id="chat-online" class="chat-online"></span>
+        <button type="button" class="chat-close" id="chat-close" aria-label="Close chat">×</button>
+      </header>
+      <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Chat messages"></div>
+      <button type="button" id="chat-jump" class="chat-jump" hidden>New messages</button>
+      <p id="chat-status" class="chat-status" role="status" hidden></p>
+      <form id="chat-form" class="chat-form" hidden>
+        <label for="chat-input" class="visually-hidden">Message</label>
+        <input id="chat-input" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Message the grid…" />
+        <button type="submit" id="chat-send" class="chat-send">Send</button>
+      </form>
+      <div class="chat-signin-wrap">
+        <button type="button" id="chat-signin" class="chat-signin">Sign in to chat</button>
+      </div>
+    </aside>
     <p class="disclaimer">
       Unofficial fan project, not affiliated with Formula 1.
       Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Standings: <a href="https://jolpi.ca" target="_blank" rel="noopener">Jolpica</a>.
@@ -136,5 +157,6 @@
   </div>
   <script type="module" src="./app.js"></script>
   <script type="module" src="./auth.js"></script>
+  <script type="module" src="./chat.js"></script>
 </body>
 </html>

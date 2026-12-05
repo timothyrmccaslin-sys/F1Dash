@@ -1,6 +1,7 @@
 // F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
 // stream, fanned out to browser WebSockets through a Durable Object.
 import { handleAuth } from "./auth.js";
+import { ChatRoom, handleChat, roomFromStatus } from "./chat.js";
 import { OpenF1Feed, selfTest, OF1_API } from "./openf1.js";
 import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession, isSessionLive, shouldConnect, refineStatus, WARMUP_MS } from "./core.js";
 const SIMS = new Map(); // simulator recordings by name, fetched on first use (keeps the Worker bundle small)
@@ -69,12 +70,15 @@ async function liveStatus() {
   }
   const s = session ? {
     key: session.Key, type: session.Type, name: session.Name, meeting: session.Meeting?.Name,
+    meetingKey: session.Meeting?.Key,
     circuitKey: session.Meeting?.Circuit?.Key, circuit: session.Meeting?.Circuit?.ShortName,
     start: session.StartDate, end: session.EndDate, gmtOffset: session.GmtOffset, status: session.SessionStatus,
   } : null;
   const live = isSessionLive(s, now, { next, streaming });
   const connect = shouldConnect(s, now, { next, live, streaming });
-  return { live, connect, streaming, session: s, next, scheduleSource: next ? source : null, checkedAt: new Date(now).toISOString() };
+  const status = { live, connect, streaming, session: s, next, scheduleSource: next ? source : null, checkedAt: new Date(now).toISOString() };
+  status.chatRoom = roomFromStatus(status, now);
+  return status;
 }
 function fromSportstimes(r) {
   const S = r.sessions || {};
@@ -177,10 +181,11 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/auth/")) return handleAuth(req, env, { allowedOrigin });
+    if (url.pathname === "/chat" || url.pathname.startsWith("/chat/")) return handleChat(req, env, { allowedOrigin, statusFn: liveStatus });
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/standings", "/auth/config", "/auth/google", "/auth/claim", "/auth/me", "/auth/logout"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/standings", "/auth/config", "/auth/google", "/auth/claim", "/auth/ws-ticket", "/auth/me", "/auth/logout", "/chat", "/chat/ws"] });
     if (url.pathname === "/status") {
       const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       const fromHub = await hub.fetch("https://hub/status").then((r) => r.json()).catch(() => null);
@@ -225,6 +230,8 @@ export default {
     return json(req, env, { error: "not found" }, 404);
   },
 };
+
+export { ChatRoom };
 
 export class LiveHub {
   constructor(ctx, env) {

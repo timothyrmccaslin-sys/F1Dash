@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the JavaScript for the Cloudflare MCP `execute` tool (or any `cloudflare.request` runner) that
 // uploads the f1dash-live Worker as plain ES modules (no bundler) and keeps the OPENF1_* secrets:
-//   node tools/make-deploy.mjs [--client-id <id>.apps.googleusercontent.com] [--d1 <database id>] > /tmp/deploy.js
+//   node tools/make-deploy.mjs [--client-id <id>.apps.googleusercontent.com] [--d1 <database id>] [--migrate-chat] > /tmp/deploy.js
 // The Google client ID is public (it is also shipped to browsers); it is NOT a secret. No secrets belong here.
 import { readFileSync, readdirSync } from "node:fs";
 const arg = (n, d = "") => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -12,12 +12,17 @@ const dir = new URL("../src/", import.meta.url);
 const modules = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(new URL(f, dir), "utf8")]));
 const bindings = [
   { type: "durable_object_namespace", name: "HUB", class_name: "LiveHub" },
+  { type: "durable_object_namespace", name: "CHAT", class_name: "ChatRoom" },
   { type: "plain_text", name: "ALLOWED_ORIGINS", text: "https://timothyrmccaslin-sys.github.io" },
   { type: "plain_text", name: "ALLOW_LOCALHOST", text: "0" },
   { type: "d1", name: "DB", id: d1 },
 ];
 if (clientId) bindings.push({ type: "plain_text", name: "GOOGLE_CLIENT_ID", text: clientId });
 const metadata = { main_module: "index.js", compatibility_date: "2026-11-01", bindings, keep_bindings: ["secret_text"], observability: { enabled: true } };
+// First deploy of ChatRoom must tell the API about the new sqlite class. Do not resend after it has been applied.
+if (process.argv.includes("--migrate-chat")) {
+  metadata.migrations = [{ tag: "v2", new_sqlite_classes: ["ChatRoom"] }];
+}
 process.stdout.write(`async () => {
   const modules = ${JSON.stringify(modules)};
   const metadata = ${JSON.stringify(metadata)};
