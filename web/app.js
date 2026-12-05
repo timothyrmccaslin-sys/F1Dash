@@ -917,7 +917,7 @@ function pickEvent(scene, caution) {
     const key = `${cheq.Message || "CHEQUERED"}|${cheq.Lap || scene.lap || ""}`;
     if (flagMem.cheqKey !== key) {
       flagMem.cheqKey = key;
-      const ev = { kind: "chequered", sub: scene.race ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
+      const ev = { kind: "chequered", sub: isRaceSession(scene) ? "RACE FINISHED" : "SESSION COMPLETE", detail: "", lap: flagLapLine(scene) };
       flagMem.event = ev;
       flagMem.eventUntil = now + FLAG_EVENT_MS.chequered;
       return ev;
