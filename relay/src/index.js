@@ -1,7 +1,7 @@
 // F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
 // stream, fanned out to browser WebSockets through a Durable Object.
 import { OpenF1Feed, selfTest, OF1_API } from "./openf1.js";
-import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession } from "./core.js";
+import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession, isSessionLive, shouldConnect, refineStatus, WARMUP_MS } from "./core.js";
 const SIMS = new Map(); // simulator recordings by name, fetched on first use (keeps the Worker bundle small)
 const SIM_NAMES = ["silverstone-2024", "yas-2025"];
 async function loadSim(env, name) {
@@ -35,6 +35,9 @@ function cors(req, env, extra = {}) {
   return h;
 }
 const json = (req, env, body, status = 200) => new Response(JSON.stringify(body), { status, headers: cors(req, env) });
+// Bump this name when a deploy must take effect immediately: existing WebSockets keep the
+// previous Durable Object isolate (and its OpenF1 connection) alive on the old code.
+const HUB_NAME = "live-v2";
 
 async function getJSON(url, ttl) {
   const r = await fetch(url, { headers: { "User-Agent": UA }, cf: { cacheTtl: ttl, cacheEverything: true } });
@@ -68,7 +71,9 @@ async function liveStatus() {
     circuitKey: session.Meeting?.Circuit?.Key, circuit: session.Meeting?.Circuit?.ShortName,
     start: session.StartDate, end: session.EndDate, gmtOffset: session.GmtOffset, status: session.SessionStatus,
   } : null;
-  return { live: streaming === "Available", streaming, session: s, next, scheduleSource: next ? source : null, checkedAt: new Date(now).toISOString() };
+  const live = isSessionLive(s, now, { next, streaming });
+  const connect = shouldConnect(s, now, { next, live, streaming });
+  return { live, connect, streaming, session: s, next, scheduleSource: next ? source : null, checkedAt: new Date(now).toISOString() };
 }
 function fromSportstimes(r) {
   const S = r.sessions || {};
@@ -139,28 +144,32 @@ export default {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
     if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1"] });
-    if (url.pathname === "/status") return json(req, env, await liveStatus());
+    if (url.pathname === "/status") {
+      const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
+      const fromHub = await hub.fetch("https://hub/status").then((r) => r.json()).catch(() => null);
+      return json(req, env, fromHub || await liveStatus());
+    }
     if (url.pathname === "/health") {
-      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       const h = await hub.fetch("https://hub/health").then((r) => r.json()).catch((e) => ({ error: String(e) }));
       const st = await liveStatus().catch((e) => ({ error: String(e) }));
       return json(req, env, { ok: true, worker: "f1dash-live", hub: h, status: st });
     }
     if (url.pathname === "/probe") {
       // rate-limited through the hub so the edge doesn't hammer F1
-      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       return new Response(await hub.fetch("https://hub/probe").then((r) => r.text()), { headers: cors(req, env) });
     }
     if (url.pathname === "/openf1") {
       // OpenF1 login/broker self-test, rate-limited through the hub; reports status only, never credentials or tokens
-      const hub = env.HUB.get(env.HUB.idFromName("live"));
+      const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       return new Response(await hub.fetch("https://hub/openf1").then((r) => r.text()), { headers: cors(req, env) });
     }
     if (url.pathname === "/ws") {
       if (req.headers.get("Upgrade") !== "websocket") return json(req, env, { error: "expected websocket" }, 426);
       if (!allowedOrigin(req.headers.get("Origin"), env)) return new Response("origin not allowed", { status: 403 });
       const sim = url.searchParams.get("sim");
-      const id = sim ? env.HUB.newUniqueId() : env.HUB.idFromName("live");
+      const id = sim ? env.HUB.newUniqueId() : env.HUB.idFromName(HUB_NAME);
       return env.HUB.get(id).fetch(req);
     }
     return json(req, env, { error: "not found" }, 404);
@@ -195,18 +204,39 @@ export class LiveHub {
 
   async getStatus(force = false) {
     if (force || !this.status || Date.now() - this.statusAt > STATUS_TTL) {
-      try { this.status = await liveStatus(); this.statusAt = Date.now(); } catch (e) { this.status ||= { live: false, error: String(e) }; }
+      try { this.status = await liveStatus(); this.statusAt = Date.now(); } catch (e) { this.status ||= { live: false, connect: false, error: String(e) }; }
     }
-    return this.status;
+    return refineStatus(this.status, this.state);
+  }
+
+  dropUpstream(why) {
+    if (this.up) { try { this.up.close(1000, why || "close"); } catch {} }
+    this.up = null; this.upState = "idle"; this.state = {};
+    this.of1.stop();
+  }
+
+  nextAlarmMs(st) {
+    if (st.live || st.connect) return PING_MS;
+    const t = Date.parse(st.next?.start);
+    if (Number.isFinite(t)) {
+      const until = t - WARMUP_MS - Date.now();
+      if (until > 0) return Math.max(15_000, Math.min(5 * 60_000, until));
+    }
+    return 5 * 60_000;
   }
 
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") {
+    if (url.pathname === "/health" || url.pathname === "/status") {
+      const st = await this.getStatus();
+      if (!st.connect && (this.up || this.of1.state === "open" || this.of1.state === "connecting" || this.of1.state === "auth")) {
+        this.dropUpstream("session ended");
+      }
+      if (url.pathname === "/status") return Response.json(st);
       return Response.json({
         clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
         lastMessage: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, messages: this.msgCount, topics: this.topicsSeen,
-        openf1: this.of1.stats(),
+        openf1: this.of1.stats(), live: st.live, connect: st.connect,
       });
     }
     if (url.pathname === "/probe") {
@@ -233,14 +263,13 @@ export class LiveHub {
   async joinLive(ws) {
     const st = await this.getStatus();
     this.noClientsSince = 0;
-    const live = st.live || this.upState === "open";
-    this.send(ws, { type: "hello", mode: live ? "live" : "offline", status: st, now: Date.now() });
-    if (this.upState === "open" && Object.keys(this.state).length) {
+    this.send(ws, { type: "hello", mode: st.live ? "live" : "offline", status: st, now: Date.now() });
+    if (st.live && this.upState === "open" && Object.keys(this.state).length) {
       this.send(ws, { type: "snap", clock: Date.now(), state: this.state });
-    } else if (live && this.upState !== "connecting") {
+    } else if (st.connect && this.upState !== "connecting" && this.upState !== "open") {
       this.connectUpstream();
     }
-    await this.ensureAlarm(live ? PING_MS : 5 * 60_000);
+    await this.ensureAlarm(this.nextAlarmMs(st));
   }
 
   async connectUpstream() {
@@ -290,7 +319,7 @@ export class LiveHub {
         this.state[topic] = data;
       }
       this.msgCount++;
-      this.broadcast({ type: "snap", clock: Date.now(), state: this.state });
+      await this.publishSession(true);
       return;
     }
     if (f.type === 1 && f.target === "feed" && Array.isArray(f.arguments)) {
@@ -309,6 +338,22 @@ export class LiveHub {
       }
       this.state[topic] = merge(this.state[topic] ?? (Array.isArray(data) ? [] : {}), data);
       this.broadcast({ type: "d", clock: Date.now(), items: [[topic, data]] });
+      if (topic === "SessionStatus" || topic === "SessionInfo") await this.publishSession(false);
+    }
+  }
+
+  /** Recompute live from the feed SessionStatus and tell browsers; drop the upstream once the session is over. */
+  async publishSession(fromSnap) {
+    const wasLive = this._wasLive;
+    const st = await this.getStatus(true);
+    this._wasLive = st.live;
+    if (st.live) {
+      if (fromSnap || !wasLive) this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
+      // snapshot on subscribe, and once more when we first go live so warmup clients have state
+      if (fromSnap || (!wasLive && Object.keys(this.state).length)) this.broadcast({ type: "snap", clock: Date.now(), state: this.state });
+    } else {
+      this.broadcast({ type: "status", status: st, now: Date.now() });
+      if (!st.connect) this.dropUpstream("session ended");
     }
   }
 
@@ -333,23 +378,24 @@ export class LiveHub {
       return;
     }
     this.noClientsSince = 0;
+    const st = await this.getStatus(true);
+    if (!st.connect) {
+      if (this.up || this.of1.state === "open") this.dropUpstream("session ended");
+      this.broadcast({ type: "status", status: st, now: Date.now() });
+      await this.ctx.storage.setAlarm(Date.now() + this.nextAlarmMs(st));
+      return;
+    }
     if (this.upState === "open" && this.up) {
       try { this.up.send(JSON.stringify({ type: 6 }) + RS); } catch {}
       if (Date.now() - this.lastMsg > 90_000) { try { this.up.close(1000, "stale"); } catch {} this.up = null; this.upState = "closed"; }
-      await this.of1.tick().catch(() => {});
+      this.of1.tick().catch(() => {});
       await this.ctx.storage.setAlarm(Date.now() + PING_MS);
       return;
     }
-    const st = await this.getStatus(true);
-    if (st.live) {
-      this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
-      await this.connectUpstream();
-      await this.ctx.storage.setAlarm(Date.now() + PING_MS);
-    } else {
-      this.of1.stop();
-      this.broadcast({ type: "status", status: st, now: Date.now() });
-      await this.ctx.storage.setAlarm(Date.now() + 5 * 60_000);
-    }
+    if (st.live) this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
+    else this.broadcast({ type: "status", status: st, now: Date.now() });
+    await this.connectUpstream();
+    await this.ctx.storage.setAlarm(Date.now() + PING_MS);
   }
 
   webSocketMessage(ws, msg) {

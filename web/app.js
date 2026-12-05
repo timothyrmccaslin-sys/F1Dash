@@ -1049,6 +1049,40 @@ function fmtNext(n) {
   const when = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   return `${n.event.replace("Grand Prix", "GP")} · ${n.session} · ${when}`;
 }
+/** Time remaining until `endMs`, using Temporal when present and Intl.DurationFormat when present. */
+function remainingDuration(endMs) {
+  if (typeof Temporal !== "undefined") {
+    try {
+      const now = Temporal.Now.zonedDateTimeISO();
+      const end = Temporal.Instant.fromEpochMilliseconds(endMs).toZonedDateTimeISO(now.timeZoneId);
+      const d = now.until(end, { largestUnit: "hour", smallestUnit: "minute" });
+      return d.sign > 0 ? d : null;
+    } catch { /* fall through to Date */ }
+  }
+  const ms = endMs - Date.now();
+  if (ms <= 0) return null;
+  return { hours: Math.floor(ms / 3600e3), minutes: Math.max(0, Math.floor((ms % 3600e3) / 60e3)), sign: 1 };
+}
+function fmtRemain(endMs) {
+  const d = remainingDuration(endMs);
+  if (!d) return "";
+  if (typeof Intl !== "undefined" && Intl.DurationFormat) {
+    try {
+      const parts = d.hours ? { hours: d.hours, minutes: d.minutes } : { minutes: Math.max(1, d.minutes) };
+      return new Intl.DurationFormat(undefined, { style: "narrow" }).format(parts);
+    } catch { /* fall through */ }
+  }
+  return d.hours ? `${d.hours}h ${d.minutes}m` : `${Math.max(1, d.minutes)}m`;
+}
+function nextPollMs() {
+  if (live.available) return 60_000;
+  const start = Date.parse(live.status?.next?.start);
+  if (!Number.isFinite(start)) return 5 * 60_000;
+  const dt = start - Date.now();
+  if (dt < 20 * 60_000) return 15_000;  // warmup and just after the scheduled start
+  if (dt < 6 * 3600e3) return 60_000;
+  return 5 * 60_000;
+}
 function liveUi() {
   const b = $("live-btn"), note = $("live-note");
   const on = live.mode === "live";
@@ -1059,12 +1093,32 @@ function liveUi() {
   let msg = "";
   if (on) msg = (SIM ? "Simulated live feed through the relay" : "Live timing from F1") + (live.gps && live.engine?.posLive() ? " · car positions from OpenF1" : "");
   else if (live.available) msg = "A session is live: tap LIVE to follow it";
-  else if (live.status) msg = `No live session${live.status.next ? ` — next: ${fmtNext(live.status.next)}` : ""}`;
-  else msg = "Live timing relay unreachable";
+  else if (live.status) {
+    const sess = live.status.session;
+    const ended = sess && /finalis|finish|ended|ends/i.test(sess.status || "");
+    const nxt = live.status.next;
+    const remain = nxt ? fmtRemain(Date.parse(nxt.start)) : "";
+    const endedBit = ended ? `${sess.name || "Session"} ended` : "No live session";
+    if (remain) msg = `${endedBit}. Up next: ${nxt.session} in ${remain}`;
+    else if (nxt) msg = `${endedBit} — next: ${fmtNext(nxt)}`;
+    else msg = endedBit;
+  } else msg = "Live timing relay unreachable";
   b.title = msg;
-  note.textContent = msg;
+  // Keep a machine-readable <time> for the next session start (local countdown is the visible text)
+  const nxt = !on && live.status?.next, startMs = nxt ? Date.parse(nxt.start) : NaN;
+  if (nxt && Number.isFinite(startMs) && startMs > Date.now()) {
+    const label = document.createTextNode(msg.replace(/\. Up next:.*$/, ". Up next: "));
+    const time = document.createElement("time");
+    time.dateTime = new Date(startMs).toISOString();
+    time.textContent = `${nxt.session} in ${fmtRemain(startMs)}`;
+    note.replaceChildren(label, time);
+  } else note.textContent = msg;
   note.hidden = on || !msg;
   document.body.classList.toggle("is-live", on);
+  clearTimeout(live.uiTimer);
+  if (!on && nxt && Number.isFinite(startMs) && startMs > Date.now() && !document.hidden) {
+    live.uiTimer = setTimeout(liveUi, startMs - Date.now() < 3600e3 ? 15_000 : 30_000);
+  }
 }
 async function pollStatus() {
   clearTimeout(live.pollTimer);
@@ -1073,11 +1127,11 @@ async function pollStatus() {
       live.status = await live.feed.status();
       live.available = !!live.status.live;
     } catch { live.status = null; live.available = false; }
-    if (live.available && !live.feed.ws && live.wantLive) live.feed.open();
+    if ((live.available || live.status?.connect) && !live.feed.ws && live.wantLive) live.feed.open();
     if (!live.available && live.mode === "live") exitLive();
   }
   liveUi();
-  live.pollTimer = setTimeout(pollStatus, live.available ? 60_000 : 5 * 60_000);
+  live.pollTimer = setTimeout(pollStatus, nextPollMs());
 }
 function swapIn(b) {
   state.engine = b.engine;
@@ -1154,14 +1208,17 @@ function exitLive() {
 function onLiveMessage(m) {
   if (m.type === "hello") {
     live.status = m.status; live.available = m.mode === "live" || m.mode === "sim";
+    if (!live.available && live.mode === "live" && !SIM) exitLive();
     liveUi();
   } else if (m.type === "status") {
-    live.status = m.status; liveUi();
+    live.status = m.status; live.available = !!m.status?.live;
+    if (!live.available && live.mode === "live" && !SIM) exitLive();
+    liveUi();
   } else if (m.type === "snap") {
     live.snapClock = m.clock;
     live.lastSnap = m.state;
     if (live.mode === "live" && live.engine) live.engine.snapshot(m.state, m.clock);
-    else if (live.wantLive) enterLive(m.state);
+    else if (live.wantLive && live.available) enterLive(m.state);
   } else if (m.type === "d" && live.engine) {
     live.engine.delta(m.items, m.clock);
     if (m.items.some((i) => i[0] === "DriverList") && live.mode === "live") {
@@ -1244,6 +1301,10 @@ function bindLive() {
     else if (!live.feed.ws) live.feed.open();
   });
   if (SIM) live.feed.open();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(live.uiTimer);
+    else liveUi();
+  });
   pollStatus();
 }
 

@@ -101,3 +101,66 @@ export function nextSession(races, nowMs) {
   // a session counts as "next" until ~2.5 h after its start
   return list.find((s) => Date.parse(s.start) + 2.5 * 3600e3 > nowMs) || null;
 }
+
+
+/** SessionStatus values that mean the session is in progress (including a mid-session stop). */
+export const LIVE_STATUSES = new Set(["Started", "Aborted", "Suspended"]);
+/** SessionStatus values that mean the session is over. F1 uses British "Finalised". */
+export const ENDED_STATUSES = new Set(["Finished", "Finalised", "Finalized", "Ends", "Ended"]);
+export const WARMUP_MS = 15 * 60_000;   // open upstream this long before a scheduled start
+export const OVERRUN_MS = 30 * 60_000;  // keep a Started/unknown session live this long after EndDate
+
+export function parseGmtMs(off) {
+  const m = /^(-)?(\d+):(\d+)/.exec(off || "0:0");
+  return m ? (m[1] ? -1 : 1) * (Number(m[2]) * 3600e3 + Number(m[3]) * 60e3) : 0;
+}
+/** F1 StartDate/EndDate are local wall-clock times; convert to UTC ms. ISO strings with a zone are used as-is. */
+export function sessionUtcMs(isoLocal, gmtOffset) {
+  if (!isoLocal) return NaN;
+  if (/[zZ]$|[+-]\d{2}:\d{2}(:\d{2})?$/.test(isoLocal)) return Date.parse(isoLocal);
+  const t = Date.parse(isoLocal + "Z");
+  return Number.isFinite(t) ? t - parseGmtMs(gmtOffset) : NaN;
+}
+
+function nextStartMs(next) { return next?.start ? Date.parse(next.start) : NaN; }
+
+/**
+ * Is a session actually running? The live SignalR SessionStatus wins over the static
+ * SessionInfo file (which has lagged at "Inactive" during a running session).
+ * Ended statuses are never live, even if F1 leaves StreamingStatus = Available.
+ * Inactive/unknown is live only inside the scheduled window (start … end+overrun).
+ * If SessionInfo still describes a finished session after the next one is due, the
+ * next session's window is used so we don't miss the start.
+ */
+export function isSessionLive(session, now, { feedStatus, next, streaming } = {}) {
+  const status = feedStatus || session?.status || "";
+  if (LIVE_STATUSES.has(status)) return true;
+  const nextStart = nextStartMs(next);
+  const nextDue = Number.isFinite(nextStart) && now >= nextStart && now <= nextStart + 3 * 3600e3;
+  if (ENDED_STATUSES.has(status)) return nextDue;
+  if (streaming && streaming !== "Available" && streaming !== "Unknown") return false;
+  const start = sessionUtcMs(session?.start, session?.gmtOffset);
+  const end = sessionUtcMs(session?.end, session?.gmtOffset);
+  if (Number.isFinite(start) && now >= start && now <= (Number.isFinite(end) ? end + OVERRUN_MS : start + 3 * 3600e3)) return true;
+  return nextDue;
+}
+
+/** Open SignalR + OpenF1 when a session is live, or starting ~15 minutes before the next/current start. */
+export function shouldConnect(session, now, { feedStatus, next, live, streaming } = {}) {
+  if (live ?? isSessionLive(session, now, { feedStatus, next, streaming })) return true;
+  const start = sessionUtcMs(session?.start, session?.gmtOffset);
+  const end = sessionUtcMs(session?.end, session?.gmtOffset);
+  if (Number.isFinite(start) && !ENDED_STATUSES.has(feedStatus || session?.status || "") && now >= start - WARMUP_MS && now <= (Number.isFinite(end) ? end + OVERRUN_MS : start + 3 * 3600e3)) return true;
+  const nextStart = nextStartMs(next);
+  return Number.isFinite(nextStart) && now >= nextStart - WARMUP_MS && now <= nextStart + 3 * 3600e3;
+}
+
+/** Overlay the live feed's SessionStatus (when we have it) onto a /status payload. */
+export function refineStatus(st, feedState, now = Date.now()) {
+  if (!st) return { live: false, connect: false, now };
+  const feedStatus = feedState?.SessionStatus?.Status || feedState?.SessionInfo?.SessionStatus;
+  const session = st.session ? { ...st.session, ...(feedStatus ? { status: feedStatus } : {}) } : st.session;
+  const live = isSessionLive(session, now, { feedStatus, next: st.next, streaming: st.streaming });
+  const connect = shouldConnect(session, now, { feedStatus, next: st.next, live, streaming: st.streaming });
+  return { ...st, session, live, connect };
+}
