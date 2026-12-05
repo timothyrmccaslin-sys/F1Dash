@@ -30,12 +30,13 @@ export function saveQualityMode(mode) {
  * Backing-store pixels per CSS pixel.
  *  auto / high: the device pixel ratio, capped at 2 (phones with 3x stay at 2x).
  *  max: supersample 1.5x past native (up to 3x), downsampled by the browser.
- * `scale` (0..1) is the governor's reduction; the result never goes below 1.
+ * `scale` (0..1) is the governor's reduction and now applies to every mode,
+ *  so High and Max can fall back when frames are badly missed. Never below 1.
  */
 export function renderDpr({ native = 1, cssW = 1, cssH = 1, mode = "auto", scale = 1 }) {
   native = Math.max(1, native || 1);
   let d = mode === "max" ? Math.min(3, native * 1.5) : Math.min(2, native);
-  d = Math.max(1, d * (mode === "auto" ? scale : 1));
+  d = Math.max(1, d * (scale || 1));
   const area = Math.max(1, cssW * cssH);
   if (area * d * d > MAX_PIXELS) d = Math.max(1, Math.sqrt(MAX_PIXELS / area));
   return d;
@@ -54,8 +55,10 @@ export class QualityGovernor {
     this.t0 = 0; this.n = 0; this.bad = 0; this.good = 0;
   }
 
-  /** Call once per animation frame. Returns the current scale (1 = native). */
-  frame(ts, native = 1) {
+  /** Call once per animation frame. Returns the current scale (1 = native).
+   *  `hold` is for High/Max: only step down when fps stays under 30 for
+   *  several seconds, then recover above 45. Auto keeps the tighter rule. */
+  frame(ts, native = 1, { hold = false } = {}) {
     if (!this.t0) { this.t0 = ts; this.n = 0; return this.scale; }
     this.n++;
     const span = ts - this.t0;
@@ -68,7 +71,8 @@ export class QualityGovernor {
     // best rate we have seen lately; only a shortfall against it, or an absolute
     // crawl, counts as a missed frame.
     this.best = Math.max(Math.min(fps, 125), this.best * 0.85);
-    const floor = Math.max(24, this.best * 0.6);
+    const floor = hold ? 30 : Math.max(24, this.best * 0.6);
+    const rise = hold ? 45 : Math.max(24, this.best * 0.9);
     const minScale = 1 / Math.max(1, Math.min(2, native));
     if (fps < floor && this.scale > minScale + 1e-6) {
       this.good = 0;
@@ -77,7 +81,7 @@ export class QualityGovernor {
         this.bad = 0;
         if (ts - this.lastRise < 40000) this.hold = Math.min(40, this.hold * 2);
       }
-    } else if (fps >= Math.max(24, this.best * 0.9) && this.scale < 1) {
+    } else if (fps >= rise && this.scale < 1) {
       this.bad = 0;
       if (++this.good >= this.hold) {
         this.scale = Math.min(1, this.scale + STEP);

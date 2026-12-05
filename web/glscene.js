@@ -537,9 +537,12 @@ export class GLScene {
   static create(tv) {
     try {
       const SOFTWARE_HINT = softwareGL();
-      const canvas = document.createElement("canvas");
-      const gl = canvas.getContext("webgl2", { antialias: !SOFTWARE_HINT, premultipliedAlpha: true, preserveDrawingBuffer: true, alpha: true });
+      // Prefer the on-page overlay canvas so the scene is composited by the
+      // browser, not copied into the 2D map every frame (a costly sync on iPad).
+      const canvas = (typeof document !== "undefined" && document.getElementById("map-gl")) || document.createElement("canvas");
+      const gl = canvas.getContext("webgl2", { antialias: !SOFTWARE_HINT, premultipliedAlpha: true, preserveDrawingBuffer: false, alpha: true });
       if (!gl) return null;
+      canvas.hidden = false;
       const sc = new GLScene(canvas, gl, tv);
       sc._software = SOFTWARE_HINT;
       return sc;
@@ -1206,6 +1209,8 @@ export class GLScene {
     // composite to the canvas
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, T.w, T.h);
+    gl.clearColor(0.043, 0.047, 0.063, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     const pc = this.pTiltComp;
     gl.useProgram(pc.p);
     tex(0, t.scene);
@@ -1329,6 +1334,12 @@ export class GLScene {
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.BLEND);
+    // #0b0c10 — same fill the 2D map used to paint before the (now removed)
+    // WebGL-to-2D copy, so transparent edges of the bake don't show through.
+    if (!tiltBand) {
+      gl.clearColor(0.043, 0.047, 0.063, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     gl.useProgram(this.pBlit.p);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tStatic);

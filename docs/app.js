@@ -244,6 +244,7 @@ function render() {
   }
   ctx.clearRect(0, 0, w, h);
   if (state.view === "circle") {
+    syncMapStack(w, h, false);
     drawCircle(ctx, canvas, scene);
   } else {
     if (!state.trackView) {
@@ -251,11 +252,23 @@ function render() {
       updateInset();
       state.trackView.setTilted(state.tilt3d);
     }
+    syncMapStack(w, h, !!state.trackView.gls);
     state.trackView.draw(ctx, canvas, scene, {
       driverByN: state.driverByN,
       selected: state.engine.selected(),
       contrastText,
     });
+  }
+}
+
+/** Keep the WebGL scene and car overlays the same backing size as the 2D map.
+ *  Hidden in the circle view, or when WebGL is unavailable. */
+function syncMapStack(w, h, on) {
+  for (const id of ["map-gl", "map-cars", "map-labels"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !on;
+    if (on && (el.width !== w || el.height !== h)) { el.width = w; el.height = h; }
   }
 }
 
@@ -1463,12 +1476,12 @@ function loop(ts) {
 
 // Map resolution. Auto renders at the screen's native pixel density (capped at
 // 2x) and only steps down after frames are missed for several seconds in a row,
-// then climbs back (see quality.js). High pins native; Max supersamples.
+// then climbs back (see quality.js). High and Max start sharper, but now also
+// fall back when fps stays under ~30 for several seconds, then recover.
 const quality = { mode: loadQualityMode(), gov: new QualityGovernor() };
 function adaptQuality(ts) {
-  if (quality.mode !== "auto") return;
   if (document.hidden) { quality.gov.reset(); return; }
-  quality.gov.frame(ts, window.devicePixelRatio || 1);
+  quality.gov.frame(ts, window.devicePixelRatio || 1, { hold: quality.mode !== "auto" });
 }
 
 function bindQuality() {

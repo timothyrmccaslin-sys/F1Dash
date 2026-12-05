@@ -124,7 +124,10 @@
     </aside>
 
     <main class="stage">
+      <canvas id="map-gl" class="map-stack" hidden aria-hidden="true"></canvas>
       <canvas id="map"></canvas>
+      <canvas id="map-cars" class="map-stack" hidden aria-hidden="true"></canvas>
+      <canvas id="map-labels" class="map-stack" hidden aria-hidden="true"></canvas>
       <div class="map-overlay">
         <div class="view-toggle" role="tablist">
           <button id="view-track" type="button" class="on" role="tab" aria-selected="true">Track</button>

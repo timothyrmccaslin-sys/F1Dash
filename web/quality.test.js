@@ -49,8 +49,32 @@ test("renderDpr: native, capped at 2, floor 1, max supersamples within a pixel b
   assert.equal(renderDpr({ native: 1, cssW: 1200, cssH: 700 }), 1);
   assert.equal(renderDpr({ native: 2, cssW: 1180, cssH: 663, scale: 0.5 }), 1);
   assert.equal(renderDpr({ native: 2, cssW: 1180, cssH: 663, scale: 0.75 }), 1.5);
-  assert.equal(renderDpr({ native: 2, cssW: 1180, cssH: 663, mode: "high", scale: 0.5 }), 2);
+  assert.equal(renderDpr({ native: 2, cssW: 1180, cssH: 663, mode: "high", scale: 0.5 }), 1);
+  assert.equal(renderDpr({ native: 2, cssW: 800, cssH: 600, mode: "max", scale: 0.5 }), 1.5);
   assert.equal(renderDpr({ native: 2, cssW: 800, cssH: 600, mode: "max" }), 3);
   const big = renderDpr({ native: 2, cssW: 1366, cssH: 900, mode: "max" });
   assert.ok(big > 2 && big < 3 && 1366 * 900 * big * big <= 9e6 + 1);
+});
+
+test("High/Max hold policy: only a sustained crawl steps down, then it recovers", () => {
+  const g = new QualityGovernor();
+  let t = run(g, 60, 10, 1000);
+  t = run(g, 36, 8, t); // above the 30 fps hold floor
+  const opt = { hold: true };
+  // re-run with hold by driving frame() ourselves
+  const h = new QualityGovernor();
+  const drive = (fps, seconds, t0) => {
+    let t = t0, end = t0 + seconds * 1000;
+    while (t < end) { h.frame(t, 2, { hold: true }); t += 1000 / fps; }
+    return t;
+  };
+  t = drive(60, 10, 1000);
+  t = drive(36, 8, t);
+  assert.equal(h.scale, 1, "36 fps is not a crawl");
+  t = drive(22, 4, t);
+  assert.equal(h.scale, 1, "a short crawl does not drop");
+  t = drive(22, 7.5, t);
+  assert.equal(h.scale, 0.75);
+  t = drive(50, 60, t);
+  assert.equal(h.scale, 1);
 });

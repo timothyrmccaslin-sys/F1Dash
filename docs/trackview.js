@@ -925,15 +925,9 @@ export class TrackView {
 
   drawStaticGL(ctx, scene) {
     const T = this.T;
-    const W = T.w, H = T.h;
-    ctx.fillStyle = "#0b0c10";
-    ctx.fillRect(0, 0, W, H);
-    const g = ctx.createRadialGradient(W * 0.5, H * 0.55, Math.min(W, H) * 0.05, W * 0.5, H * 0.5, Math.max(W, H) * 0.6);
-    g.addColorStop(0, "#15171c");
-    g.addColorStop(1, "#08090c");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    ctx.drawImage(this.gls.render(T, this, scene ? this.carGlowAlongs(scene) : null), 0, 0);
+    // Present the scene on the #map-gl overlay. Do not copy it into this
+    // 2D canvas — that readback is what tanked iPad Safari.
+    this.gls.render(T, this, scene ? this.carGlowAlongs(scene) : null);
     // start / finish chequer on the raised ribbon
     const o = this.track.outline;
     const a = o[0], b = o[1];
@@ -1295,15 +1289,11 @@ export class TrackView {
     return st;
   }
 
-  /** The instanced WebGL hologram renderer, sharing the scene's context. */
+  /** Instanced hologram renderer on its own overlay canvas (#map-cars). */
   holoRenderer() {
-    const gl = this.gls?.gl || null;
-    if (this._holoFor === gl) return this._holoGL; // also caches a failure
-    this._holoFor = gl;
+    if (this._holoGL !== undefined) return this._holoGL;
     this._holoGL = null;
-    if (this.gls?.gl) {
-      try { this._holoGL = new HoloGL(this.gls.gl, this.gls.canvas); } catch (e) { console.warn("F1Dash: hologram cars on 2D", e); }
-    }
+    try { this._holoGL = HoloGL.create(document.getElementById("map-cars")); } catch (e) { console.warn("F1Dash: hologram cars on 2D", e); }
     return this._holoGL;
   }
 
@@ -1384,12 +1374,12 @@ export class TrackView {
       g.addColorStop(1, `${t}${al.toFixed(3)})`);
       return g;
     };
-    ctx.globalCompositeOperation = "lighter";
-    ctx.lineWidth = 2.4 * u;
-    ctx.strokeStyle = grad(pr.nose, pr.tail, 0.24 * a);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineWidth = 2.2 * u;
+    ctx.strokeStyle = grad(pr.nose, pr.tail, 0.35 * a);
     ctx.stroke(path);
-    ctx.lineWidth = 0.8 * u;
-    ctx.strokeStyle = grad(pr.noseCore, pr.tailCore, 0.92 * a);
+    ctx.lineWidth = 0.9 * u;
+    ctx.strokeStyle = grad(pr.nose, pr.tail, 0.95 * a);
     ctx.stroke(path);
     if (scanX > -1.1) {
       const scan = new Path2D();
@@ -1400,11 +1390,10 @@ export class TrackView {
       }
       if (any) {
         ctx.lineWidth = 1.1 * u;
-        ctx.strokeStyle = `rgba(255,255,255,${(0.55 * a).toFixed(3)})`;
+        ctx.strokeStyle = grad(pr.nose, pr.tail, 0.7 * a);
         ctx.stroke(scan);
       }
     }
-    ctx.globalCompositeOperation = "source-over";
   }
 
   /**
@@ -1484,26 +1473,24 @@ export class TrackView {
         labels.push([c.down > 0 ? `${d.tla} +${c.down}` : d.tla, x, Math.min(y - Ro * sq, this._holoTop) - 3 * T.dpr, st.vis]);
       }
     }
-    // All WebGL holograms in one instanced draw, added onto the map. Only
-    // the cars' bounding box is copied back.
-    const holo = this._holoN ? this.holoRenderer() : null;
-    if (holo) {
-      const cv = holo.render(T.w, T.h, this._holoInst, this._holoN);
-      const bb = this._holoBB;
-      const x0 = Math.max(0, Math.floor(bb[0])), y0 = Math.max(0, Math.floor(bb[1]));
-      const x1 = Math.min(T.w, Math.ceil(bb[2])), y1 = Math.min(T.h, Math.ceil(bb[3]));
-      if (x1 > x0 && y1 > y0) {
-        ctx.globalCompositeOperation = "lighter";
-        ctx.drawImage(cv, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
-        ctx.globalCompositeOperation = "source-over";
-      }
+    // Present holograms on the #map-cars overlay (stacked above the rings).
+    // Nothing is copied back into this 2D canvas.
+    const holo = this.holoRenderer();
+    if (holo) holo.render(T.w, T.h, this._holoInst, this._holoN);
+    const lab = typeof document !== "undefined" && document.getElementById("map-labels");
+    const lx = lab ? lab.getContext("2d") : ctx;
+    if (lab) {
+      if (lab.width !== T.w || lab.height !== T.h) { lab.width = T.w; lab.height = T.h; }
+      lx.clearRect(0, 0, T.w, T.h);
     }
-    for (const [label, lx, ly, vis] of labels) {
-      ctx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.fillStyle = `rgba(255,255,255,${(0.95 * vis).toFixed(3)})`;
-      ctx.fillText(label, lx, ly);
+    if (labels.length) {
+      lx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
+      lx.textAlign = "center";
+      lx.textBaseline = "bottom";
+      for (const [label, x, y, vis] of labels) {
+        lx.fillStyle = `rgba(255,255,255,${(0.95 * vis).toFixed(3)})`;
+        lx.fillText(label, x, y);
+      }
     }
     ctx.restore();
   }

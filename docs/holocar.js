@@ -210,16 +210,19 @@ export function holoPair(hex) {
   if (p) return p;
   const [h, s, l] = rgbToHsl(hexRgb(hex));
   const grey = s < 0.15; // e.g. Haas silver: keep it cool and neutral
-  const sat = grey ? s : Math.max(0.75, s);
-  const nose = [h - (grey ? 0 : 22), grey ? 0.2 : sat, Math.min(0.82, Math.max(0.66, l + 0.22))];
-  const tail = [h + (grey ? 0 : 4), sat, Math.min(0.62, Math.max(0.5, l))];
+  // Stay in the team hue. The nose is a little lighter, the tail a little
+  // darker; neither is lifted toward white, which was washing every car out.
+  const sat = grey ? Math.max(0.08, s) : Math.min(1, Math.max(0.82, s));
+  const mid = grey ? Math.min(0.72, Math.max(0.58, l + 0.08)) : Math.min(0.54, Math.max(0.40, l));
+  const nose = [h, sat, Math.min(grey ? 0.78 : 0.58, mid + 0.06)];
+  const tail = [h, sat, Math.max(grey ? 0.50 : 0.34, mid - 0.07)];
   p = {
     nose: hsl(...nose),
     tail: hsl(...tail),
     noseRgb: hslToRgb(...nose),
     tailRgb: hslToRgb(...tail),
-    noseCore: hsl(h - (grey ? 0 : 22), grey ? 0.15 : sat * 0.8, 0.82),
-    tailCore: hsl(h + (grey ? 0 : 4), sat * 0.9, 0.70),
+    noseCore: hsl(...nose),
+    tailCore: hsl(...tail),
   };
   pairs.set(hex, p);
   return p;
@@ -229,8 +232,8 @@ export function holoPair(hex) {
 // All cars in one instanced draw: the static buffer holds every edge as a
 // screen-space quad (4 vertices); each instance is one car's affine
 // model-to-screen basis, colours, alpha, line width and LOD edge count.
-// Lines are drawn additively into a transparent buffer with an anti-aliased
-// core and a soft bloom in the fragment shader.
+// Lines are drawn with premultiplied alpha (not additive) into a transparent
+// buffer, with an anti-aliased core and a soft team-colour bloom.
 
 const VS_HOLO = `#version 300 es
 layout(location = 0) in vec3 aA;
@@ -278,17 +281,33 @@ void main() {
   float dpx = abs(vSide);
   float coreR = vHalf * 0.4;
   float core = 1.0 - smoothstep(coreR - 0.45, coreR + 0.45, dpx);
-  float bloom = exp(-dpx * dpx / (vHalf * vHalf * 1.1));
-  vec3 coreCol = mix(vCol, vec3(1.0), 0.28);
-  vec3 c = coreCol * core * 0.92 + vCol * bloom * 0.32 + vec3(vScan * core * 0.6);
-  float a = min(1.0, core * 0.92 + bloom * 0.32);
-  o = vec4(c, a) * vAlpha;
+  float bloom = exp(-dpx * dpx / (vHalf * vHalf * 1.7));
+  // A slight lift on the core and scan, capped so packed lines stay
+  // the team colour instead of stacking to white.
+  vec3 col = vCol * (1.0 + 0.16 * core + 0.12 * vScan);
+  col = min(col, vCol * 1.22 + 0.03);
+  float a = min(1.0, core * 0.95 + bloom * 0.28) * vAlpha;
+  o = vec4(col * a, a);
 }`;
 
 /** Floats per instance in the dynamic buffer. */
 export const HOLO_STRIDE = 18;
 
 export class HoloGL {
+  /** Own WebGL2 context on the overlay canvas, so cars are never copied
+   *  back from the scene buffer. Returns null if WebGL2 is unavailable. */
+  static create(canvas) {
+    const el = canvas || (typeof document !== "undefined" && document.getElementById("map-cars")) || (typeof document !== "undefined" && document.createElement("canvas"));
+    if (!el) return null;
+    if (el._holoGL) return el._holoGL;
+    const gl = el.getContext("webgl2", { antialias: false, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    if (!gl) return null;
+    const r = new HoloGL(gl, el);
+    el._holoGL = r;
+    el.hidden = false;
+    return r;
+  }
+
   constructor(gl, canvas) {
     this.gl = gl;
     this.canvas = canvas;
@@ -346,25 +365,25 @@ export class HoloGL {
   }
 
   /**
-   * Draw `count` instances from `data` into the shared GL canvas (cleared
-   * to transparent) and return that canvas. Call only after the scene
-   * image has been copied out of it this frame.
+   * Draw `count` instances from `data` onto this overlay canvas, cleared
+   * to transparent. The canvas is already in the page, so nothing is copied.
    */
   render(w, h, data, count) {
     const gl = this.gl, c = this.canvas;
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    count = Math.min(count, this.cap);
+    count = Math.min(count || 0, this.cap);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
     gl.colorMask(true, true, true, true);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!count || !data) return c;
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.p);
     gl.uniform2f(this.uRes, w, h);
     gl.bindVertexArray(this.vao);
