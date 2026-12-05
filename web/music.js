@@ -20,7 +20,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } c
 let tracks = [];
 let order = [];          // play order (indices into tracks)
 let pos = 0;             // position in `order`
-let on = false;          // layer visible
+let showCtrl = false, showViz = false;
 let playing = false;
 let audio = null;        // <audio>
 let ctx = null, srcNode = null, gain = null, vizAn = null, bassAn = null;
@@ -59,7 +59,9 @@ function makeAudio() {
   a.crossOrigin = "anonymous";       // required for the analyser to see real samples
   a.preload = "auto";
   a.setAttribute("playsinline", "");
+  a.setAttribute("hidden", "");
   a.loop = prefs.loop === "one";
+  document.body.appendChild(a);
   // Ignore events from an element we've already swapped out.
   const L = (ev, fn) => a.addEventListener(ev, (e) => { if (a === audio) fn(e); });
   L("play", () => { playing = true; syncPlay(); });
@@ -114,6 +116,7 @@ function checkTaint(dt, bins) {
     ctx = srcNode = gain = vizAn = bassAn = null;
     viz.setAnalyser(null);
     audio.pause(); audio.removeAttribute("src"); audio.load();
+    audio.remove();
     audio = makeAudio(); audio.crossOrigin = null; audio.volume = prefs.volume;
     load(idx, t, true);
   }
@@ -303,7 +306,8 @@ function syncPlay() {
     ui.root.classList.toggle("is-playing", playing);
   }
   if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : (audio?.src ? "paused" : "none");
-  viz.setPlaying(playing && on);
+  viz.setPlaying(playing);
+  updateNowPlaying();
 }
 function renderTrack() {
   const t = cur() || tracks[prefs.idx];
@@ -339,10 +343,23 @@ function setStatus(msg) {
   if (msg && !/Buffering/.test(msg)) statusT = setTimeout(() => { ui.status.textContent = ""; }, 2600);
 }
 
+
+function updateNowPlaying() {
+  const note = $("layers-now");
+  const show = playing && !showCtrl;
+  if (note) note.hidden = !show;
+  $("layers")?.classList.toggle("has-now-playing", show);
+  const btn = $("layers-btn");
+  if (btn) {
+    if (show) btn.setAttribute("title", "Music is playing");
+    else btn.removeAttribute("title");
+  }
+}
+
 // ---------- visualizer ----------
 const viz = (() => {
   let cv = null, g = null, an = null, freq = null, wave = null, bassBuf = null;
-  let raf = 0, last = 0, drawAcc = 0, active = false, fade = 0;
+  let raf = 0, last = 0, drawAcc = 0, active = false, fade = 0, visible = false;
   let W = 0, H = 0, dpr = 1, bars = [], parts = [];
   let env = 0, peak = 0.35, prevEnv = 0, ripPos = 0, ripAmp = 0;
   const MONO = "rgb(228, 236, 248)"; // cool near-white, matches the rails
@@ -357,7 +374,7 @@ const viz = (() => {
       resize(box ? box.inlineSize : e.contentRect.width, box ? box.blockSize : e.contentRect.height);
     });
     ro.observe(cv);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else kick(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) park(); else kick(); });
     mmReduce.addEventListener?.("change", () => { seedParticles(); idle(); });
   }
   function resize(cssW, cssH) {
@@ -390,12 +407,16 @@ const viz = (() => {
     const live = active && an && !document.hidden;
     // Bass runs every frame (smooth glow); drawing may be throttled.
     updateBass(dt, live);
-    fade = live ? Math.min(1, fade + dt / 250) : Math.max(0, fade - dt / 600);
-    drawAcc += dt;
-    const step = (mmCoarse.matches || reduce()) ? 1000 / 31 : 0;
-    if (drawAcc >= step) { draw(drawAcc, live); drawAcc = 0; }
-    if (live || fade > 0 || env > 0.001) raf = requestAnimationFrame(frame);
-    else { zeroFx(); idle(); last = 0; }
+    // Canvas work only while the Visualizer layer is on. The bass envelope
+    // still runs so the track pulse follows the music with the strip hidden.
+    if (visible) {
+      fade = live ? Math.min(1, fade + dt / 250) : Math.max(0, fade - dt / 600);
+      drawAcc += dt;
+      const step = (mmCoarse.matches || reduce()) ? 1000 / 31 : 0;
+      if (drawAcc >= step) { draw(drawAcc, live); drawAcc = 0; }
+    }
+    if (live || env > 0.001 || (visible && fade > 0)) raf = requestAnimationFrame(frame);
+    else { zeroFx(); if (visible) idle(); last = 0; }
   }
   function updateBass(dt, live) {
     let level = 0;
@@ -509,39 +530,70 @@ const viz = (() => {
     g.globalCompositeOperation = "source-over";
   }
   function idle() {
-    if (!g || raf) return;
+    if (!g || raf || !visible) return;
     g.clearRect(0, 0, W, H);
-    if (!on) return;
+    if (!visible) return;
     const mid = H * 0.62;
     g.globalAlpha = 0.32;
     g.fillStyle = MONO;
     g.fillRect(0, mid, W, Math.max(1, dpr));
     g.globalAlpha = 1;
   }
-  function kick() { if (g && !raf && (active || env > 0.001 || fade > 0) && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+  function kick() {
+    if (!raf && (active || env > 0.001 || (visible && fade > 0)) && !document.hidden) {
+      last = 0; raf = requestAnimationFrame(frame);
+    }
+  }
   function zeroFx() {
     glowFx.bass = 0; glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
     env = 0; prevEnv = 0; ripAmp = 0;
   }
-  function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; zeroFx(); }
+  function park() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; }
+  function setVisible(v) {
+    visible = !!v;
+    if (!visible) {
+      fade = 0; drawAcc = 0;
+      if (g) g.clearRect(0, 0, W, H);
+    } else {
+      idle();
+    }
+    kick();
+  }
   return {
     init,
     setAnalyser(a) { an = a; freq = wave = null; edgesKey = ""; },
     setPlaying(v) { active = !!v; kick(); },
-    stop, idle,
+    setVisible, park, idle,
   };
 })();
 
 // ---------- public ----------
 let built = false;
-export function setOn(v) {
-  on = !!v;
-  const root = $("music"), cv = $("music-viz");
-  document.getElementById("app")?.classList.toggle("is-music", on);
-  if (root) root.hidden = !on;
-  if (cv) cv.hidden = !on;
-  if (on && !built) { built = true; buildUI(); viz.init(); bindMediaSession(); }
-  if (on) { loadPlaylist(); viz.idle(); }
-  else { pause(); viz.setPlaying(false); viz.stop(); }
-  syncPlay();
+function ensureBuilt() {
+  if (built) return;
+  built = true;
+  buildUI();
+  viz.init();
+  bindMediaSession();
+}
+
+// Hiding a layer never pauses playback. The AudioContext, analyser, Media
+// Session, and bass envelope stay alive for as long as the song is playing.
+export function setControls(v) {
+  showCtrl = !!v;
+  if (showCtrl) ensureBuilt();
+  const root = $("music");
+  if (root) root.hidden = !showCtrl;
+  if (showCtrl) loadPlaylist();
+  // UI exists after the first open; keep the now-playing dot in sync even
+  // when the player was built earlier and is only being hidden.
+  if (built) updateNowPlaying();
+}
+
+export function setVisualizer(v) {
+  showViz = !!v;
+  if (showViz) ensureBuilt();
+  const cv = $("music-viz");
+  if (cv) cv.hidden = !showViz;
+  if (built) viz.setVisible(showViz);
 }

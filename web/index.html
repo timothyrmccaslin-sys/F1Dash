@@ -48,7 +48,12 @@
         </button>
         <div class="layers" id="layers">
           <button id="layers-btn" class="layers-btn" type="button" popovertarget="layers-menu" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
-            <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span><span class="layers-caret" aria-hidden="true">▾</span>
+            <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span>
+            <span class="layers-now" id="layers-now" hidden>
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M5.2 2.1v8.15a2.15 2.15 0 1 0 1.4 2.03V6.05l6.2-1.55v5.85A2.15 2.15 0 1 0 14.2 12.4V2.85L5.2 5.05V2.1z"/></svg>
+              <span class="visually-hidden">Music is playing</span>
+            </span>
+            <span class="layers-caret" aria-hidden="true">▾</span>
           </button>
           <div id="layers-menu" class="layers-menu" popover="auto" role="group" aria-label="Data layers" hidden>
             <button type="button" class="layer-row refresh-row" id="refresh-menu-btn">
@@ -61,7 +66,8 @@
             <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
-            <label class="layer-row"><input type="checkbox" id="layer-music" /><span class="lr-box"></span><span class="lr-name">Music<small>Audius player + visualizer</small></span></label>
+            <label class="layer-row"><input type="checkbox" id="layer-music-controls" /><span class="lr-box"></span><span class="lr-name">Music Controls<small>Player and playlist</small></span></label>
+            <label class="layer-row"><input type="checkbox" id="layer-visualizer" /><span class="lr-box"></span><span class="lr-name">Visualizer<small>Waveform along the map</small></span></label>
           </div>
         </div>
       </div>

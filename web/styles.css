@@ -596,6 +596,19 @@ body { overflow: hidden; }
     linear-gradient(rgba(255,255,255,0.3), rgba(255,255,255,0.3)) 50% 100% / 60% 2px no-repeat;
 }
 .layers-caret { font-size: 0.7rem; color: var(--muted); }
+.layers-now {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 0.75rem; height: 0.75rem; color: var(--accent-2);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 70%, transparent));
+}
+.layers-now[hidden] { display: none !important; }
+.layers-now svg { width: 0.75rem; height: 0.75rem; display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .layers.has-now-playing .layers-now { animation: layers-now-pulse 1.4s ease-in-out infinite; }
+  @keyframes layers-now-pulse {
+    50% { opacity: 0.45; transform: scale(0.88); }
+  }
+}
 .layers.has-on .layers-btn,
 .layers:has(input:checked) .layers-btn { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .layers-menu {

@@ -4,7 +4,7 @@ import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
-import { setOn as setMusicOn } from "./music.js";
+import { setControls as setMusicControls, setVisualizer as setMusicVisualizer } from "./music.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -38,7 +38,7 @@ const state = {
   inset: [0, 0],
   session: null,
   view: "track", // track | circle
-  layers: { performance: false, doppler: false, chat: false, music: false },
+  layers: { performance: false, doppler: false, chat: false, musicControls: false, visualizer: false },
   circleHits: [],
   lastScene: null,
   raf: 0,
@@ -1228,7 +1228,18 @@ const LAYERS_KEY = "f1dash-layers-v1";
 function loadLayers() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
-    if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; state.layers.chat = !!v.chat; state.layers.music = !!v.music; }
+    if (v) {
+      state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; state.layers.chat = !!v.chat;
+      // v54–v56 stored a single `music` flag. If the new keys are missing, both
+      // start on when that flag was on so existing users keep what they had.
+      if ("musicControls" in v || "visualizer" in v) {
+        state.layers.musicControls = !!v.musicControls;
+        state.layers.visualizer = !!v.visualizer;
+      } else {
+        state.layers.musicControls = !!v.music;
+        state.layers.visualizer = !!v.music;
+      }
+    }
   } catch {}
   if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
 }
@@ -1241,10 +1252,12 @@ function applyLayers() {
   $("layer-performance").checked = L.performance;
   $("layer-doppler").checked = L.doppler;
   $("layer-chat").checked = L.chat;
-  $("layer-music").checked = L.music;
-  $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.music);
+  $("layer-music-controls").checked = L.musicControls;
+  $("layer-visualizer").checked = L.visualizer;
+  $("layers").classList.toggle("has-on", L.performance || L.doppler || L.chat || L.musicControls || L.visualizer);
   setChatOpen(L.chat);
-  setMusicOn(L.music);
+  setMusicControls(L.musicControls);
+  setMusicVisualizer(L.visualizer);
 }
 function bindLayers() {
   const btn = $("layers-btn"), menu = $("layers-menu");
@@ -1279,14 +1292,16 @@ function bindLayers() {
     document.addEventListener("click", () => open(false));
     window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") open(false); });
   }
-  for (const k of ["performance", "doppler", "chat", "music"]) {
+  for (const k of ["performance", "doppler", "chat", "music-controls", "visualizer"]) {
+    const key = k === "music-controls" ? "musicControls" : k;
     $(`layer-${k}`).addEventListener("change", (ev) => {
-      state.layers[k] = ev.target.checked;
+      state.layers[key] = ev.target.checked;
       try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
       applyLayers();
     });
   }
   loadLayers();
+  try { localStorage.setItem(LAYERS_KEY, JSON.stringify(state.layers)); } catch {}
   applyLayers();
 }
 
