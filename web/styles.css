@@ -799,6 +799,23 @@ body { overflow: hidden; }
   border: 0; border-radius: 50%; background: var(--slider-thumb-color);
   box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
 }
+.viz-fx-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+  padding: 0.45rem 0.55rem; border-radius: 8px;
+}
+.viz-seg { display: inline-flex; flex: none; border: 1px solid rgba(255,255,255,0.22); border-radius: 8px; overflow: hidden; }
+.viz-seg label { position: relative; display: block; cursor: pointer; }
+.viz-seg label + label { border-inline-start: 1px solid rgba(255,255,255,0.22); }
+.viz-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.viz-seg span {
+  display: block; padding: 0.4rem 0.6rem; color: var(--muted);
+  font: 700 0.78rem/1 var(--cond); letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
+}
+.viz-seg label:hover span { background: rgba(255,255,255,0.08); color: #fff; }
+.viz-seg input:checked + span { background: var(--accent); color: #fff; }
+.viz-seg input:focus-visible + span { outline: 2px solid #fff; outline-offset: -2px; }
+@media (pointer: coarse) { .viz-seg span { padding: 0.7rem 0.8rem; } }
+@media (forced-colors: active) { .viz-seg input:checked + span { outline: 2px solid Highlight; } }
 .viz-fx-slider input[type="range"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 @media (pointer: coarse) {
   .viz-fx-slider { padding-block: 0.5rem; }

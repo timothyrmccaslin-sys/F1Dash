@@ -2,7 +2,7 @@
 // that lifts the track glow. Audio comes straight from Audius (CORS `*` on
 // every redirect hop), so an <audio crossorigin="anonymous"> element can feed
 // a Web Audio AnalyserNode. No API key needed; Audius asks for `app_name`.
-import { glowFx } from "./fx.js";
+import { glowFx, carFx } from "./fx.js";
 
 const API = "https://api.audius.co/v1";
 const APP = "F1Dash";
@@ -31,6 +31,7 @@ export const VIZ_GROUPS = [
   { id: "strip", label: "Bottom strip" },
   { id: "track", label: "Track" },
   { id: "camera", label: "Camera" },
+  { id: "cars", label: "Cars" },
 ];
 export const VIZ_FX = [
   { id: "bars", group: "strip", type: "toggle", label: "Bars", hint: "Spectrum and reflection", def: true },
@@ -42,6 +43,8 @@ export const VIZ_FX = [
   { id: "jitter", group: "track", type: "slider", label: "Rail jitter", hint: "Rails shake to the music", min: 0, max: 2, step: 0.05, def: 0.5 },
   // Not audio-driven: blurs the map toward the top and bottom, track in focus.
   { id: "tilt", group: "camera", type: "slider", label: "Tilt shift", hint: "Miniature-style blur, track in focus", min: 0, max: 2, step: 0.05, def: 0.6 },
+  // Not audio-driven: how much the selected driver's hologram car grows.
+  { id: "selsize", group: "cars", type: "choice", label: "Selected car size", hint: "Grows the selected driver's car", options: [1.5, 2, 4], def: 2 },
   { id: "spill", group: "track", type: "slider", label: "Glow light spill", hint: "Glow lights buildings and terrain it touches", min: 0, max: 2, step: 0.05, def: 1 },
 ];
 export function defaultViz() {
@@ -54,6 +57,7 @@ export function migrateViz(raw) {
     if (!(fx.id in raw)) continue;
     const v = raw[fx.id];
     if (fx.type === "toggle") next[fx.id] = !!v;
+    else if (fx.type === "choice") next[fx.id] = fx.options.includes(+v) ? +v : fx.def;
     else if (typeof v === "boolean") next[fx.id] = v ? fx.def : 0;
     else {
       const n = +v;
@@ -779,6 +783,7 @@ export function setVizParts(p) {
   glowFx.jumpAmt = amt("jump");
   glowFx.tilt = amt("tilt");
   glowFx.spill = amt("spill");
+  carFx.selScale = +vizParts.selsize || 2;
   if (!amt("jitter")) glowFx.jitter = 0;
   if (!amt("glow")) glowFx.bass = 0;
   if (!amt("pulse")) { glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0; }
@@ -800,7 +805,9 @@ export function syncVizPanel(values) {
   for (const fx of VIZ_FX) {
     const el = $(`viz-${fx.id}`);
     if (!el) continue;
-    if (fx.type === "toggle") el.checked = !!v[fx.id];
+    if (fx.type === "choice") {
+      for (const r of el.querySelectorAll("input")) r.checked = +r.value === +v[fx.id];
+    } else if (fx.type === "toggle") el.checked = !!v[fx.id];
     else {
       const n = v[fx.id];
       if (document.activeElement !== el) el.value = String(n);
@@ -826,7 +833,23 @@ export function bindVizPanel(onChange) {
   }
   for (const fx of VIZ_FX) {
     const host = groups.get(fx.group) || body;
-    if (fx.type === "toggle") {
+    if (fx.type === "choice") {
+      // Native radios styled as a segmented control: arrow keys and
+      // screen readers work for free.
+      const row = document.createElement("div");
+      row.className = "viz-fx-choice";
+      row.setAttribute("role", "radiogroup");
+      row.setAttribute("aria-labelledby", `viz-${fx.id}-lbl`);
+      row.innerHTML = `<span class="lr-name" id="viz-${fx.id}-lbl">${fx.label}<small>${fx.hint}</small></span>`
+        + `<span class="viz-seg" id="viz-${fx.id}">`
+        + fx.options.map((o) => `<label><input type="radio" name="viz-${fx.id}" value="${o}" /><span>${o}×</span></label>`).join("")
+        + `</span>`;
+      for (const r of row.querySelectorAll("input")) {
+        r.checked = +r.value === +vizParts[fx.id];
+        r.addEventListener("change", () => { if (r.checked) onChange(fx.id, +r.value); });
+      }
+      host.appendChild(row);
+    } else if (fx.type === "toggle") {
       const lab = document.createElement("label");
       lab.className = "layer-row";
       lab.innerHTML = `<input type="checkbox" id="viz-${fx.id}" /><span class="lr-box"></span><span class="lr-name">${fx.label}<small>${fx.hint}</small></span>`;

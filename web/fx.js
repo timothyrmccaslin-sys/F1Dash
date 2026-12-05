@@ -44,3 +44,7 @@ export function jitterMeters(T) {
   const peak = Math.min(16, Math.max(4, (0.005 * (T.h || 800)) / lift));
   return a * peak;
 }
+
+// Car display settings from the Visualizer panel, read by trackview.js.
+// `selScale` is the selected car's size multiplier (1.5, 2 or 4).
+export const carFx = { selScale: 2 };

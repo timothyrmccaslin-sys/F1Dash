@@ -7,7 +7,8 @@
 // camera moves. Only the per-car light and cars draw every frame.
 
 import { GLScene, lineUnit } from "./glscene.js";
-import { jumpMeters } from "./fx.js";
+import { jumpMeters, carFx } from "./fx.js";
+import { HOLO_EDGES, HOLO_EDGE_COUNT, HOLO_LOD_COUNT, HOLO_EDGE_MIDX, HOLO_STRIDE, HoloGL, holoPair } from "./holocar.js";
 
 const SLOW = [255, 128, 36];  // corners: amber/orange
 const FAST = [40, 210, 255];  // straights: cyan
@@ -28,6 +29,17 @@ const MARKER_TO_RIBBON = 1.3;
 const MARKER_RING_THICK = 0.22;
 // Floor on marker radius, in device pixels, so cars stay readable at phone zoom.
 const MARKER_MIN_R = 11; // CSS px radius so cars stay readable at full-track zoom
+// Hologram car: half its length as a fraction of the marker's outer radius.
+// A mini model well over true scale: nose and rear wing reach past the ring
+// so the silhouette reads at the full-track view. Extra height so the wings
+// and halo show at the tilted camera.
+const HOLO_HALF_LEN = 1.25;
+// Mesh density by on-screen half-length in CSS px: the silhouette grid at
+// the full-track view, the medium grid from about the 2x selected size,
+// the dense grid from about 4x.
+const HOLO_LOD_PX = [26, 50];
+const HOLO_Z_EXAG = 1.35;
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function scaleEdge(outline, edge, k) {
   if (!edge || !outline || edge.length !== outline.length) return edge;
@@ -1189,7 +1201,7 @@ export class TrackView {
   }
 
   /**
-   * Cached marker: a large team-colour disc, a thin dark gap, and a bright
+   * Cached marker: a dark team-tinted projector pad, a thin dark gap, and a bright
    * crisp ring hugging it, with a short soft glow outside so it pops on the
    * dark map. The ring grows inward; the outer radius stays the same.
    */
@@ -1227,55 +1239,227 @@ export class TrackView {
     x.beginPath();
     x.arc(cx, cy, Rgrad, 0, Math.PI * 2);
     x.fill();
-    // solid disc, slightly luminous in the middle, soft rim; no white speck
-    const cr = Math.min(255, Math.round(r * 0.68 + 255 * 0.32));
-    const cg = Math.min(255, Math.round(g * 0.68 + 255 * 0.32));
-    const cb = Math.min(255, Math.round(b * 0.68 + 255 * 0.32));
-    const grd = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
-    grd.addColorStop(0, `rgb(${cr},${cg},${cb})`);
-    grd.addColorStop(0.58, `rgb(${r},${g},${b})`);
-    grd.addColorStop(0.82, `rgb(${r},${g},${b})`);
-    grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    // Projector pad: a dark glass disc with a faint team-colour glow in the
+    // middle, so the hologram car standing on it reads in its team colour.
+    const pad = x.createRadialGradient(cx, cy, 0, cx, cy, dot);
+    pad.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
+    pad.addColorStop(0.55, `rgba(${Math.round(r * 0.35)},${Math.round(g * 0.35)},${Math.round(b * 0.35)},0.62)`);
+    pad.addColorStop(0.86, `rgba(${Math.round(r * 0.25)},${Math.round(g * 0.25)},${Math.round(b * 0.25)},0.7)`);
+    pad.addColorStop(1, `rgba(${r},${g},${b},0)`);
     x.beginPath();
     x.arc(cx, cy, dot, 0, Math.PI * 2);
-    x.fillStyle = grd;
+    x.fillStyle = pad;
     x.fill();
     this._markers.set(hex, c);
     return c;
   }
 
   /**
-   * Cars as a large filled team-colour disc with a tight same-colour ring.
-   * The outer diameter is about 1.3× the ribbon width at this zoom, so the
-   * marker sits on the track and slightly overhangs both edges. Hidden
-   * when a building stands between the car and the camera.
+   * Per-car hologram state: smoothed heading, travel direction vote,
+   * selected-size scale and building-occlusion fade.
+   */
+  holoState(c, dt) {
+    if (!this._holo) this._holo = new Map();
+    let st = this._holo.get(c.n);
+    const out = this.track.outline;
+    const N = out?.length || 0;
+    let tx = 1, ty = 0, dOff = 0;
+    if (N > 4) {
+      const { i, d } = this.nearestIdx(c.n, c.x, c.y);
+      const a = out[(i - 2 + N) % N], b = out[(i + 2) % N];
+      tx = b[0] - a[0]; ty = b[1] - a[1];
+      dOff = d;
+    }
+    if (!st) {
+      st = { h: Math.atan2(ty, tx), vote: 0, lx: c.x, ly: c.y, sc: 1, vis: 0, mh: null };
+      this._holo.set(c.n, st);
+    }
+    // Which way along the outline the car is going: a vote from its motion,
+    // so a reversed outline or a spin still points the nose the right way.
+    const mx = c.x - st.lx, my = c.y - st.ly;
+    const moved = Math.hypot(mx, my);
+    if (moved > 0.05) {
+      if (moved < 120) {
+        const dot = mx * tx + my * ty;
+        st.vote = Math.max(-6, Math.min(6, st.vote + Math.sign(dot) * Math.min(1, moved)));
+        if (moved > 0.3) st.mh = Math.atan2(my, mx);
+      }
+      st.lx = c.x; st.ly = c.y;
+    }
+    const dir = st.vote < 0 ? -1 : 1;
+    // Off the racing line (pit lane), follow the motion instead.
+    let target = Math.atan2(ty * dir, tx * dir);
+    if (dOff > 25 && st.mh != null) target = st.mh;
+    const k = this._reduced ? 1 : 1 - Math.exp(-dt / 0.12);
+    st.h = wrapPi(st.h + wrapPi(target - st.h) * k);
+    return st;
+  }
+
+  /** The instanced WebGL hologram renderer, sharing the scene's context. */
+  holoRenderer() {
+    const gl = this.gls?.gl || null;
+    if (this._holoFor === gl) return this._holoGL; // also caches a failure
+    this._holoFor = gl;
+    this._holoGL = null;
+    if (this.gls?.gl) {
+      try { this._holoGL = new HoloGL(this.gls.gl, this.gls.canvas); } catch (e) { console.warn("F1Dash: hologram cars on 2D", e); }
+    }
+    return this._holoGL;
+  }
+
+  /**
+   * Wireframe hologram of an F1 car standing on its marker. The model is a
+   * baked, gridded edge list; the projection is affine, so each car is one
+   * 2×3 basis. With WebGL the car becomes one instance of a single
+   * instanced draw (queued here, drawn in drawCars); otherwise it is
+   * stroked in 2D. Either way it lands after the GL pass, so tilt shift
+   * never blurs it.
+   */
+  drawHoloCar(ctx, st, x, y, c, hex, Ro, now, sel) {
+    const T = this.T;
+    const fx = Math.cos(st.h), fy = Math.sin(st.h); // forward, world
+    const k = (Ro * HOLO_HALF_LEN) / T.scale; // metres per model unit
+    // World axes on screen (device px per metre).
+    const exX = this.yawC * T.scale, exY = -this.yawS * this.tc * T.scale;
+    const eyX = -this.yawS * T.scale, eyY = -this.yawC * this.tc * T.scale;
+    const Ax = (exX * fx + eyX * fy) * k, Ay = (exY * fx + eyY * fy) * k;
+    const Bx = (-exX * fy + eyX * fx) * k, By = (-exY * fy + eyY * fx) * k;
+    const Cy = -T.lift * k * HOLO_Z_EXAG;
+    const halfCss = (Ro * HOLO_HALF_LEN) / T.dpr;
+    const nE = HOLO_LOD_COUNT[halfCss < HOLO_LOD_PX[0] ? 0 : halfCss < HOLO_LOD_PX[1] ? 1 : 2];
+    // Shimmer: a gentle per-car breathing plus a rare one-frame dropout.
+    let a = st.vis;
+    let scanX = -9;
+    if (!this._reduced) {
+      const t = now / 1000;
+      a *= 0.9 + 0.08 * Math.sin(t * 9.3 + c.n * 1.7);
+      const g = Math.sin((Math.floor(t * 14) + c.n * 7.13) * 12.9898) * 43758.5453;
+      if (g - Math.floor(g) > 0.988) a *= 0.55;
+      // Scan line: a bright slice sweeping nose to tail.
+      scanX = 1.15 - (((t * 0.55 + c.n * 0.137) % 1) * 2.6);
+    }
+    // Line weight follows the car's on-screen size (thin when tiny).
+    const u = lineUnit(T.dpr) * Math.min(1.7, Math.max(0.75, halfCss / 22));
+    const pr = holoPair(hex);
+    const E = HOLO_EDGES;
+    const gl = this.holoRenderer();
+    // Project on the CPU only when needed: the 2D fallback, or the label
+    // position above the selected car.
+    let P = null, top = y;
+    if (!gl || sel) {
+      P = this._holoPts || (this._holoPts = new Float32Array(HOLO_EDGE_COUNT * 4));
+      for (let e = 0, o = 0; e < nE; e++, o += 4) {
+        const b = e * 6;
+        P[o] = x + E[b] * Ax + E[b + 1] * Bx;
+        P[o + 1] = y + E[b] * Ay + E[b + 1] * By + E[b + 2] * Cy;
+        P[o + 2] = x + E[b + 3] * Ax + E[b + 4] * Bx;
+        P[o + 3] = y + E[b + 3] * Ay + E[b + 4] * By + E[b + 5] * Cy;
+        top = Math.min(top, P[o + 1], P[o + 3]);
+      }
+    }
+    this._holoTop = top;
+    const ext = Math.hypot(Ax, Ay) + Math.hypot(Bx, By) * 0.5 + Math.abs(Cy) * 0.5 + 3 * u;
+    const bb = this._holoBB;
+    bb[0] = Math.min(bb[0], x - ext); bb[1] = Math.min(bb[1], y - ext);
+    bb[2] = Math.max(bb[2], x + ext); bb[3] = Math.max(bb[3], y + ext);
+    if (gl) {
+      if (!this._holoInst) this._holoInst = new Float32Array(32 * HOLO_STRIDE);
+      if (this._holoN >= 32) return;
+      const d = this._holoInst, o = this._holoN++ * HOLO_STRIDE;
+      d[o] = x; d[o + 1] = y; d[o + 2] = Ax; d[o + 3] = Ay;
+      d[o + 4] = Bx; d[o + 5] = By; d[o + 6] = Cy; d[o + 7] = a;
+      d[o + 8] = u; d[o + 9] = nE; d[o + 10] = scanX; d[o + 11] = 0;
+      d.set(pr.noseRgb, o + 12); d.set(pr.tailRgb, o + 15);
+      return;
+    }
+    const path = new Path2D();
+    for (let o = 0; o < nE * 4; o += 4) { path.moveTo(P[o], P[o + 1]); path.lineTo(P[o + 2], P[o + 3]); }
+    // Nose-to-tail gradient between two shades of the team colour.
+    const nx = x + Ax, ny = y + Ay;
+    let tx = x - Ax, ty = y - Ay;
+    if (Math.abs(tx - nx) + Math.abs(ty - ny) < 0.5) tx += 0.5; // never a zero-length gradient
+    const grad = (n, t, al) => {
+      const g = ctx.createLinearGradient(nx, ny, tx, ty);
+      g.addColorStop(0, `${n}${al.toFixed(3)})`);
+      g.addColorStop(1, `${t}${al.toFixed(3)})`);
+      return g;
+    };
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineWidth = 2.4 * u;
+    ctx.strokeStyle = grad(pr.nose, pr.tail, 0.24 * a);
+    ctx.stroke(path);
+    ctx.lineWidth = 0.8 * u;
+    ctx.strokeStyle = grad(pr.noseCore, pr.tailCore, 0.92 * a);
+    ctx.stroke(path);
+    if (scanX > -1.1) {
+      const scan = new Path2D();
+      let any = false;
+      for (let e = 0, o = 0; e < nE; e++, o += 4) {
+        if (Math.abs(HOLO_EDGE_MIDX[e] - scanX) > 0.08) continue;
+        scan.moveTo(P[o], P[o + 1]); scan.lineTo(P[o + 2], P[o + 3]); any = true;
+      }
+      if (any) {
+        ctx.lineWidth = 1.1 * u;
+        ctx.strokeStyle = `rgba(255,255,255,${(0.55 * a).toFixed(3)})`;
+        ctx.stroke(scan);
+      }
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  /**
+   * Cars: the team-colour ring marker (a dark projector pad inside it) with
+   * a holographic wireframe car standing on it, nose along the direction of
+   * travel. The selected car grows to the Visualizer's "Selected car size"
+   * (1.5×, 2×, 4×) over about 200 ms. Cars behind a building fade out.
    */
   drawCars(ctx, scene, opts) {
     const T = this.T;
     const { driverByN, selected } = opts;
+    const now = performance.now();
+    const dt = Math.min(0.25, Math.max(0, (now - (this._carT || now)) / 1000));
+    this._carT = now;
+    this._reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const inWin = new Set(scene.circle?.inWindow || []);
-    const cars = (Array.isArray(scene.cars) ? scene.cars : [...scene.cars]).toSorted((a, b) => b.pos - a.pos);
     const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0) + jumpMeters(this.T);
     const sq = Math.max(0.55, this.tc);
     const css = T.dpr;
     // Ring is at 0.38 of the sprite's full size (not of its half-size), so
     // the draw scale is (canvas half) / (S * 0.38) = 0.5 / 0.38.
     const pad = 0.5 / 0.38;
-    this.hits = [];
-    ctx.save();
-    ctx.lineCap = "butt";
-    ctx.lineJoin = "miter";
-    for (const c of cars) {
+    const selTarget = Math.min(4, Math.max(1, +carFx.selScale || 2));
+    const kSc = this._reduced ? 1 : 1 - Math.exp(-dt / 0.06);
+    const kVis = this._reduced ? 1 : 1 - Math.exp(-dt / 0.08);
+    const list = [];
+    for (const c of scene.cars) {
       const d = driverByN.get(c.n);
       if (!d) continue;
+      const st = this.holoState(c, dt);
+      const sel = selected === c.n;
+      st.sc += ((sel ? selTarget : 1) - st.sc) * kSc;
+      if (Math.abs(st.sc - (sel ? selTarget : 1)) < 0.002) st.sc = sel ? selTarget : 1;
       const z = this.z(c.x, c.y) + raise;
-      if (this.occluded(c.x, c.y, z)) continue;
+      st.vis += ((this.occluded(c.x, c.y, z) ? 0 : 1) - st.vis) * kVis;
+      if (st.vis < 0.02) continue;
+      list.push({ c, d, st, z, sel });
+    }
+    // Back to front by screen depth isn't needed (additive); keep leaders
+    // on top, and the selected / growing car above everything.
+    list.sort((a, b) => (a.st.sc - b.st.sc) || (b.c.pos - a.c.pos));
+    this.hits = [];
+    this._holoN = 0;
+    this._holoBB = [Infinity, Infinity, -Infinity, -Infinity];
+    const labels = [];
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const { c, d, st, z, sel } of list) {
       const [x, y] = this.px(c.x, c.y, z);
       const hex = d.color;
-      const sel = selected === c.n;
       const outerR = Math.max(MARKER_MIN_R * T.dpr, this.ribbonWidthPx(c.x, c.y) * MARKER_TO_RIBBON / 2);
-      const Ro = sel ? outerR * 1.08 : outerR;
-      this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro + 4 * T.dpr) / css });
+      const Ro = outerR * st.sc;
+      if (st.vis > 0.5) this.hits.push({ n: c.n, x: x / css, y: y / css, r: (Ro * Math.max(1, HOLO_HALF_LEN * 0.8) + 4 * T.dpr) / css });
+      ctx.globalAlpha = st.vis;
       if (inWin.has(c.n)) {
         ctx.beginPath();
         ctx.ellipse(x, y, Ro + 2.2 * T.dpr, (Ro + 2.2 * T.dpr) * sq, 0, 0, Math.PI * 2);
@@ -1293,14 +1477,33 @@ export class TrackView {
       const spr = this.markerSprite(hex);
       const rw = Ro * pad, rh = Ro * pad * sq;
       ctx.drawImage(spr, x - rw, y - rh, rw * 2, rh * 2);
+      ctx.globalAlpha = 1;
+      this.drawHoloCar(ctx, st, x, y, c, hex, Ro, now, sel);
       if (sel) {
-        ctx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        ctx.fillStyle = "rgba(255,255,255,0.95)";
-        const label = c.down > 0 ? `${d.tla} +${c.down}` : d.tla;
-        ctx.fillText(label, x, y - Ro * sq - 3 * T.dpr);
+        // Above whichever is higher on screen: the ring or the car.
+        labels.push([c.down > 0 ? `${d.tla} +${c.down}` : d.tla, x, Math.min(y - Ro * sq, this._holoTop) - 3 * T.dpr, st.vis]);
       }
+    }
+    // All WebGL holograms in one instanced draw, added onto the map. Only
+    // the cars' bounding box is copied back.
+    const holo = this._holoN ? this.holoRenderer() : null;
+    if (holo) {
+      const cv = holo.render(T.w, T.h, this._holoInst, this._holoN);
+      const bb = this._holoBB;
+      const x0 = Math.max(0, Math.floor(bb[0])), y0 = Math.max(0, Math.floor(bb[1]));
+      const x1 = Math.min(T.w, Math.ceil(bb[2])), y1 = Math.min(T.h, Math.ceil(bb[3]));
+      if (x1 > x0 && y1 > y0) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.drawImage(cv, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
+    for (const [label, lx, ly, vis] of labels) {
+      ctx.font = `700 ${Math.round(10 * T.dpr)}px "Barlow", "Arial Narrow", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = `rgba(255,255,255,${(0.95 * vis).toFixed(3)})`;
+      ctx.fillText(label, lx, ly);
     }
     ctx.restore();
   }
