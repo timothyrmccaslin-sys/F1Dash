@@ -175,6 +175,14 @@ uniform float uRipple;
 uniform float uRippleAmp;
 uniform sampler2D uDepth;
 uniform vec2 uRes;
+// Contact handling (v66). uDepthM converts a depth-buffer difference into
+// metres along the view axis (the projection is affine, so it is exact).
+// Glow behind the baked scenery fades over uFeather metres instead of being
+// cut off; in the spill pass (uSpill = 1) the hidden part is written out as
+// light for the occluding surface, weighted up the deeper it would have sunk.
+uniform float uDepthM;
+uniform float uFeather;
+uniform float uSpill;
 in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
 out vec4 o;
 float carInfl(float along) {
@@ -192,7 +200,12 @@ void main() {
   // Occlude against the baked scene depth so buildings still hide the lines.
   vec2 uv = gl_FragCoord.xy / uRes;
   float sceneD = texture(uDepth, uv).r;
-  if (gl_FragCoord.z > sceneD + 1.0e-4) discard;
+  // Penetration past the scenery in metres; the 0.8 m bias matches the old
+  // 1e-4 tolerance so coplanar ground under the glow never counts as contact.
+  float pen = (gl_FragCoord.z - sceneD) * uDepthM - 0.8;
+  float occ = smoothstep(0.0, uFeather, pen);
+  if (uSpill < 0.5) { if (occ >= 0.999) discard; }
+  else if (pen <= 0.0) discard;
   float s = abs(vSide);
   float inward = (vSide * vIn > 0.0) ? 1.0 : 0.0;
   float rail = uRail;
@@ -221,7 +234,16 @@ void main() {
   col *= lift;
   // The whole raised rail (core and glow) is half as bright as in v48.
   if (rail > 0.5) col *= 0.5;
-  o = vec4(col, 0.0);
+  if (uSpill > 0.5) {
+    // Deeper contact = more light handed to the surface (up to 2.5x), easing
+    // off for glow buried far inside a structure (a tunnel or the hotel
+    // bridge) so the roof above does not read as see-through.
+    float depthGain = 1.0 + 1.5 * smoothstep(0.0, 1.5 * uFeather, pen);
+    depthGain *= 1.0 - 0.8 * smoothstep(1.5 * uFeather, 4.0 * uFeather, pen);
+    o = vec4(col * occ * depthGain, 0.0);
+  } else {
+    o = vec4(col * (1.0 - occ), 0.0);
+  }
 }`;
 
 const VS_BLIT = `#version 300 es
@@ -230,6 +252,52 @@ out vec2 vUv;
 void main() {
   vUv = aPos * 0.5 + 0.5;
   gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+// Separable Gaussian over the quarter-res spill buffer. Taps sit about one
+// texel apart (bilinear) out to +-2 sigma so there are no ghost copies.
+const FS_SPILL_BLUR = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uStep;   // one tap's offset in uv, along one axis
+uniform int uTaps;    // taps each side (<= 24)
+uniform float uInvSig; // 1 / sigma, in taps
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec4 acc = texture(uTex, vUv);
+  float wsum = 1.0;
+  for (int i = 1; i <= 24; i++) {
+    if (i > uTaps) break;
+    float x = float(i) * uInvSig;
+    float w = exp(-0.5 * x * x);
+    acc += (texture(uTex, vUv + uStep * float(i)) + texture(uTex, vUv - uStep * float(i))) * w;
+    wsum += 2.0 * w;
+  }
+  o = acc / wsum;
+}`;
+
+// Adds the blurred spill onto the baked scenery as light: tinted by the glow,
+// a little stronger on brighter (lit) faces so it reads as illumination, and
+// masked by the scenery coverage. Drawn before the track surface so the
+// ribbon itself never picks it up.
+const FS_SPILL_COMP = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform sampler2D uScene;
+uniform float uGain;
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec3 L = texture(uTex, vUv).rgb;
+  vec4 sc = texture(uScene, vUv);
+  float luma = dot(sc.rgb, vec3(0.299, 0.587, 0.114));
+  vec3 add = L * uGain * (0.7 + 2.2 * luma) * sc.a;
+  if (max(add.r, max(add.g, add.b)) < 1.0e-4) discard;
+  add = add / (1.0 + add);   // soft knee so stacked spill never clips to white
+  // tiny interleaved-gradient dither against banding in the long tails
+  float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o = vec4(max(add + d / 255.0, 0.0), 0.0);
 }`;
 
 const FS_BLIT = `#version 300 es
@@ -498,6 +566,13 @@ export class GLScene {
     } catch (e) {
       console.warn("F1Dash: tilt-shift unavailable", e);
       this.pTiltBlur = this.pTiltComp = null;
+    }
+    try {
+      this.pSpillBlur = compile(gl, VS_BLIT, FS_SPILL_BLUR);
+      this.pSpillComp = compile(gl, VS_BLIT, FS_SPILL_COMP);
+    } catch (e) {
+      console.warn("F1Dash: glow light spill unavailable", e);
+      this.pSpillBlur = this.pSpillComp = null;
     }
     this.quad = makeVAO(gl, this.pBlit, new Float32Array([
       -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1,
@@ -1261,6 +1336,114 @@ export class GLScene {
     draw(this.quad);
 
     const jump = jumpMeters(T);
+    const hasGlow = !!(this.trackSurf && this.glow);
+    // Where the live scene is going: the canvas, or the tilt-shift texture
+    // (so tilt shift blurs the spill along with everything else).
+    const sceneFbo = tiltBand ? (this._tilt.fboMs || this._tilt.fboScene) : null;
+
+    // Glow uniforms shared by the spill pass and the visible glow pass.
+    const d = lineUnit(T.dpr);
+    const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
+    const bloomPx = 8 * d * zf, corePx = 2.1 * d;
+    const railBloom = 3.6 * d * zf, railCore = 1.15 * d;
+    const pulse = Math.min(2, Math.max(0, glowFx.pulse || 0));
+    const squash = Math.min(1, Math.max(0, glowFx.squash || 0));
+    // Contact feather: about one and a half glow widths, in metres.
+    const feather = Math.min(30, Math.max(2, (1.5 * bloomPx) / S));
+    const setupGlow = (resW, resH, spill) => {
+      common(this.pGlow);
+      const u = this.pGlow.u;
+      gl.uniform1f(u.uJump, jump);
+      const alongs = cars?.alongs || [];
+      const packed = new Float32Array(MAX_CARS);
+      const nCars = Math.min(MAX_CARS, alongs.length);
+      for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
+      gl.uniform1f(u.uNear, 0.10);
+      gl.uniform1f(u.uBass, Math.min(0.20, Math.max(0, glowFx.bass || 0)));
+      gl.uniform1f(u.uPulse, pulse);
+      gl.uniform1f(u.uRipple, Math.min(1, Math.max(0, glowFx.ripple || 0)));
+      gl.uniform1f(u.uRippleAmp, Math.min(1, Math.max(0, glowFx.rippleAmp || 0)));
+      gl.uniform1i(u.uNCars, nCars);
+      gl.uniform1fv(u["uCars[0]"] || u.uCars, packed);
+      gl.uniform1f(u.uLoop, cars?.loop || this.glowLoop || 1);
+      gl.uniform1f(u.uSigma, cars?.sigma || this.glowSigma || 36);
+      gl.uniform2f(u.uRes, resW, resH);
+      gl.uniform1f(u.uDepthM, 2 * dH);
+      gl.uniform1f(u.uFeather, feather);
+      gl.uniform1f(u.uSpill, spill ? 1 : 0);
+      bindTex(this.pGlow, "uDepth", 3, this.tDepth);
+      gl.uniform1f(u.uJitTime, performance.now() / 1000);
+    };
+    const drawGlowGeo = () => {
+      const u = this.pGlow.u;
+      gl.uniform1f(u.uRail, 0);
+      gl.uniform1f(u.uJitter, 0);
+      // A few percent of width swell on bass peaks, plus a slight spread at
+      // the landing of a jump. Corners still pinch via aLim.
+      gl.uniform1f(u.uWidth, (bloomPx * (1 + 0.06 * pulse + 0.08 * squash)) / S);
+      gl.uniform1f(u.uCore, corePx / bloomPx);
+      draw(this.glow);
+      if (this.rails) {
+        gl.uniform1f(u.uRail, 1);
+        gl.uniform1f(u.uJitter, jitterMeters(T));
+        gl.uniform1f(u.uWidth, railBloom / S);
+        gl.uniform1f(u.uCore, railCore / railBloom);
+        draw(this.rails);
+        gl.uniform1f(u.uJitter, 0);
+      }
+    };
+
+    // Glow light spill: glow that would sink into terrain or buildings is
+    // gathered into a quarter-res buffer, blurred once (H+V), and added onto
+    // the scenery as light, before the track surface so the ribbon stays clean.
+    const spillAmt = Math.min(2, Math.max(0, glowFx.spill ?? 1));
+    if (hasGlow && spillAmt > 0.001 && this.pSpillComp && this._spillReady(T.w, T.h)) {
+      const sp = this._spill;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sp.fbo[0]);
+      gl.viewport(0, 0, sp.w, sp.h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      // RGBA8 fallback stores energy pre-scaled by enc so it does not clip.
+      gl.blendColor(sp.enc, sp.enc, sp.enc, sp.enc);
+      gl.blendFunc(gl.CONSTANT_COLOR, gl.ONE);
+      setupGlow(sp.w, sp.h, true);
+      drawGlowGeo();
+      gl.disable(gl.BLEND);
+      // Spread ~2.5 glow widths (sigma), measured in spill texels.
+      const sigma = Math.max(1.5, (2.5 * bloomPx) / sp.div);
+      const taps = Math.min(24, Math.ceil(2 * sigma));
+      const stepPx = (2 * sigma) / taps;
+      gl.useProgram(this.pSpillBlur.p);
+      gl.uniform1i(this.pSpillBlur.u.uTex, 0);
+      gl.uniform1i(this.pSpillBlur.u.uTaps, taps);
+      gl.uniform1f(this.pSpillBlur.u.uInvSig, stepPx / sigma);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sp.fbo[1]);
+      gl.bindTexture(gl.TEXTURE_2D, sp.tex[0]);
+      gl.uniform2f(this.pSpillBlur.u.uStep, stepPx / sp.w, 0);
+      draw(this.quad);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sp.fbo[0]);
+      gl.bindTexture(gl.TEXTURE_2D, sp.tex[1]);
+      gl.uniform2f(this.pSpillBlur.u.uStep, 0, stepPx / sp.h);
+      draw(this.quad);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
+      gl.viewport(0, 0, T.w, T.h);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      gl.useProgram(this.pSpillComp.p);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sp.tex[0]);
+      gl.uniform1i(this.pSpillComp.u.uTex, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.tStatic);
+      gl.uniform1i(this.pSpillComp.u.uScene, 1);
+      gl.uniform1f(this.pSpillComp.u.uGain, 1.2 * spillAmt / sp.enc);
+      draw(this.quad);
+      gl.disable(gl.BLEND);
+      gl.activeTexture(gl.TEXTURE0);
+    }
 
     // Live track + kerbs, lifted by uJump, occluded against the baked scene depth.
     if (this.trackSurf) {
@@ -1280,58 +1463,65 @@ export class GLScene {
       }
     }
 
-    if (this.trackSurf && this.glow) {
+    if (hasGlow) {
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
-      common(this.pGlow);
-      gl.uniform1f(this.pGlow.u.uJump, jump);
       // Width is in CSS pixels so a 2x display does not get a twice-as-wide
       // haze. Capped so retina fill-rate stays in check; modest at default zoom.
-      const d = lineUnit(T.dpr);
-      const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
-      const bloomPx = 8 * d * zf, corePx = 2.1 * d;
-      const railBloom = 3.6 * d * zf, railCore = 1.15 * d;
-      const alongs = cars?.alongs || [];
-      const packed = new Float32Array(MAX_CARS);
-      const nCars = Math.min(MAX_CARS, alongs.length);
-      for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
-      const pulse = Math.min(2, Math.max(0, glowFx.pulse || 0));
-      const u = this.pGlow.u;
-      gl.uniform1f(u.uNear, 0.10);
-      gl.uniform1f(u.uBass, Math.min(0.20, Math.max(0, glowFx.bass || 0)));
-      gl.uniform1f(u.uPulse, pulse);
-      gl.uniform1f(u.uRipple, Math.min(1, Math.max(0, glowFx.ripple || 0)));
-      gl.uniform1f(u.uRippleAmp, Math.min(1, Math.max(0, glowFx.rippleAmp || 0)));
-      gl.uniform1i(u.uNCars, nCars);
-      gl.uniform1fv(u["uCars[0]"] || u.uCars, packed);
-      gl.uniform1f(u.uLoop, cars?.loop || this.glowLoop || 1);
-      gl.uniform1f(u.uSigma, cars?.sigma || this.glowSigma || 36);
-      gl.uniform2f(u.uRes, T.w, T.h);
-      bindTex(this.pGlow, "uDepth", 3, this.tDepth);
-
-      gl.uniform1f(u.uRail, 0);
-      gl.uniform1f(u.uJitter, 0);
-      gl.uniform1f(u.uJitTime, performance.now() / 1000);
-      // A few percent of width swell on bass peaks, plus a slight spread at
-      // the landing of a jump. Corners still pinch via aLim.
-      const squash = Math.min(1, Math.max(0, glowFx.squash || 0));
-      gl.uniform1f(u.uWidth, (bloomPx * (1 + 0.06 * pulse + 0.08 * squash)) / S);
-      gl.uniform1f(u.uCore, corePx / bloomPx);
-      draw(this.glow);
-
-      if (this.rails) {
-        gl.uniform1f(u.uRail, 1);
-        gl.uniform1f(u.uJitter, jitterMeters(T));
-        gl.uniform1f(u.uWidth, railBloom / S);
-        gl.uniform1f(u.uCore, railCore / railBloom);
-        draw(this.rails);
-        gl.uniform1f(u.uJitter, 0);
-      }
+      setupGlow(T.w, T.h, false);
+      drawGlowGeo();
       gl.disable(gl.BLEND);
     }
     if (tiltBand) this._tiltPass(T, tiltBand, tilt);
     gl.depthMask(true);
     gl.bindVertexArray(null);
     return c;
+  }
+
+  /** Quarter-res ping-pong targets for the glow light spill. Half-float when
+   *  the GPU can render to it, else RGBA8 with the energy pre-scaled (enc) so
+   *  bright contact does not clip. Returns false if neither works. */
+  _spillReady(w, h) {
+    const gl = this.gl;
+    if (this._spillBroken) return false;
+    const div = 4;
+    const sw = Math.max(1, Math.ceil(w / div)), sh = Math.max(1, Math.ceil(h / div));
+    if (this._spill && this._spill.w === sw && this._spill.h === sh) return true;
+    this._dropSpill();
+    const half = !!gl.getExtension("EXT_color_buffer_half_float") || !!gl.getExtension("EXT_color_buffer_float");
+    const tryMake = (useHalf) => {
+      const tex = [], fbo = [];
+      for (let i = 0; i < 2; i++) {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (useHalf) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, sw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const f = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        tex.push(t); fbo.push(f);
+      }
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      const sp = { tex, fbo, w: sw, h: sh, div, enc: useHalf ? 1 : 0.25 };
+      if (!ok) { this._spill = sp; this._dropSpill(); return null; }
+      return sp;
+    };
+    this._spill = (half && tryMake(true)) || tryMake(false);
+    if (!this._spill) { this._spillBroken = true; return false; }
+    return true;
+  }
+
+  _dropSpill() {
+    const gl = this.gl, sp = this._spill;
+    if (!sp) return;
+    for (const t of sp.tex) gl.deleteTexture(t);
+    for (const f of sp.fbo) gl.deleteFramebuffer(f);
+    this._spill = null;
   }
 }

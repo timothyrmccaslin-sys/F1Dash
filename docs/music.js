@@ -42,6 +42,7 @@ export const VIZ_FX = [
   { id: "jitter", group: "track", type: "slider", label: "Rail jitter", hint: "Rails shake to the music", min: 0, max: 2, step: 0.05, def: 0.5 },
   // Not audio-driven: blurs the map toward the top and bottom, track in focus.
   { id: "tilt", group: "camera", type: "slider", label: "Tilt shift", hint: "Miniature-style blur, track in focus", min: 0, max: 2, step: 0.05, def: 0.6 },
+  { id: "spill", group: "track", type: "slider", label: "Glow light spill", hint: "Glow lights buildings and terrain it touches", min: 0, max: 2, step: 0.05, def: 1 },
 ];
 export function defaultViz() {
   return Object.fromEntries(VIZ_FX.map((fx) => [fx.id, fx.def]));
@@ -777,6 +778,7 @@ export function setVizParts(p) {
   if (p && typeof p === "object") Object.assign(vizParts, migrateViz(p));
   glowFx.jumpAmt = amt("jump");
   glowFx.tilt = amt("tilt");
+  glowFx.spill = amt("spill");
   if (!amt("jitter")) glowFx.jitter = 0;
   if (!amt("glow")) glowFx.bass = 0;
   if (!amt("pulse")) { glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0; }

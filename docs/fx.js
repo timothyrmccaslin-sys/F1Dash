@@ -16,6 +16,10 @@ export const glowFx = {
   // Tilt-shift strength (0–2, 0 = off). A view effect, not audio-driven:
   // it is set from the Visualizer slider and read by glscene.js.
   tilt: 0,
+  // Glow light spill (0–2, 0 = off): where the neon would sink into terrain or
+  // buildings it fades softly and lights their surface instead. A look
+  // setting, not audio-driven, so it applies with or without music.
+  spill: 1,
 };
 
 /** World-Z lift in metres for the current camera, scaled so a full jump
