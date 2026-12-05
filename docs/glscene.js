@@ -35,7 +35,7 @@ const FS_TERRAIN = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform vec3 uLight; uniform vec4 uWorld; uniform float uHRange;
-uniform sampler2D uOverlay; uniform sampler2D uAO; uniform sampler2D uWash;
+uniform sampler2D uOverlay; uniform sampler2D uAO;
 in vec3 vW; in float vH; in vec3 vN; in float vCav;
 out vec4 o;
 void main() {
@@ -60,7 +60,6 @@ void main() {
   vec4 ov = texture(uOverlay, uv);
   col = mix(col, ov.rgb, ov.a);
   col *= 1.0 - 0.7 * texture(uAO, uv).r;
-  col += texture(uWash, uv).rgb * 0.45;
   col = mix(col, uFog, fogAmt(vW.xy));
   float a = edgeA(vW.xy);
   o = vec4(col * a, a);
@@ -75,7 +74,7 @@ void main() { vW = aPos; vN = aN; vAbove = aAbove; vFrac = aFrac; vImp = aImp; g
 const FS_BLD = `#version 300 es
 precision highp float;
 ${COMMON}
-uniform vec3 uLight; uniform vec4 uWorld; uniform sampler2D uWash;
+uniform vec3 uLight; uniform vec4 uWorld;
 in vec3 vW; in vec3 vN; in float vAbove; in float vFrac; in float vImp;
 out vec4 o;
 void main() {
@@ -89,8 +88,6 @@ void main() {
     col *= mix(0.3, 1.0, smoothstep(0.0, 14.0, vAbove));      // contact AO at the base
     col += smoothstep(0.965, 1.0, vFrac) * 0.035;               // crisp roof rim
   }
-  vec2 uv = (vW.xy - uWorld.xy) * uWorld.zw;
-  col += texture(uWash, uv).rgb * (n.z > 0.5 ? 0.03 : 0.12);
   col = mix(col, uFog, fogAmt(vW.xy));
   float a = edgeA(vW.xy);
   o = vec4(col * a, a);
@@ -119,52 +116,34 @@ void main() {
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
 in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost; in float aLim;
-out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn; out float vBoost;
+out vec3 vW; out float vSide; out vec3 vCol; out float vIn;
 void main() {
-  float w = min(uWidth * mix(1.0, 1.4, aBoost), max(aLim, 0.2));
+  // Constant screen-space width, pinched only by aLim so tight corners cannot fold.
+  float w = min(uWidth, max(aLim, 0.2));
   vec3 p = aPos + vec3(aNrm * aSide * w, 0.0);
-  vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn; vBoost = aBoost;
+  vW = p; vSide = aSide; vCol = aCol; vIn = aIn;
   gl_Position = uM * vec4(p, 1.0);
 }`;
 
-// Painterly neon: a soft bloom whose width and intensity drift along the
-// track, brushed with streaks stretched in the direction of travel. The side
-// facing the asphalt is damped so the centre of the track stays dark.
+// Even neon: two crisp edge lines and a modest, uniform soft halo of the same
+// width on both sides. No along-track noise or corner widening — those made
+// the default zoomed-out view look splotchy and lopsided.
 const FS_GLOW = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform float uCore;
-in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn; in float vBoost;
+in vec3 vW; in float vSide; in vec3 vCol; in float vIn;
 out vec4 o;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(vec2 p) {
-  float a = 0.5, s = 0.0;
-  for (int k = 0; k < 4; k++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
-  return s;
-}
 void main() {
-  float s = vSide;
-  float boost = vBoost;
-  float inward = (s * vIn > 0.0) ? 1.0 : 0.0;
-  float wv = 0.6 + 0.65 * fbm(vec2(vAlong / 85.0, 0.37)) + 0.28 * boost;
-  float v = abs(s) / wv;
-  float streak = fbm(vec2(vAlong / 16.0, s * 2.6 + 11.0));
-  float flow = 0.7 + 0.6 * fbm(vec2(vAlong / 140.0, 4.1));
-  float bloom = exp(-v * v * 4.0) * (0.3 + 0.7 * streak) * (0.62 + 0.38 * boost) * flow;
-  float halo = exp(-v * v * mix(1.1, 0.7, boost)) * (0.13 + 0.12 * boost) * flow;
-  // straights: inward side stays dim so the asphalt centre stays dark (two
-  // strokes, not a centreline). Corners: the inner (boosted) stroke blooms
-  // further in, so a tight S almost joins, like the photo.
-  float damp = mix(1.0, mix(0.26, 0.78, boost), inward);
-  float coreW = uCore * (0.75 + 0.6 * fbm(vec2(vAlong / 38.0, 2.3)) + 0.2 * boost);
-  float core = 1.0 - smoothstep(coreW * 0.35, coreW, abs(s));
-  vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), 0.28) * core * (0.7 + 0.45 * streak);
-  col *= (1.0 + 0.4 * boost) * (1.0 - fogAmt(vW.xy) * 0.4);
+  float s = abs(vSide);
+  float inward = (vSide * vIn > 0.0) ? 1.0 : 0.0;
+  // Inward face is dimmed so the asphalt stays dark; outward matches it in width.
+  float damp = mix(1.0, 0.28, inward);
+  float bloom = exp(-s * s * 7.0);
+  float halo = exp(-s * s * 2.6) * 0.20;
+  float core = 1.0 - smoothstep(uCore * 0.35, uCore, s);
+  vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), 0.32) * core;
+  col *= (1.0 - fogAmt(vW.xy) * 0.4);
   o = vec4(col, 0.0);
 }`;
 
@@ -405,7 +384,7 @@ export class GLScene {
     this.roadVerts = v.length / 7;
   }
 
-  // world-space rasters draped on the ground: map layers, contact AO, edge light
+  // world-space rasters draped on the ground: map layers and contact AO
   buildTextures() {
     const gl = this.gl, tv = this.tv, s = tv.scenery;
     const [x0, y0, x1, y1] = this.bounds;
@@ -454,77 +433,9 @@ export class GLScene {
     blurCanvas(ac, 2);
     this.tAO = texFromCanvas(gl, ac, false);
 
-    // edge light wash (2 m/px): a curvature-clamped dilation of the ribbon,
-    // filled in local edge colour and blurred so the falloff follows the track
-    // instead of inverting into a blob at hairpins.
-    const [wc, wg] = mk(2);
-    wg.fillStyle = "#000";
-    wg.fillRect(x0, y0, x1 - x0, y1 - y0);
-    wg.lineJoin = "round";
-    wg.lineCap = "round";
-    const WL = tv.washLeft, WR = tv.washRight;
-    const sp = tv.meshSpeed || tv.speed;
-    const nW = WL?.length || 0;
-    const fillWash = (g2, a) => {
-      if (!WL || !WR || nW < 3) return;
-      const BINS = 16;
-      const bins = Array.from({ length: BINS }, () => []);
-      for (let i = 0; i < nW; i++) bins[Math.min(BINS - 1, Math.floor(sp[i] * BINS))].push(i);
-      g2.globalAlpha = a;
-      for (let k = 0; k < BINS; k++) {
-        if (!bins[k].length) continue;
-        const c = tv.colorAtSpeed((k + 0.5) / BINS);
-        g2.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        g2.beginPath();
-        for (const i of bins[k]) {
-          const j = (i + 1) % nW;
-          g2.moveTo(WL[i][0], WL[i][1]);
-          g2.lineTo(WL[j][0], WL[j][1]);
-          g2.lineTo(WR[j][0], WR[j][1]);
-          g2.lineTo(WR[i][0], WR[i][1]);
-          g2.closePath();
-        }
-        g2.fill();
-      }
-      g2.globalAlpha = 1;
-    };
-    fillWash(wg, 0.7);
-    blurCanvas(wc, 6);
-    const [nc, ng] = mk(2);
-    ng.fillStyle = "#000";
-    ng.fillRect(x0, y0, x1 - x0, y1 - y0);
-    // tighter core: fill the asphalt ribbon itself so the light hugs the kerb
-    const ML = tv.meshLeft || tv.left, MR = tv.meshRight || tv.right;
-    if (ML && MR) {
-      const nM = ML.length;
-      const BINS = 16;
-      const bins = Array.from({ length: BINS }, () => []);
-      for (let i = 0; i < nM; i++) bins[Math.min(BINS - 1, Math.floor(sp[i] * BINS))].push(i);
-      ng.globalAlpha = 0.85;
-      for (let k = 0; k < BINS; k++) {
-        if (!bins[k].length) continue;
-        const c = tv.colorAtSpeed((k + 0.5) / BINS);
-        ng.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        ng.beginPath();
-        for (const i of bins[k]) {
-          const j = (i + 1) % nM;
-          ng.moveTo(ML[i][0], ML[i][1]);
-          ng.lineTo(ML[j][0], ML[j][1]);
-          ng.lineTo(MR[j][0], MR[j][1]);
-          ng.lineTo(MR[i][0], MR[i][1]);
-          ng.closePath();
-        }
-        ng.fill();
-      }
-      ng.globalAlpha = 1;
-    }
-    blurCanvas(nc, 2);
-    wg.setTransform(1, 0, 0, 1, 0, 0);
-    wg.globalCompositeOperation = "lighter";
-    wg.drawImage(nc, 0, 0);
-    wg.globalCompositeOperation = "source-over";
-    wg.globalAlpha = 1;
-    this.tWash = texFromCanvas(gl, wc, false);
+    // The old dilated edge-light wash was draped on the terrain, so in the
+    // tilted default view it read as a wide one-sided haze and as blobs in
+    // slow corners. Glow is a tight screen-space neon on the ribbon instead.
     this.uWorld = [x0, y0, 1 / (x1 - x0), 1 / (y1 - y0)];
   }
 
@@ -840,7 +751,6 @@ export class GLScene {
     gl.uniform1f(this.pTerrain.u.uHRange, this.hRange);
     bindTex(this.pTerrain, "uOverlay", 0, this.tOverlay);
     bindTex(this.pTerrain, "uAO", 1, this.tAO);
-    bindTex(this.pTerrain, "uWash", 2, this.tWash);
     draw(this.terrain);
 
     if (this.roads) {
@@ -850,7 +760,6 @@ export class GLScene {
     }
 
     common(this.pBld);
-    bindTex(this.pBld, "uWash", 2, this.tWash);
     draw(this.blds);
 
     if (this.trackSurf) {
@@ -866,8 +775,11 @@ export class GLScene {
       gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
       gl.depthMask(false);
       common(this.pGlow);
-      const d = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(Math.max(1, T.zoom)));
-      const bloomPx = 21 * d * zf, corePx = 2.4 * d * zf;
+      // Width is in CSS pixels so a 2x display does not get a twice-as-wide
+      // haze. Capped so retina fill-rate stays in check; modest at default zoom.
+      const d = Math.min(T.dpr, 1.5);
+      const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
+      const bloomPx = 8 * d * zf, corePx = 2.1 * d;
       gl.uniform1f(this.pGlow.u.uWidth, bloomPx / S);
       gl.uniform1f(this.pGlow.u.uCore, corePx / bloomPx);
       draw(this.glow);

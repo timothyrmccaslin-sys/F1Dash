@@ -420,11 +420,6 @@ export class TrackView {
       this.meshOut3 = this.lift3(mesh.outline, 0.6);
       this.meshLeft3 = this.lift3(mesh.left, 0.6);
       this.meshRight3 = this.lift3(mesh.right, 0.6);
-      const wash = expandRibbon(mesh.left, mesh.right, 14, 0.75);
-      this.washLeft = wash.left;
-      this.washRight = wash.right;
-      this.washLeft3 = this.lift3(wash.left, 0.4);
-      this.washRight3 = this.lift3(wash.right, 0.4);
       this.drawSpeed = mesh.speed;
       this.drawN = mesh.outline.length;
       this.meshCum = cumlen(mesh.outline);
@@ -786,8 +781,8 @@ export class TrackView {
       ctx.stroke();
     }
 
-    // light wash: the glowing edges throw a soft short-range light on the ground
-    if (edges.length) this.drawWash(ctx, edges);
+    // A wide ground wash read as one-sided haze and corner blobs at the
+    // default zoom, so the 2D fallback relies on the neon edge strokes alone.
 
     // runoff apron: a raised grey bed the circuit sits on
     ctx.strokeStyle = "rgba(58,63,73,0.85)";
@@ -1001,11 +996,12 @@ export class TrackView {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
     // widths grow a little with zoom but are capped so close-ups stay crisp
-    const d = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(T.zoom));
-    this.strokeEdges(ctx, edges, 0.07, 7 * TRACK_WIDTH_SCALE * d * zf);
-    this.strokeEdges(ctx, edges, 0.16, 3.4 * TRACK_WIDTH_SCALE * d * zf);
-    this.strokeEdges(ctx, edges, 0.6, 1.6 * TRACK_WIDTH_SCALE * d * zf);
-    this.strokeEdges(ctx, edges, 0.55, 0.6 * TRACK_WIDTH_SCALE * d * zf, 0.35);
+    const d = Math.min(T.dpr, 1.5);
+    const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
+    this.strokeEdges(ctx, edges, 0.10, 6.5 * d * zf);
+    this.strokeEdges(ctx, edges, 0.22, 3.2 * d * zf);
+    this.strokeEdges(ctx, edges, 0.70, 1.5 * d * zf);
+    this.strokeEdges(ctx, edges, 0.65, 0.55 * d, 0.3);
     ctx.restore();
     ctx.lineCap = "round";
 
@@ -1049,7 +1045,11 @@ export class TrackView {
       }
     }
     if (!ok) {
-      const M = Math.round(Math.max(T.w, T.h) * 0.35);
+      // Full-track default view does not pan, so a tiny pad is enough and the
+      // per-frame blit stays close to on-screen pixels (helps hold 60 fps).
+      const M = T.zoom < 1.12
+        ? Math.round(Math.max(8, Math.max(T.w, T.h) * 0.02))
+        : Math.round(Math.max(T.w, T.h) * 0.35);
       const cw = T.w + 2 * M, ch = T.h + 2 * M;
       if (!this.cache) this.cache = document.createElement("canvas");
       if (this.cache.width !== cw || this.cache.height !== ch) {
