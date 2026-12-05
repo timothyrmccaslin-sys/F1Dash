@@ -19,6 +19,8 @@ const EXAG_BUILDING = 1.2;
 // Widen the TUMFTM / pack edge polylines around the outline; corners stay
 // relatively narrower. 1.4 = 40% wider than the recorded ribbon.
 const TRACK_WIDTH_SCALE = 1.4;
+// Must match RAIL_HEIGHT in glscene.js (see comment there).
+const RAIL_HEIGHT = 14;
 // Marker outer diameter relative to the on-screen ribbon width.
 const MARKER_TO_RIBBON = 1.3;
 // Ring thickness as a fraction of the ring's outer radius (was 0.10).
@@ -906,7 +908,7 @@ export class TrackView {
     ctx.restore();
   }
 
-  drawStaticGL(ctx) {
+  drawStaticGL(ctx, scene) {
     const T = this.T;
     const W = T.w, H = T.h;
     ctx.fillStyle = "#0b0c10";
@@ -916,7 +918,7 @@ export class TrackView {
     g.addColorStop(1, "#08090c");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    ctx.drawImage(this.gls.render(T, this), 0, 0);
+    ctx.drawImage(this.gls.render(T, this, scene ? this.carGlowAlongs(scene) : null), 0, 0);
     // start / finish chequer on the raised ribbon
     const o = this.track.outline;
     const a = o[0], b = o[1];
@@ -1002,6 +1004,13 @@ export class TrackView {
     this.strokeEdges(ctx, edges, 0.22, 3.2 * d * zf);
     this.strokeEdges(ctx, edges, 0.70, 1.5 * d * zf);
     this.strokeEdges(ctx, edges, 0.65, 0.55 * d, 0.3);
+    // Elevated white rails (2D fallback): same edges, lifted in z.
+    if (left && right) {
+      const liftRails = (E) => E.map((p) => [p[0], p[1], p[2] + RAIL_HEIGHT]);
+      const rails = [liftRails(left), liftRails(right)];
+      this.strokeEdges(ctx, rails, 0.10, 3.4 * d * zf);
+      this.strokeEdges(ctx, rails, 0.55, 1.1 * d * zf, 0.7);
+    }
     ctx.restore();
     ctx.lineCap = "round";
 
@@ -1301,6 +1310,65 @@ export class TrackView {
     return best;
   }
 
+  /**
+   * Along-track positions of on-track cars, in the same metre coordinate as
+   * the glow mesh's aAlong (mesh cumulative length). Used to lift edge and
+   * rail intensity by up to 10%.
+   */
+  carGlowAlongs(scene) {
+    const out = this.meshOut || this.track.outline;
+    const n = out?.length || 0;
+    if (n < 2) return { alongs: [], loop: 1, sigma: 36 };
+    let cum = this.meshCum;
+    let loop = this.meshLoop;
+    if (!cum || cum.length !== n) {
+      cum = cumlen(out);
+      loop = cum[n - 1] + Math.hypot(out[0][0] - out[n - 1][0], out[0][1] - out[n - 1][1]);
+    }
+    const tw = (this.left && this.right)
+      ? Math.hypot(this.left[0][0] - this.right[0][0], this.left[0][1] - this.right[0][1])
+      : 18;
+    const sigma = Math.max(12, tw * 2);
+    const alongs = [];
+    const cars = Array.isArray(scene?.cars) ? scene.cars : [...(scene?.cars || [])];
+    for (const c of cars) {
+      if (c.pit || c.out) continue;
+      // Reuse the outline-indexed cache when `out` is the source outline;
+      // otherwise scan the densified mesh, starting near the last index.
+      let i, d;
+      if (out === this.track.outline) {
+        ({ i, d } = this.nearestIdx(c.n, c.x, c.y));
+      } else {
+        const prev = this._meshIdx?.get(c.n);
+        const N = n;
+        let best = 1e18, bi = 0;
+        const scan = (k) => {
+          const dd = (out[k][0] - c.x) ** 2 + (out[k][1] - c.y) ** 2;
+          if (dd < best) { best = dd; bi = k; }
+        };
+        if (prev != null) for (let k = -16; k <= 16; k++) scan((prev + k + N) % N);
+        if (prev == null || best > 80 * 80) for (let k = 0; k < N; k++) scan(k);
+        if (!this._meshIdx) this._meshIdx = new Map();
+        this._meshIdx.set(c.n, bi);
+        i = bi;
+        d = Math.sqrt(best);
+      }
+      if (d > 40) continue;
+      const j = (i + 1) % n;
+      const p = out[i], q = out[j];
+      const sx = q[0] - p[0], sy = q[1] - p[1];
+      const seg2 = sx * sx + sy * sy || 1;
+      const t = Math.max(0, Math.min(1, ((c.x - p[0]) * sx + (c.y - p[1]) * sy) / seg2));
+      const next = j === 0 ? loop : cum[j];
+      let along = cum[i] + t * (next - cum[i]);
+      if (along < 0) along += loop;
+      if (along >= loop) along -= loop;
+      alongs.push(along);
+      if (alongs.length >= 22) break;
+    }
+    return { alongs, loop, sigma };
+  }
+
   draw(ctx, canvas, scene, opts) {
     this.setup(canvas, scene.cam);
     // screen-space pan velocity (px/ms), smoothed; used to lead the cache
@@ -1312,8 +1380,14 @@ export class TrackView {
       this.vel = [v[0] * 0.8 + vx * 0.2, v[1] * 0.8 + vy * 0.2];
     }
     this.lastO = [this.T.ox, this.T.oy, now];
-    this.ensureStatic(ctx);
-    this.drawCarLight(ctx, scene);
+    if (this.gls) {
+      // Glow and rails are drawn live (10% near-car lift). The heavy terrain
+      // is still baked inside GLScene, so this stays cheap.
+      this.drawStaticGL(ctx, scene);
+    } else {
+      this.ensureStatic(ctx);
+      this.drawCarLight(ctx, scene);
+    }
     this.drawCars(ctx, scene, opts);
   }
 }

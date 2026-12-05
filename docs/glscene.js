@@ -113,39 +113,85 @@ void main() {
   o = vec4(col, 1.0);
 }`;
 
+const MAX_CARS = 22;
+// World-space lift of the floating rails. 3–6 m collapsed to a pixel or two
+// at the default full-track zoom, so this is tall enough to read as a second
+// pair of lines above the coloured edges (~5 CSS px on a desktop default view).
+const RAIL_HEIGHT = 14;
+
 const VS_GLOW = `#version 300 es
 uniform mat4 uM; uniform float uWidth;
 in vec3 aPos; in vec2 aNrm; in float aSide; in vec3 aCol; in float aAlong; in float aIn; in float aBoost; in float aLim;
-out vec3 vW; out float vSide; out vec3 vCol; out float vIn;
+out vec3 vW; out float vSide; out vec3 vCol; out float vAlong; out float vIn;
 void main() {
   // Constant screen-space width, pinched only by aLim so tight corners cannot fold.
   float w = min(uWidth, max(aLim, 0.2));
   vec3 p = aPos + vec3(aNrm * aSide * w, 0.0);
-  vW = p; vSide = aSide; vCol = aCol; vIn = aIn;
+  vW = p; vSide = aSide; vCol = aCol; vAlong = aAlong; vIn = aIn;
   gl_Position = uM * vec4(p, 1.0);
 }`;
 
-// Even neon: two crisp edge lines and a modest, uniform soft halo of the same
-// width on both sides. No along-track noise or corner widening — those made
-// the default zoomed-out view look splotchy and lopsided.
+// Even neon (and the white rails): two crisp edge lines and a modest, uniform
+// soft halo. Intensity only is lifted by up to 10% near cars; width is unchanged.
 const FS_GLOW = `#version 300 es
 precision highp float;
 ${COMMON}
 uniform float uCore;
-in vec3 vW; in float vSide; in vec3 vCol; in float vIn;
+uniform float uRail;
+uniform int uNCars;
+uniform float uCars[${MAX_CARS}];
+uniform float uLoop;
+uniform float uSigma;
+uniform float uNear;
+uniform sampler2D uDepth;
+uniform vec2 uRes;
+in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
 out vec4 o;
+float carInfl(float along) {
+  if (uNCars <= 0 || uLoop < 1.0 || uSigma < 0.5) return 0.0;
+  float m = 0.0;
+  for (int i = 0; i < ${MAX_CARS}; i++) {
+    if (i >= uNCars) break;
+    float d = abs(along - uCars[i]);
+    d = min(d, uLoop - d);
+    m = max(m, exp(-0.5 * (d / uSigma) * (d / uSigma)));
+  }
+  return m;
+}
 void main() {
+  // Occlude against the baked scene depth so buildings still hide the lines.
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float sceneD = texture(uDepth, uv).r;
+  if (gl_FragCoord.z > sceneD + 1.0e-4) discard;
   float s = abs(vSide);
   float inward = (vSide * vIn > 0.0) ? 1.0 : 0.0;
-  // Inward face is dimmed so the asphalt stays dark; outward matches it in width.
-  float damp = mix(1.0, 0.28, inward);
-  float bloom = exp(-s * s * 7.0);
-  float halo = exp(-s * s * 2.6) * 0.20;
+  float rail = uRail;
+  // Track glow: inward face stays dim so the asphalt is dark.
+  // Rails float, so both sides of the strip glow the same.
+  float damp = (rail > 0.5) ? 1.0 : mix(1.0, 0.28, inward);
+  float bloom = exp(-s * s * (rail > 0.5 ? 9.0 : 7.0));
+  float halo = exp(-s * s * (rail > 0.5 ? 4.2 : 2.6)) * (rail > 0.5 ? 0.11 : 0.20);
   float core = 1.0 - smoothstep(uCore * 0.35, uCore, s);
-  vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), 0.32) * core;
+  vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), rail > 0.5 ? 0.55 : 0.32) * core;
   col *= (1.0 - fogAmt(vW.xy) * 0.4);
+  col *= 1.0 + uNear * carInfl(vAlong);
   o = vec4(col, 0.0);
 }`;
+
+const VS_BLIT = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const FS_BLIT = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+in vec2 vUv;
+out vec4 o;
+void main() { o = texture(uTex, vUv); }`;
 
 function compile(gl, vs, fs) {
   const mk = (type, src) => {
@@ -330,6 +376,11 @@ export class GLScene {
     this.pBld = compile(gl, VS_BLD, FS_BLD);
     this.pFlat = compile(gl, VS_FLAT, FS_FLAT);
     this.pGlow = compile(gl, VS_GLOW, FS_GLOW);
+    this.pBlit = compile(gl, VS_BLIT, FS_BLIT);
+    this.quad = makeVAO(gl, this.pBlit, new Float32Array([
+      -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1,
+    ]), [["aPos", 2]]);
+    this.staticKey = "";
     this.buildTextures();
     this.buildTerrain();
     this.buildBuildings();
@@ -594,7 +645,21 @@ export class GLScene {
     // Through corners the racing line (outline) hugs the inside; that edge
     // gets a brighter, more painterly stroke so it reads as the race line,
     // matching the photo. Straights stay two parallel strokes with a dark gap.
-    const gv = [];
+    const gv = [], rv = [];
+    const alongAt = new Float32Array(n);
+    if (tv.meshCum && tv.meshCum.length === n) {
+      alongAt.set(tv.meshCum);
+    } else {
+      for (let i = 1; i < n; i++) {
+        alongAt[i] = alongAt[i - 1] + Math.hypot(O[i][0] - O[i - 1][0], O[i][1] - O[i - 1][1]);
+      }
+    }
+    this.glowLoop = (tv.meshLoop && tv.meshCum && tv.meshCum.length === n)
+      ? tv.meshLoop
+      : alongAt[n - 1] + Math.hypot(O[0][0] - O[n - 1][0], O[0][1] - O[n - 1][1]);
+    const tw = Math.hypot(L[0][0] - R[0][0], L[0][1] - R[0][1]) || 18;
+    // Soft gaussian: ~2 track-widths so a 10% lift never reads as a blotch.
+    this.glowSigma = Math.max(12, tw * 2);
     const circR = (a, b, c) => {
       const ab = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
@@ -615,7 +680,6 @@ export class GLScene {
       return j;
     };
     for (const [E, F] of [[L, R], [R, L]]) {
-      let along = 0;
       const rawN = new Float32Array(n), rawP = new Float32Array(n);
       const rec = [];
       for (let i = 0; i < n; i++) {
@@ -664,8 +728,7 @@ export class GLScene {
         };
         rawN[i] = limFor(-1);
         rawP[i] = limFor(1);
-        rec.push({ nx, ny, inw, c, z, along, boost });
-        along += Math.hypot(E[j][0] - E[i][0], E[j][1] - E[i][1]);
+        rec.push({ nx, ny, inw, c, z, along: alongAt[i], boost });
       }
       // Smooth limits so a single tight vertex cannot pinch or spike the strip.
       const smooth = (src) => {
@@ -677,10 +740,14 @@ export class GLScene {
         return out;
       };
       const limN = smooth(rawN), limP = smooth(rawP);
+      const white = [0.96, 0.98, 1.0];
       for (let i = 0; i < n; i++) {
         const { nx, ny, inw, c, z, along, boost } = rec[i];
         gv.push(E[i][0], E[i][1], z, nx, ny, -1, ...c, along, inw, boost, limN[i],
                 E[i][0], E[i][1], z, nx, ny, 1, ...c, along, inw, boost, limP[i]);
+        const zr = z + RAIL_HEIGHT;
+        rv.push(E[i][0], E[i][1], zr, nx, ny, -1, ...white, along, inw, 0, limN[i],
+                E[i][0], E[i][1], zr, nx, ny, 1, ...white, along, inw, 0, limP[i]);
       }
     }
     const gi = [];
@@ -691,19 +758,75 @@ export class GLScene {
         gi.push(a, a + 1, b + 1, a, b + 1, b);
       }
     }
-    this.glow = makeVAO(gl, this.pGlow, new Float32Array(gv),
-      [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1], ["aBoost", 1], ["aLim", 1]], new Uint32Array(gi));
+    const layout = [["aPos", 3], ["aNrm", 2], ["aSide", 1], ["aCol", 3], ["aAlong", 1], ["aIn", 1], ["aBoost", 1], ["aLim", 1]];
+    const idx = new Uint32Array(gi);
+    this.glow = makeVAO(gl, this.pGlow, new Float32Array(gv), layout, idx);
+    this.rails = makeVAO(gl, this.pGlow, new Float32Array(rv), layout, idx);
   }
 
-  /** Render the scene for a TrackView transform T into this.canvas. */
-  render(T, view) {
+  _allocStatic(w, h) {
     const gl = this.gl;
-    const c = this.canvas;
-    if (c.width !== T.w || c.height !== T.h) { c.width = T.w; c.height = T.h; }
+    if (this._fbo && this._fbW === w && this._fbH === h) return;
+    const drop = (t) => { if (t) gl.deleteTexture(t); };
+    drop(this.tStatic);
+    drop(this.tDepth);
+    if (this._fbo) gl.deleteFramebuffer(this._fbo);
+    const color = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, color);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const depth = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, depth);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!ok) throw new Error("F1Dash: static scene framebuffer incomplete");
+    this.tStatic = color;
+    this.tDepth = depth;
+    this._fbo = fbo;
+    this._fbW = w;
+    this._fbH = h;
+  }
+
+  /**
+   * Bake terrain, buildings and the track (no glow, no rails) when the camera
+   * changes. Glow and rails are cheap strips drawn every frame so the 10%
+   * near-car intensity can live in the shader without rebuilding geometry.
+   */
+  _ensureStatic(T, view, drawScene) {
+    const key = [T.w, T.h, T.scale, T.ox, T.oy, T.lift, view.yaw, view.tilted, view.tiltDeg || 0].join("|");
+    if (this.staticKey === key && this._fbo) return;
+    this._allocStatic(T.w, T.h);
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._fbo);
     gl.viewport(0, 0, T.w, T.h);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    drawScene(false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.staticKey = key;
+  }
+
+  /** Render the scene for a TrackView transform T into this.canvas.
+   *  `cars` is an optional { alongs, loop, sigma } for the 10% near-car lift. */
+  render(T, view, cars) {
+    const gl = this.gl;
+    const c = this.canvas;
+    if (c.width !== T.w || c.height !== T.h) { c.width = T.w; c.height = T.h; }
 
     const S = T.scale, W = T.w, Hh = T.h;
     const cy = view.yawC, sy = view.yawS, tc = view.tc;
@@ -741,51 +864,90 @@ export class GLScene {
       else gl.drawArrays(gl.TRIANGLES, 0, m.count);
     };
 
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.CULL_FACE);
+    const drawStatic = () => {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
 
-    common(this.pTerrain);
-    gl.uniform1f(this.pTerrain.u.uHRange, this.hRange);
-    bindTex(this.pTerrain, "uOverlay", 0, this.tOverlay);
-    bindTex(this.pTerrain, "uAO", 1, this.tAO);
-    draw(this.terrain);
+      common(this.pTerrain);
+      gl.uniform1f(this.pTerrain.u.uHRange, this.hRange);
+      bindTex(this.pTerrain, "uOverlay", 0, this.tOverlay);
+      bindTex(this.pTerrain, "uAO", 1, this.tAO);
+      draw(this.terrain);
 
-    if (this.roads) {
-      common(this.pFlat);
-      gl.uniform1f(this.pFlat.u.uKerb, 0);
-      draw(this.roads);
-    }
-
-    common(this.pBld);
-    draw(this.blds);
-
-    if (this.trackSurf) {
-      common(this.pFlat);
-      gl.uniform1f(this.pFlat.u.uKerb, 0);
-      draw(this.trackSurf);
-      if (this.kerbs && S > 8) {
-        gl.uniform1f(this.pFlat.u.uKerb, 1);
-        draw(this.kerbs);
+      if (this.roads) {
+        common(this.pFlat);
+        gl.uniform1f(this.pFlat.u.uKerb, 0);
+        draw(this.roads);
       }
-      // neon edges: additive, depth-tested so buildings in front hide them
+
+      common(this.pBld);
+      draw(this.blds);
+
+      if (this.trackSurf) {
+        common(this.pFlat);
+        gl.uniform1f(this.pFlat.u.uKerb, 0);
+        draw(this.trackSurf);
+        if (this.kerbs && S > 8) {
+          gl.uniform1f(this.pFlat.u.uKerb, 1);
+          draw(this.kerbs);
+        }
+      }
+    };
+
+    this._ensureStatic(T, view, drawStatic);
+
+    // Composite the baked colour, then the live neon and rails.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, T.w, T.h);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.pBlit.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tStatic);
+    gl.uniform1i(this.pBlit.u.uTex, 0);
+    draw(this.quad);
+
+    if (this.trackSurf && this.glow) {
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
-      gl.depthMask(false);
       common(this.pGlow);
       // Width is in CSS pixels so a 2x display does not get a twice-as-wide
       // haze. Capped so retina fill-rate stays in check; modest at default zoom.
       const d = Math.min(T.dpr, 1.5);
       const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
       const bloomPx = 8 * d * zf, corePx = 2.1 * d;
-      gl.uniform1f(this.pGlow.u.uWidth, bloomPx / S);
-      gl.uniform1f(this.pGlow.u.uCore, corePx / bloomPx);
+      const railBloom = 3.6 * d * zf, railCore = 1.15 * d;
+      const alongs = cars?.alongs || [];
+      const packed = new Float32Array(MAX_CARS);
+      const nCars = Math.min(MAX_CARS, alongs.length);
+      for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
+      const u = this.pGlow.u;
+      gl.uniform1f(u.uNear, 0.10);
+      gl.uniform1i(u.uNCars, nCars);
+      gl.uniform1fv(u["uCars[0]"] || u.uCars, packed);
+      gl.uniform1f(u.uLoop, cars?.loop || this.glowLoop || 1);
+      gl.uniform1f(u.uSigma, cars?.sigma || this.glowSigma || 36);
+      gl.uniform2f(u.uRes, T.w, T.h);
+      bindTex(this.pGlow, "uDepth", 3, this.tDepth);
+
+      gl.uniform1f(u.uRail, 0);
+      gl.uniform1f(u.uWidth, bloomPx / S);
+      gl.uniform1f(u.uCore, corePx / bloomPx);
       draw(this.glow);
-      gl.depthMask(true);
+
+      if (this.rails) {
+        gl.uniform1f(u.uRail, 1);
+        gl.uniform1f(u.uWidth, railBloom / S);
+        gl.uniform1f(u.uCore, railCore / railBloom);
+        draw(this.rails);
+      }
       gl.disable(gl.BLEND);
     }
+    gl.depthMask(true);
     gl.bindVertexArray(null);
     return c;
   }
