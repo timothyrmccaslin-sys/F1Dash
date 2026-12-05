@@ -92,7 +92,7 @@ function build() {
   btn = root.querySelector("#auth-btn"); pop = root.querySelector("#auth-pop");
   const host = document.querySelector(".top-actions") || document.querySelector(".top");
   const layers = host?.querySelector(".layers");
-  layers ? layers.before(root) : host?.append(root);
+  layers ? layers.after(root) : host?.append(root);
 
   const hasPopover = Object.hasOwn(HTMLElement.prototype, "popover");
   const hasAnchor = typeof CSS !== "undefined" && CSS.supports("position-area: block-end");
@@ -194,7 +194,11 @@ async function prepareSignIn() {
     if (redirect) opts.login_uri = cfg.redirectUri; else opts.callback = (resp) => exchange(resp.credential);
     google.accounts.id.initialize(opts);
     box.replaceChildren();
-    google.accounts.id.renderButton(box, { type: "standard", theme: "filled_black", size: "large", shape: "pill", text: "continue_with", logo_alignment: "left", width: 240 });
+    // GIS clips the label if the iframe is wider than its box (common on a phone).
+    // Wait a frame so the open popover has a real width, then size the button to fit.
+    await new Promise((r) => requestAnimationFrame(r));
+    const w = Math.max(200, Math.min(400, Math.floor(box.getBoundingClientRect().width) || 240));
+    google.accounts.id.renderButton(box, { type: "standard", theme: "filled_black", size: "large", shape: "pill", text: "continue_with", logo_alignment: "left", width: w });
     clearLoading();
   } catch {
     setMsg("Couldn't reach Google sign-in. Check your connection and try again.", true);

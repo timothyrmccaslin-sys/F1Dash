@@ -24,6 +24,7 @@
   color: var(--text); font: inherit; letter-spacing: inherit;
   background: rgba(20,23,31,0.97); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
   padding: 0.85rem; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(10px);
+  box-sizing: border-box;
   outline: none;
 }
 .auth-pop[hidden] { display: none; }
@@ -39,7 +40,12 @@
 }
 .auth-pop h2 { font-size: 1rem; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 0.3rem; }
 .auth-pop p { font-size: 0.78rem; line-height: 1.35; color: var(--muted); }
-.auth-gis { min-height: 44px; margin-top: 0.7rem; display: grid; place-items: center start; color-scheme: dark; }
+.auth-gis {
+  min-height: 40px; margin-top: 0.7rem; width: 100%; max-width: 100%;
+  overflow: hidden; border-radius: 22px; line-height: 0;
+  background: #131314; color-scheme: dark;
+}
+.auth-gis iframe { max-width: 100%; color-scheme: dark; }
 .auth-msg { margin-top: 0.55rem; min-height: 1em; color: var(--muted); }
 .auth-msg.err { color: #ff8a8a; }
 .auth-me { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
@@ -57,6 +63,7 @@
   .auth-txt, .auth-name { display: none; }
   .auth-btn { padding: 0.45rem 0.55rem; }
   .auth.is-in .auth-btn { padding: 0.25rem; }
+  .auth-pop { padding: 0.85rem 0.7rem; width: min(18rem, calc(100vw - 1.25rem - var(--safe-l) - var(--safe-r))); }
 }
 /* The account button takes ~2.5rem of header width; let the session title ellipsize inside the space left
    instead of running under the LIVE pill. Scoped to when the button is visible, so nothing changes while dormant. */
