@@ -1,5 +1,6 @@
 // F1Dash live relay: one upstream connection to F1's live-timing SignalR Core
 // stream, fanned out to browser WebSockets through a Durable Object.
+import { handleAuth } from "./auth.js";
 import { OpenF1Feed, selfTest, OF1_API } from "./openf1.js";
 import { F1_HTTP, F1_STATIC, RS, TOPICS, DROP, merge, splitFrames, decodeTopic, latestPositions, nextSession, isSessionLive, shouldConnect, refineStatus, WARMUP_MS } from "./core.js";
 const SIMS = new Map(); // simulator recordings by name, fetched on first use (keeps the Worker bundle small)
@@ -140,10 +141,11 @@ async function probe(env) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/auth/")) return handleAuth(req, env, { allowedOrigin });
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/auth/config", "/auth/google", "/auth/me", "/auth/logout"] });
     if (url.pathname === "/status") {
       const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       const fromHub = await hub.fetch("https://hub/status").then((r) => r.json()).catch(() => null);

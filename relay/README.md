@@ -14,3 +14,5 @@ Endpoints: `/health`, `/status`, `/probe` (rate-limited to once a minute), `/ws`
 Optional secret: `F1TV_TOKEN` (an F1 TV subscription token) unlocks `Position.z`/`CarData.z`. It is not set.
 
 OpenF1 live positions: secrets `OPENF1_USERNAME` and `OPENF1_PASSWORD` (an OpenF1 paid account). Set them with `wrangler secret put` or the Cloudflare API, never in files. `/openf1` self-tests the login without revealing it.
+
+Accounts (Sign in with Google): `src/auth.js`, D1 binding `DB` (database `f1dash`), `migrations/0001_accounts.sql`, var `GOOGLE_CLIENT_ID` (public). Endpoints: `/auth/config`, `/auth/nonce`, `/auth/google`, `/auth/google/redirect`, `/auth/me`, `/auth/logout`. Tests: `node --test test/*.test.mjs`. Deploy: `node tools/make-deploy.mjs [--client-id <id>] > deploy.js` and run it with the Cloudflare MCP `execute` tool (it uploads the modules and keeps the `secret_text` bindings). See the main README for the full flow.
