@@ -561,7 +561,6 @@ body { overflow: hidden; }
   .clock { min-width: 3.4rem; font-size: 0.8rem; }
   .lap-jump input { width: 2.6rem; }
   .speeds button { padding: 0.25rem 0.28rem; }
-  :root { --logo-h: 0.65rem; }
   .refresh-btn.has-update .refresh-hint { display: none; } /* title/aria carry the prompt; the header is tight */
   .refresh-btn.has-update { position: relative; }
   .refresh-btn.has-update::after {
