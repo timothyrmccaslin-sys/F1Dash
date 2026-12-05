@@ -114,10 +114,10 @@ export class OpenF1Feed {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
   }
   async connect() {
-    this.state = "auth";
+    this.state = "auth"; this.stateAt = Date.now();
     let token;
     try { token = await this.token(); } catch (e) { this.state = "error"; this.err = String(e.message || e); this.code = e.code || "token-error"; return; }
-    this.state = "connecting";
+    this.state = "connecting"; this.stateAt = Date.now();
     try {
       const resp = await fetch(OF1_WS, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "mqtt" } });
       const ws = resp.webSocket;
@@ -200,6 +200,7 @@ export class OpenF1Feed {
   /** called from the hub alarm (~15 s): keep-alive, token refresh, stale/closed reconnect */
   async tick() {
     if (!this.want || !this.configured()) return;
+    if ((this.state === "auth" || this.state === "connecting") && Date.now() - (this.stateAt || 0) < 20_000) return; // handshake in flight
     const tokOld = this.tok && Date.now() - this.tok.at > TOKEN_REFRESH_MS;
     if (this.state === "open" && this.ws && !tokOld && Date.now() - this.lastMsg < STALE_MS) {
       try { this.ws.send(PINGREQ); } catch {}

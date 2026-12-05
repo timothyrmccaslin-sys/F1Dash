@@ -22,7 +22,6 @@ const F1_ORIGIN = "https://www.formula1.com";
 const STATUS_TTL = 30_000;
 const POS_EVERY_MS = 1000;   // Position fan-out throttle (only if the topic is ever delivered)
 const PING_MS = 15_000;      // SignalR keep-alive (server drops silent clients after ~30 s)
-const IDLE_CLOSE_MS = 60_000;
 
 function allowedOrigin(origin, env) {
   if (!origin) return false;
@@ -39,7 +38,7 @@ function cors(req, env, extra = {}) {
 const json = (req, env, body, status = 200) => new Response(JSON.stringify(body), { status, headers: cors(req, env) });
 // Bump this name when a deploy must take effect immediately: existing WebSockets keep the
 // previous Durable Object isolate (and its OpenF1 connection) alive on the old code.
-const HUB_NAME = "live-v2";
+const HUB_NAME = "live-v3";
 
 async function getJSON(url, ttl) {
   const r = await fetch(url, { headers: { "User-Agent": UA }, cf: { cacheTtl: ttl, cacheEverything: true } });
@@ -229,6 +228,12 @@ export default {
     }
     return json(req, env, { error: "not found" }, 404);
   },
+  // Cron trigger: wakes the hub even when nobody has the app open, so the feeds open ~15 min before
+  // a session and a dead alarm chain heals itself (the Durable Object only wakes on a client or an alarm).
+  async scheduled(_event, env, ctx) {
+    const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
+    ctx.waitUntil(hub.fetch("https://hub/wake").then((r) => r.text()).catch(() => {}));
+  },
 };
 
 export { ChatRoom };
@@ -241,6 +246,9 @@ export class LiveHub {
     this.up = null;           // upstream WebSocket
     this.upState = "idle";    // idle | connecting | open | closed
     this.upSince = 0;
+    this.upTryAt = 0;         // when the last upstream connect attempt began
+    this.upError = null;      // last upstream connect failure (message only)
+    this.upErrorAt = 0;
     this.lastMsg = 0;
     this.msgCount = 0;
     this.topicsSeen = {};
@@ -293,9 +301,11 @@ export class LiveHub {
       return Response.json({
         clients: this.clients().length, upstream: this.upState, upSince: this.upSince ? new Date(this.upSince).toISOString() : null,
         lastMessage: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, messages: this.msgCount, topics: this.topicsSeen,
+        upstreamError: this.upError, upstreamErrorAt: this.upErrorAt ? new Date(this.upErrorAt).toISOString() : null,
         openf1: this.of1.stats(), live: st.live, connect: st.connect,
       });
     }
+    if (url.pathname === "/wake") return Response.json(await this.wake());
     if (url.pathname === "/probe") {
       if (Date.now() - this.lastProbe < 60_000) return Response.json({ error: "probe rate-limited to once a minute" }, { status: 429 });
       this.lastProbe = Date.now();
@@ -323,21 +333,43 @@ export class LiveHub {
     this.send(ws, { type: "hello", mode: st.live ? "live" : "offline", status: st, now: Date.now() });
     if (st.live && this.upState === "open" && Object.keys(this.state).length) {
       this.send(ws, { type: "snap", clock: Date.now(), state: this.state });
-    } else if (st.connect && this.upState !== "connecting" && this.upState !== "open") {
-      this.connectUpstream();
+    } else {
+      this.ensureLive(st).catch(() => {});
     }
     await this.ensureAlarm(this.nextAlarmMs(st));
+  }
+
+  /**
+   * Open whatever is not open yet for a session window (live, or ~15 min before the start). The F1 SignalR
+   * stream and the OpenF1 feed are independent: a failure of one must never keep the other closed.
+   */
+  async ensureLive(st) {
+    if (!st.connect) return;
+    if (this.upState === "connecting" && Date.now() - this.upTryAt > 30_000) this.upState = "closed"; // hung attempt
+    const f1 = this.upState === "open" || this.upState === "connecting" ? null : this.connectUpstream();
+    const of1 = this.of1.want && this.of1.state !== "off" ? this.of1.tick() : this.of1.start();
+    await Promise.allSettled([f1, of1]);
+  }
+
+  /** Cron / manual wake: no client needed. */
+  async wake() {
+    const st = await this.getStatus(true);
+    if (st.connect) await this.ensureLive(st);
+    else if (this.up || this.of1.want) this.dropUpstream("session ended");
+    await this.ctx.storage.setAlarm(Date.now() + this.nextAlarmMs(st));
+    return { woke: true, live: st.live, connect: st.connect, upstream: this.upState, openf1: this.of1.state };
   }
 
   async connectUpstream() {
     if (this.upState === "connecting" || this.upState === "open") return;
     this.upState = "connecting";
+    this.upTryAt = Date.now();
     try {
       const { ws } = await upstreamOpen(this.env);
       this.up = ws;
       this.upState = "open";
       this.upSince = Date.now();
-      this.of1.start().catch(() => {});
+      this.upError = null;
       this.lastMsg = Date.now();
       let subscribed = false;
       ws.addEventListener("message", (ev) => {
@@ -361,6 +393,7 @@ export class LiveHub {
       ws.addEventListener("error", gone);
     } catch (e) {
       this.upState = "closed";
+      this.upError = String(e?.message || e).slice(0, 200); this.upErrorAt = Date.now();
       this.broadcast({ type: "upstream", state: "error", error: String(e) });
     }
   }
@@ -423,35 +456,26 @@ export class LiveHub {
   async alarm() {
     if (this.sim || this.clients().some((ws) => this.ctx.getTags(ws).includes("sim"))) return this.simTick();
     const n = this.clients().length;
-    if (!n) {
-      if (!this.noClientsSince) this.noClientsSince = Date.now();
-      if (this.up && Date.now() - this.noClientsSince > IDLE_CLOSE_MS) {
-        try { this.up.close(1000, "no clients"); } catch {}
-        this.up = null; this.upState = "idle"; this.state = {};
-        this.of1.stop();
-        return;
-      }
-      if (this.up) await this.ctx.storage.setAlarm(Date.now() + PING_MS);
-      return;
-    }
-    this.noClientsSince = 0;
-    const st = await this.getStatus(true);
-    if (!st.connect) {
-      if (this.up || this.of1.state === "open") this.dropUpstream("session ended");
-      this.broadcast({ type: "status", status: st, now: Date.now() });
-      await this.ctx.storage.setAlarm(Date.now() + this.nextAlarmMs(st));
-      return;
-    }
+    if (n) this.noClientsSince = 0; else if (!this.noClientsSince) this.noClientsSince = Date.now();
+    // keep-alive first: the status fetch below can be slow and F1 drops a silent client after ~30 s
     if (this.upState === "open" && this.up) {
       try { this.up.send(JSON.stringify({ type: 6 }) + RS); } catch {}
       if (Date.now() - this.lastMsg > 90_000) { try { this.up.close(1000, "stale"); } catch {} this.up = null; this.upState = "closed"; }
-      this.of1.tick().catch(() => {});
-      await this.ctx.storage.setAlarm(Date.now() + PING_MS);
+    }
+    const st = await this.getStatus(true);
+    if (!st.connect) {
+      if (this.up || this.of1.want) this.dropUpstream("session ended");
+      if (n) this.broadcast({ type: "status", status: st, now: Date.now() });
+      // keep the chain alive (cheap) so the next session opens on its own, with or without clients
+      await this.ctx.storage.setAlarm(Date.now() + this.nextAlarmMs(st));
       return;
     }
-    if (st.live) this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
-    else this.broadcast({ type: "status", status: st, now: Date.now() });
-    await this.connectUpstream();
+    // inside a session window: open both feeds even with nobody watching, so the first client gets data at once
+    if (n && this.upState !== "open") {
+      if (st.live) this.broadcast({ type: "hello", mode: "live", status: st, now: Date.now() });
+      else this.broadcast({ type: "status", status: st, now: Date.now() });
+    }
+    await this.ensureLive(st);
     await this.ctx.storage.setAlarm(Date.now() + PING_MS);
   }
 
