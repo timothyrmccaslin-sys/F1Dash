@@ -403,6 +403,13 @@ body { overflow: hidden; }
 }
 .layer-row input:focus-visible + .lr-box { outline: 2px solid #fff; outline-offset: 2px; }
 .lr-name { display: flex; flex-direction: column; font-size: 0.85rem; line-height: 1.15; color: var(--text); }
+.refresh-row {
+  width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left;
+  border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 8px 8px 0 0; margin-bottom: 0.15rem;
+}
+.refresh-row .refresh-ico { width: 0.95rem; height: 0.95rem; flex: 0 0 auto; color: var(--text); }
+.refresh-row.has-update { color: #fff; }
+.refresh-row.has-update .lr-name small { color: color-mix(in srgb, var(--accent) 80%, #fff); }
 .lr-name small { font-size: 0.66rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
 
 /* ---- Performance layer: game-style FPS counter (track area, upper right) ---- */
@@ -561,6 +568,8 @@ body { overflow: hidden; }
   .clock { min-width: 3.4rem; font-size: 0.8rem; }
   .lap-jump input { width: 2.6rem; }
   .speeds button { padding: 0.25rem 0.28rem; }
+  .refresh-btn { display: none; } /* Layers menu has Refresh; keep the header clear for the logo */
+  .refresh-btn.has-update { display: inline-flex; position: relative; }
   .refresh-btn.has-update .refresh-hint { display: none; } /* title/aria carry the prompt; the header is tight */
   .refresh-btn.has-update { position: relative; }
   .refresh-btn.has-update::after {

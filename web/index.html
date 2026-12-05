@@ -48,6 +48,13 @@
             <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span><span class="layers-caret" aria-hidden="true">▾</span>
           </button>
           <div id="layers-menu" class="layers-menu" popover="auto" role="group" aria-label="Data layers" hidden>
+            <button type="button" class="layer-row refresh-row" id="refresh-menu-btn">
+              <svg class="refresh-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5"/>
+                <path d="M8 0.75v3.5L11 2.5"/>
+              </svg>
+              <span class="lr-name">Refresh<small>Check for a new version</small></span>
+            </button>
             <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
           </div>

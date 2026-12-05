@@ -1395,13 +1395,18 @@ async function main() {
  *  Never reloads on its own, so a live session is not interrupted. */
 function bindRefresh() {
   const btn = $("refresh-btn");
-  if (!btn) return;
+  const menuBtn = $("refresh-menu-btn");
+  const buttons = [btn, menuBtn].filter(Boolean);
+  if (!buttons.length) return;
   const hint = "Update available, tap to refresh";
-  const setBusy = (on) => { btn.classList.toggle("busy", on); btn.disabled = on; };
+  const setBusy = (on) => { for (const b of buttons) { b.classList.toggle("busy", on); b.disabled = on; } };
   const markUpdate = (on) => {
-    btn.classList.toggle("has-update", on);
-    btn.title = on ? hint : "Refresh";
-    btn.setAttribute("aria-label", on ? hint : "Refresh app");
+    for (const b of buttons) {
+      b.classList.toggle("has-update", on);
+      if (b === btn) { b.title = on ? hint : "Refresh"; b.setAttribute("aria-label", on ? hint : "Refresh app"); }
+      const sub = b.querySelector("small");
+      if (sub) sub.textContent = on ? hint : "Check for a new version";
+    }
   };
   let armed = false; // only reload after a user tap, never on a background controllerchange
   const applyAndReload = async (reg) => {
@@ -1432,7 +1437,7 @@ function bindRefresh() {
       if (inst) inst.addEventListener("statechange", () => onState(inst));
     });
   };
-  btn.addEventListener("click", async () => {
+  const onRefresh = async () => {
     setBusy(true);
     try {
       if ("serviceWorker" in navigator) {
@@ -1445,7 +1450,8 @@ function bindRefresh() {
       }
     } catch { /* fall through to a plain reload */ }
     location.reload();
-  });
+  };
+  for (const b of buttons) b.addEventListener("click", onRefresh);
   if (!("serviceWorker" in navigator)) return;
   navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
     watch(reg);
