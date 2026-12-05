@@ -138,6 +138,41 @@ async function probe(env) {
   });
 }
 
+
+/** Slim championship table from Jolpica, cached at the edge. `round=current` is the latest published. */
+async function championshipStandings(url) {
+  const season = url.searchParams.get("season") || "";
+  if (!/^\d{4}$/.test(season)) throw new Error("season must be a 4-digit year");
+  let round = url.searchParams.get("round") || "current";
+  if (url.searchParams.get("before") === "1" && /^\d+$/.test(round)) {
+    round = String(Math.max(0, Number(round) - 1));
+    if (round === "0") return { source: "jolpica", season: Number(season), round: 0, drivers: [], constructors: [] };
+  }
+  if (round !== "current" && !/^\d+$/.test(round)) throw new Error("round must be a number or current");
+  const path = round === "current" ? season : `${season}/${round}`;
+  const ttl = Number(season) < new Date().getUTCFullYear() ? 86400 : 900;
+  const [dDoc, cDoc] = await Promise.all([
+    getJSON(`https://api.jolpi.ca/ergast/f1/${path}/driverStandings.json`, ttl),
+    getJSON(`https://api.jolpi.ca/ergast/f1/${path}/constructorStandings.json`, ttl),
+  ]);
+  const table = dDoc.MRData?.StandingsTable || {};
+  const drivers = (table.StandingsLists?.[0]?.DriverStandings || []).map((r, i) => {
+    const d = r.Driver || {};
+    const c = r.Constructors?.[0] || {};
+    return {
+      pos: Number(r.position) || i + 1, pts: Number(r.points) || 0, wins: Number(r.wins) || 0,
+      code: (d.code || "").toUpperCase(), givenName: d.givenName || "", familyName: d.familyName || "",
+      number: d.permanentNumber ? Number(d.permanentNumber) : 0,
+      constructorId: c.constructorId || "", constructorName: c.name || "",
+    };
+  });
+  const constructors = (cDoc.MRData?.StandingsTable?.StandingsLists?.[0]?.ConstructorStandings || []).map((r, i) => {
+    const c = r.Constructor || {};
+    return { pos: Number(r.position) || i + 1, pts: Number(r.points) || 0, wins: Number(r.wins) || 0, constructorId: c.constructorId || "", name: c.name || "" };
+  });
+  return { source: "jolpica", season: Number(table.season || season), round: Number(table.round || (round === "current" ? 0 : round)), drivers, constructors };
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -145,7 +180,7 @@ export default {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors(req, env), "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
     }
-    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/auth/config", "/auth/google", "/auth/claim", "/auth/me", "/auth/logout"] });
+    if (url.pathname === "/" ) return json(req, env, { name: "f1dash-live", endpoints: ["/health", "/status", "/ws", "/ws?sim=silverstone-2024|yas-2025&speed=4&lap=10&pos=1", "/probe", "/openf1", "/standings", "/auth/config", "/auth/google", "/auth/claim", "/auth/me", "/auth/logout"] });
     if (url.pathname === "/status") {
       const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       const fromHub = await hub.fetch("https://hub/status").then((r) => r.json()).catch(() => null);
@@ -166,6 +201,19 @@ export default {
       // OpenF1 login/broker self-test, rate-limited through the hub; reports status only, never credentials or tokens
       const hub = env.HUB.get(env.HUB.idFromName(HUB_NAME));
       return new Response(await hub.fetch("https://hub/openf1").then((r) => r.text()), { headers: cors(req, env) });
+    }
+    if (url.pathname === "/standings") {
+      // Cached Jolpica (Ergast) championship tables for the app. Public data, no secrets.
+      try {
+        const body = await championshipStandings(url);
+        const hist = Number(body.season) < new Date().getUTCFullYear();
+        const age = hist ? 86400 : 900;
+        return new Response(JSON.stringify(body), {
+          headers: { ...cors(req, env), "Cache-Control": `public, max-age=${age}` },
+        });
+      } catch (e) {
+        return json(req, env, { error: String(e.message || e) }, 502);
+      }
     }
     if (url.pathname === "/ws") {
       if (req.headers.get("Upgrade") !== "websocket") return json(req, env, { error: "expected websocket" }, 426);

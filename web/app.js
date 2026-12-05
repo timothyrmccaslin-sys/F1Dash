@@ -854,9 +854,9 @@ function renderChamp(el, d, scene) {
   const proj = box.querySelector(".s-champ-proj");
   if (info.proj) {
     const del = deltaText(info.proj.delta);
-    dEl.hidden = false;
-    dEl.textContent = del.t;
-    dEl.className = `s-champ-delta ${del.cls}`;
+    dEl.hidden = !info.proj.delta;
+    dEl.textContent = info.proj.delta ? del.t : "";
+    dEl.className = `s-champ-delta${info.proj.delta ? " " + del.cls : ""}`;
     proj.hidden = false;
     const session = info.proj.session ? `  +${fmtPts(info.proj.session)}` : "";
     proj.querySelector(".s-champ-proj-v").textContent = `${info.proj.pos ? `P${info.proj.pos}` : "—"} · ${fmtPts(info.proj.pts)} PTS${session}`;
@@ -885,13 +885,16 @@ function renderChamp(el, d, scene) {
     if (info.ctor.proj) {
       const del = deltaText(info.ctor.proj.delta);
       cp.hidden = false;
-      cp.innerHTML = "";
+      cp.replaceChildren();
       const a = document.createElement("span");
-      a.textContent = `${info.ctor.proj.pos ? `P${info.ctor.proj.pos}` : "—"} · ${fmtPts(info.ctor.proj.pts)}`;
-      const b = document.createElement("span");
-      b.className = del.cls;
-      b.textContent = ` ${del.t}`;
-      cp.append(a, b);
+      a.textContent = `${info.ctor.proj.pos ? `P${info.ctor.proj.pos}` : "—"} · ${fmtPts(info.ctor.proj.pts)} PTS`;
+      cp.append(a);
+      if (info.ctor.proj.delta) {
+        const b = document.createElement("span");
+        b.className = del.cls;
+        b.textContent = ` ${del.t}`;
+        cp.append(b);
+      }
     } else {
       cp.hidden = true;
       cp.textContent = "";

@@ -382,6 +382,7 @@ body { overflow: hidden; }
   position: absolute; z-index: 20; right: 0.9rem; top: 3.5rem;
   width: clamp(14.5rem, 21vw, 17.5rem); height: min(33rem, calc(100% - 4.5rem));
   display: flex; flex-direction: column; overflow: hidden;
+  container-type: inline-size; container-name: spot;
   border-radius: 18px; color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--car, #c00) 94%, #000) 0%, color-mix(in srgb, var(--car, #c00) 70%, #000) 100%);
   box-shadow: 0 18px 44px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.1);
@@ -390,6 +391,7 @@ body { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .spot.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
+.spot [hidden] { display: none !important; }
 .spot-x {
   position: absolute; z-index: 3; top: 0.5rem; right: 0.5rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
   border: 0; background: rgba(0,0,0,0.35); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer;
@@ -433,6 +435,47 @@ body { overflow: hidden; }
 .s-teamname { font-size: 0.5rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255,255,255,0.65); text-align: center; max-width: 4.8rem; line-height: 1.05; }
 .s-ctry { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: rgba(255,255,255,0.85); }
 .s-flag { font-size: 1rem; line-height: 1; }
+
+.spot-champ {
+  flex: none;
+  background: #0b1020;
+  padding: 0.45rem 0.9rem 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--car, #c00) 42%, transparent);
+}
+.s-champ-lbl { margin-bottom: 0.1rem; }
+.s-champ-main {
+  display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap;
+  font-family: var(--cond); font-weight: 800; line-height: 1;
+}
+.s-champ-p { font-size: 1.55rem; letter-spacing: 0.02em; }
+.s-champ-pts { font-size: 1rem; color: rgba(255,255,255,0.88); font-weight: 700; }
+.s-champ-delta { font-size: 1rem; margin-left: auto; font-family: var(--cond); font-weight: 800; }
+.s-champ-delta.up { color: #5ee2a8; }
+.s-champ-delta.down { color: #ff6b7a; }
+.s-champ-delta.even { color: rgba(255,255,255,0.5); }
+.s-champ-proj { display: flex; justify-content: space-between; align-items: baseline; gap: 0.4rem; margin-top: 0.2rem; }
+.s-champ-proj-lbl { font-size: 0.58rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255,255,255,0.62); }
+.s-champ-proj-v { font-family: var(--cond); font-weight: 700; font-size: 1.05rem; }
+.s-champ-gaps {
+  display: flex; justify-content: space-between; gap: 0.45rem; margin-top: 0.22rem;
+  font-family: var(--cond); font-weight: 700; font-size: 0.82rem; color: rgba(255,255,255,0.82);
+}
+.s-champ-ahead, .s-champ-behind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-ctor {
+  display: flex; flex-direction: column; align-items: center; gap: 0.06rem;
+  font-family: var(--cond); font-weight: 700; font-size: 0.68rem; letter-spacing: 0.03em;
+  text-transform: uppercase; line-height: 1.15; text-align: center; max-width: 5.4rem;
+  color: color-mix(in srgb, var(--car, #c00) 48%, #fff);
+}
+.s-ctor-proj { font-size: 0.62rem; color: rgba(255,255,255,0.82); }
+.s-ctor-proj .up { color: #5ee2a8; }
+.s-ctor-proj .down { color: #ff6b7a; }
+.s-ctor-proj .even { color: rgba(255,255,255,0.5); }
+@container spot (max-width: 16rem) {
+  .s-champ-p { font-size: 1.3rem; }
+  .s-champ-proj-v { font-size: 0.95rem; }
+}
+
 
 .stage, .transport, .disclaimer, .top, .tower { min-width: 0; }
 .stage { grid-area: stage; position: relative; background:
@@ -704,7 +747,9 @@ body { overflow: hidden; }
   }
   .spot-hero { grid-row: 1; grid-column: 1; min-height: 9.5rem; }
   .spot-times { grid-row: 1; grid-column: 2; display: flex; flex-direction: column; justify-content: center; padding: 0.5rem 0.7rem; }
-  .spot-id { grid-row: 2; grid-column: 1 / -1; padding: 0.55rem 0.8rem; }
+  .spot-champ { grid-row: 2; grid-column: 1 / -1; padding: 0.4rem 0.8rem 0.45rem; }
+  .spot-id { grid-row: 3; grid-column: 1 / -1; padding: 0.55rem 0.8rem; }
+  .s-champ-p { font-size: 1.3rem; }
   .s-int { font-size: 2.25rem; } .s-ms { font-size: 1.5rem; }
   .s-name { font-size: 1.4rem; }
   .spot-num { font-size: 1.7rem; top: 2.5rem; }
