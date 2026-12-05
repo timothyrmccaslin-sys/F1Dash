@@ -1420,13 +1420,16 @@ function bindRefresh() {
   const watch = (reg) => {
     if (!reg) return;
     const onState = (sw) => {
-      if (sw.state === "installed" && navigator.serviceWorker.controller) markUpdate(true);
+      if (sw && sw.state === "installed" && navigator.serviceWorker.controller) markUpdate(true);
     };
     if (reg.waiting) markUpdate(true);
-    if (reg.installing) reg.installing.addEventListener("statechange", () => onState(reg.installing));
+    if (reg.installing) {
+      const inst = reg.installing;
+      inst.addEventListener("statechange", () => onState(inst));
+    }
     reg.addEventListener("updatefound", () => {
-      const sw = reg.installing;
-      if (sw) sw.addEventListener("statechange", () => onState(sw));
+      const inst = reg.installing;
+      if (inst) inst.addEventListener("statechange", () => onState(inst));
     });
   };
   btn.addEventListener("click", async () => {
