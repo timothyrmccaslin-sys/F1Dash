@@ -6,7 +6,7 @@
 // oversized cache canvas and re-used with a cheap scale/translate while the
 // camera moves. Only the per-car light and cars draw every frame.
 
-import { GLScene } from "./glscene.js";
+import { GLScene, lineUnit } from "./glscene.js";
 import { jumpMeters } from "./fx.js";
 
 const SLOW = [255, 128, 36];  // corners: amber/orange
@@ -1001,7 +1001,7 @@ export class TrackView {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
     // widths grow a little with zoom but are capped so close-ups stay crisp
-    const d = Math.min(T.dpr, 1.5);
+    const d = lineUnit(T.dpr);
     const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
     this.strokeEdges(ctx, edges, 0.10, 6.5 * d * zf);
     this.strokeEdges(ctx, edges, 0.22, 3.2 * d * zf);
@@ -1086,7 +1086,10 @@ export class TrackView {
     }
     // blit only the part of the cache that lands on screen
     const c = this.cacheInfo;
-    const sx = -c.dx / c.k, sy = -c.dy / c.k;
+    let sx = -c.dx / c.k, sy = -c.dy / c.k;
+    // At 1:1 land on whole device pixels: a fractional source offset makes the
+    // browser resample the whole map bilinearly, which softens it on a 2x screen.
+    if (Math.abs(c.k - 1) < 1e-3) { sx = Math.round(sx); sy = Math.round(sy); }
     ctx.drawImage(this.cache, sx, sy, T.w / c.k, T.h / c.k, 0, 0, T.w, T.h);
   }
 

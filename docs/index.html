@@ -80,6 +80,14 @@
                 </svg>
               </button>
             </div>
+            <div class="layer-quality-row" role="radiogroup" aria-labelledby="quality-label">
+              <span class="lr-name" id="quality-label">Map quality<small>Auto adapts to your device</small></span>
+              <span class="quality-seg">
+                <button type="button" role="radio" aria-checked="true" data-q="auto">Auto</button>
+                <button type="button" role="radio" aria-checked="false" data-q="high">High</button>
+                <button type="button" role="radio" aria-checked="false" data-q="max">Max</button>
+              </span>
+            </div>
           </div>
           <dialog id="viz-panel" class="viz-panel" popover="auto" aria-labelledby="viz-panel-title" hidden>
             <header class="viz-panel-head">

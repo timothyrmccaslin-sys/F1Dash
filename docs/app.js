@@ -6,6 +6,7 @@ import { timingKind, boardFromTiming, boardFromLaps, fmtLapTime, parseLapStr } f
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts, defaultViz, migrateViz, bindVizPanel, bindVizPanelUi, syncVizPanel } from "./music.js";
+import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_MODES } from "./quality.js";
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -233,10 +234,10 @@ function render() {
   const track = state.track;
   if (!scene || !track) return;
   const ctx = canvas.getContext("2d");
-  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1) * quality.scale);
   const rect = canvas.getBoundingClientRect();
-  const w = Math.max(1, Math.floor(rect.width * dpr));
-  const h = Math.max(1, Math.floor(rect.height * dpr));
+  const dpr = renderDpr({ native: window.devicePixelRatio, cssW: rect.width, cssH: rect.height, mode: quality.mode, scale: quality.gov.scale });
+  const w = Math.max(1, Math.round(rect.width * dpr));
+  const h = Math.max(1, Math.round(rect.height * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
@@ -1291,7 +1292,9 @@ function updatePerf(ts) {
   const fps = (state.perfN * 1000) / span;
   state.fps = fps;
   el.querySelector(".pf-fps").textContent = String(Math.round(fps));
-  el.querySelector(".pf-ms").textContent = `${(1000 / fps).toFixed(1)} ms · max ${state.perfWorst.toFixed(0)}`;
+  const mc = $("map"), mr = mc.getBoundingClientRect();
+  const res = mr.width ? ` · ${(mc.width / mr.width).toFixed(1)}x` : "";
+  el.querySelector(".pf-ms").textContent = `${(1000 / fps).toFixed(1)} ms · max ${state.perfWorst.toFixed(0)}${res}`;
   el.classList.toggle("warn", fps < 55 && fps >= 30);
   el.classList.toggle("bad", fps < 30);
   state.perfN = 0; state.perfT = ts; state.perfWorst = 0;
@@ -1457,24 +1460,29 @@ function loop(ts) {
   state.raf = requestAnimationFrame(loop);
 }
 
-// If the map can't keep up (weak GPU, software raster), render the canvas at a
-// lower pixel ratio rather than drop frames; step back up when there's headroom.
-const quality = { scale: 1, t0: 0, n: 0, good: 0 };
+// Map resolution. Auto renders at the screen's native pixel density (capped at
+// 2x) and only steps down after frames are missed for several seconds in a row,
+// then climbs back (see quality.js). High pins native; Max supersamples.
+const quality = { mode: loadQualityMode(), gov: new QualityGovernor() };
 function adaptQuality(ts) {
-  if (!quality.t0) { quality.t0 = ts; return; }
-  quality.n++;
-  const span = ts - quality.t0;
-  if (span < 2000) return;
-  const fps = (quality.n * 1000) / span;
-  quality.t0 = ts;
-  quality.n = 0;
-  const native = Math.min(2, window.devicePixelRatio || 1);
-  if (fps < 50 && native * quality.scale > 1.01) {
-    quality.scale = Math.max(1 / native, quality.scale - 0.25);
-    quality.good = 0;
-  } else if (fps > 58 && quality.scale < 1) {
-    if (++quality.good >= 4) { quality.scale = Math.min(1, quality.scale + 0.25); quality.good = 0; }
-  } else quality.good = 0;
+  if (quality.mode !== "auto") return;
+  if (document.hidden) { quality.gov.reset(); return; }
+  quality.gov.frame(ts, window.devicePixelRatio || 1);
+}
+
+function bindQuality() {
+  const seg = document.querySelector(".quality-seg");
+  if (!seg) return;
+  const sync = () => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.q === quality.mode)));
+  seg.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-q]");
+    if (!b || !QUALITY_MODES.includes(b.dataset.q)) return;
+    quality.mode = b.dataset.q;
+    quality.gov = new QualityGovernor();
+    saveQualityMode(quality.mode);
+    sync();
+  });
+  sync();
 }
 
 function bind() {
@@ -1538,6 +1546,7 @@ function bind() {
   });
   initChat();
   bindLayers();
+  bindQuality();
   const speeds = $("speeds");
   for (const s of SPEEDS) {
     const b = document.createElement("button");

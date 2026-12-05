@@ -331,6 +331,10 @@ function texFromCanvas(gl, c, mip) {
   if (mip) {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    // The ground is seen at a steep angle in 3D: trilinear alone smears the
+    // draped map layers along the view direction.
+    const an = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
   } else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   return t;
 }
@@ -382,6 +386,12 @@ function inPoly(x, y, p) {
     if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
   }
   return c;
+}
+
+/** Line-width unit in device px: 1.5 at the 2x baseline, and it scales with the
+ *  backing-store ratio above that so Max (3x) keeps the same CSS thickness. */
+export function lineUnit(dpr) {
+  return Math.min(dpr, 1.5) * Math.max(1, dpr / 2);
 }
 
 /** Software GL (SwiftShader, llvmpipe) can't afford MSAA on a big cache. */
@@ -868,14 +878,66 @@ export class GLScene {
     if (this.staticKey === key && this._fbo) return;
     this._allocStatic(T.w, T.h);
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._fbo);
+    // Bake into a multisampled target, then resolve into the colour + depth
+    // textures the live pass reads. Without this the terrain, roads and
+    // building edges are drawn un-antialiased (only the default framebuffer is
+    // MSAA), which reads as jagged/soft on a 2x iPad.
+    const ms = this._msTarget(T.w, T.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms ? ms.fbo : this._fbo);
     gl.viewport(0, 0, T.w, T.h);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     drawScene(false);
+    if (ms) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._fbo);
+      gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      this._freeMs(ms);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.staticKey = key;
+  }
+
+  /** A transient multisampled colour+depth framebuffer, or null when MSAA is
+   *  unavailable or too big (bounded by total samples so a Max-quality iPad
+   *  does not exhaust GPU memory). */
+  _msTarget(w, h) {
+    const gl = this.gl;
+    if (this._noMs) return null;
+    try {
+      const avail = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA8, gl.SAMPLES) || [];
+      const samples = [4, 2].find((n) => avail.includes(n) && w * h * n <= 14e6);
+      if (!samples) return null;
+      const mk = (fmt) => {
+        const rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h);
+        return rb;
+      };
+      const color = mk(gl.RGBA8), depth = mk(gl.DEPTH_COMPONENT24);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      const ms = { fbo, color, depth };
+      if (!ok || gl.getError() !== gl.NO_ERROR) { this._freeMs(ms); this._noMs = true; return null; }
+      return ms;
+    } catch {
+      this._noMs = true;
+      return null;
+    }
+  }
+
+  _freeMs(ms) {
+    const gl = this.gl;
+    gl.deleteFramebuffer(ms.fbo);
+    gl.deleteRenderbuffer(ms.color);
+    gl.deleteRenderbuffer(ms.depth);
   }
 
   /** Render the scene for a TrackView transform T into this.canvas.
@@ -990,7 +1052,7 @@ export class GLScene {
       gl.uniform1f(this.pGlow.u.uJump, jump);
       // Width is in CSS pixels so a 2x display does not get a twice-as-wide
       // haze. Capped so retina fill-rate stays in check; modest at default zoom.
-      const d = Math.min(T.dpr, 1.5);
+      const d = lineUnit(T.dpr);
       const zf = Math.min(1.35, 1 + 0.15 * Math.log2(Math.max(1, T.zoom)));
       const bloomPx = 8 * d * zf, corePx = 2.1 * d;
       const railBloom = 3.6 * d * zf, railCore = 1.15 * d;

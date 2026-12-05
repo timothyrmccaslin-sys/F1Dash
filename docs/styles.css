@@ -690,6 +690,22 @@ body { overflow: hidden; }
   .viz-gear-btn { width: 2.75rem; height: 2.75rem; }
 }
 
+/* Map quality: Auto / High / Max */
+.layer-quality-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
+  padding: 0.55rem 0.65rem; margin-top: 0.15rem; border-top: 1px solid rgba(255,255,255,0.08);
+}
+.quality-seg { display: inline-flex; flex: none; border: 1px solid rgba(255,255,255,0.22); border-radius: 8px; overflow: hidden; }
+.quality-seg button {
+  appearance: none; border: 0; background: transparent; color: var(--muted); font: inherit;
+  font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.4rem 0.6rem; cursor: pointer;
+}
+.quality-seg button + button { border-inline-start: 1px solid rgba(255,255,255,0.22); }
+.quality-seg button:hover { background: rgba(255,255,255,0.08); color: #fff; }
+.quality-seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
+.quality-seg button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+@media (pointer: coarse) { .quality-seg button { padding: 0.65rem 0.75rem; } }
+
 /* Visualizer settings: a non-modal popover dialog, pinned like the Layers menu. */
 .viz-panel {
   inset: unset; margin: 0; overflow-x: hidden; overflow-y: auto;
