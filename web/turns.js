@@ -87,15 +87,12 @@ export function projectTurn(tv, c, { meters = 36, minCss = 28 } = {}) {
   if (len < 1e-6) { dx = 1; dy = 0; len = 1; }
   dx /= len; dy /= len;
 
-  const jx = (hash01(c.n, 2) - 0.5) * 1.6;
-  const jy = (hash01(c.n, 3) - 0.5) * 1.6;
   const x0 = p0[0] / dpr, y0 = p0[1] / dpr;
   const cand = (dirx, diry) => ({
-    x: x0 + dirx * minCss + jx,
-    y: y0 + diry * minCss + jy,
+    x: x0 + dirx * minCss,
+    y: y0 + diry * minCss,
     trackX: x0,
     trackY: y0,
-    rot: (hash01(c.n, 1) - 0.5) * 14,
     text: turnText(c),
   });
 
@@ -114,34 +111,7 @@ export function projectTurn(tv, c, { meters = 36, minCss = 28 } = {}) {
   return options[0];
 }
 
-export function ringPath(n) {
-  const pts = [];
-  const steps = 9;
-  const span = Math.PI * 1.72;
-  const start = -Math.PI * 0.7 + (hash01(n, 4) - 0.5) * 0.5;
-  for (let i = 0; i <= steps; i++) {
-    const t = start + (i / steps) * span;
-    const j = 0.88 + hash01(n + i, 5) * 0.24;
-    pts.push([Math.cos(t) * 13.5 * j, Math.sin(t) * 11.4 * j]);
-  }
-  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-  for (let i = 1; i < pts.length; i++) d += `L${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
-  return d;
-}
-
-export function leadPath(n) {
-  const w1 = (hash01(n, 7) - 0.5) * 3.4;
-  const w2 = (hash01(n, 8) - 0.5) * 2.6;
-  return `M11 0Q16.5 ${w1.toFixed(1)} 21 ${w2.toFixed(1)}`;
-}
-
 let lastKey = "";
-
-function watchFont() {
-  if (watchFont.done || typeof document === "undefined" || !document.fonts) return;
-  watchFont.done = true;
-  document.fonts.load("600 22px Caveat").then(() => { lastKey = ""; });
-}
 
 export function hideTurnLabels() {
   lastKey = "off";
@@ -173,7 +143,6 @@ export function syncTurnLabels(tv, { on, view } = {}) {
     el.replaceChildren();
     return;
   }
-  watchFont();
   el.hidden = false;
   el.setAttribute("aria-hidden", "false");
   const frag = document.createDocumentFragment();
@@ -183,28 +152,10 @@ export function syncTurnLabels(tv, { on, view } = {}) {
     mark.className = "turn-mark";
     mark.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
     mark.dataset.n = p.text;
-
-    const ang = Math.atan2(p.trackY - p.y, p.trackX - p.x) * (180 / Math.PI);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "turn-anno");
-    svg.setAttribute("viewBox", "-22 -22 44 44");
-    svg.setAttribute("aria-hidden", "true");
-    const ring = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    ring.setAttribute("class", "turn-ring");
-    ring.setAttribute("d", ringPath(c.n));
-    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    g.setAttribute("transform", `rotate(${ang.toFixed(1)})`);
-    const lead = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    lead.setAttribute("class", "turn-lead");
-    lead.setAttribute("d", leadPath(c.n));
-    g.append(lead);
-    svg.append(ring, g);
-
     const num = document.createElement("span");
     num.className = "turn-num";
-    num.style.setProperty("--tilt", `${p.rot.toFixed(1)}deg`);
     num.textContent = p.text;
-    mark.append(svg, num);
+    mark.append(num);
     frag.append(mark);
   }
   el.replaceChildren(frag);

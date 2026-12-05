@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cornersFromMv, attachCorners, hash01, turnText, projectTurn, ringPath, leadPath } from "./turns.js";
+import { cornersFromMv, attachCorners, hash01, turnText, projectTurn } from "./turns.js";
 
 const reg = JSON.parse(readFileSync(new URL("./data/circuits.json", import.meta.url), "utf8"));
 
@@ -64,9 +64,7 @@ test("label jitter is deterministic and the offset follows the corner angle", ()
   assert.ok(Math.abs(p.y) < 3, p.y);
   const q = projectTurn(tv, { n: 1, x: 0, y: 0, a: 90 }, { meters: 36, minCss: 20 });
   assert.ok(q.y > 15, q.y);
-  assert.equal(p.rot, projectTurn(tv, { n: 1, x: 0, y: 0, a: 0 }, { meters: 36, minCss: 20 }).rot);
-  assert.match(ringPath(3), /^M-?\d/);
-  assert.match(leadPath(3), /^M11 0Q/);
+  assert.deepEqual(p, projectTurn(tv, { n: 1, x: 0, y: 0, a: 0 }, { meters: 36, minCss: 20 }));
 });
 
 test("a label that would sit on the ribbon is flipped off it", () => {

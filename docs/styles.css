@@ -1,7 +1,6 @@
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-600.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-700.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 800; font-style: normal; font-display: swap; src: url(./fonts/BarlowCondensed-800.woff2) format("woff2"); }
-@font-face { font-family: Caveat; font-weight: 600; font-style: normal; font-display: swap; src: url(./fonts/Caveat-600.woff2) format("woff2"); }
 :root {
   --bg: #07080c;
   --bg-2: #0e1118;
@@ -552,27 +551,22 @@ body { overflow: hidden; }
   width: 0; height: 0;
   pointer-events: none;
 }
-.turn-anno {
-  position: absolute; left: -22px; top: -22px;
-  width: 44px; height: 44px;
-  overflow: visible;
-  fill: none;
-  stroke: #d8cbb3;
-  stroke-width: 1.15;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.88;
-  filter: drop-shadow(0 0 1.6px #0b0c10);
-}
 .turn-num {
   position: absolute; left: 0; top: 0;
-  transform: translate(-50%, -50%) rotate(var(--tilt, 0deg));
-  font-family: Caveat, "Segoe Script", "Apple Chancery", cursive;
-  font-weight: 600;
-  font-size: clamp(1.15rem, 2.2vmin, 1.55rem);
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 1.7rem; height: 1.7rem;
+  border-radius: 50%;
+  border: 1.25px solid #efe6d4;
+  background: color-mix(in srgb, #0b0c10 68%, transparent);
+  box-shadow: 0 0 3px #0b0c10;
+  display: grid; place-items: center;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
   line-height: 1;
   color: #efe6d4;
-  text-shadow: 0 0 5px #0b0c10, 0 0 2px #0b0c10, 0 1px 2px #05060a;
 }
 .map-overlay {
   position: absolute; inset: 0.7rem 0.7rem auto 0.7rem;
