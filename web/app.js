@@ -2,6 +2,8 @@ import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
+import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
+
 
 const PACKS = [
   { id: "silverstone_2024_race", label: "2024 British Grand Prix", url: "./data/silverstone_2024_race.json", scenery: "./data/silverstone_scenery.json",
@@ -688,9 +690,25 @@ function ensureSpot() {
       <div class="s-row"><span class="s-lbl">Last lap</span><span class="s-v s-last">—</span></div>
       <div class="s-row s-telrow" hidden><span class="s-lbl">Speed</span><span class="s-v s-tel">—</span></div>
     </div>
+    <section class="spot-champ" hidden>
+      <h3 class="s-lbl s-champ-lbl">Championship</h3>
+      <div class="s-champ-main">
+        <span class="s-champ-p">—</span>
+        <span class="s-champ-pts"></span>
+        <span class="s-champ-delta" hidden></span>
+      </div>
+      <div class="s-champ-proj" hidden>
+        <span class="s-champ-proj-lbl">If ended now</span>
+        <span class="s-champ-proj-v"></span>
+      </div>
+      <div class="s-champ-gaps" hidden>
+        <span class="s-champ-ahead"></span>
+        <span class="s-champ-behind"></span>
+      </div>
+    </section>
     <div class="spot-id">
       <div class="s-name"><span class="s-first"></span><span class="s-last-name"></span></div>
-      <div class="s-team"><span class="s-emblem"></span><span class="s-teamname"></span></div>
+      <div class="s-team"><span class="s-emblem"></span><span class="s-teamname"></span><div class="s-ctor" hidden><span class="s-ctor-line"></span><span class="s-ctor-proj" hidden></span></div></div>
       <div class="s-ctry"><span class="s-flag"></span><span class="s-cname"></span></div>
     </div>`;
   const img = el.querySelector(".spot-img");
@@ -763,6 +781,123 @@ function renderSpot(scene) {
     q.tel = tel;
     el.querySelector(".s-telrow").hidden = !tel;
     el.querySelector(".s-tel").textContent = tel;
+  }
+  renderChamp(el, d, scene);
+}
+
+function standingsCtx() {
+  if (live.mode === "live") {
+    const si = live.engine?.S?.SessionInfo || live.lastSnap?.SessionInfo || {};
+    const st = live.status || {};
+    const start = si.StartDate || st.session?.start || "";
+    const year = Number(String(start).slice(0, 4)) || Number(String(st.next?.start || "").slice(0, 4)) || new Date().getFullYear();
+    return {
+      year,
+      name: si.Meeting?.Name || st.session?.meeting || st.next?.event || "",
+      circuit: si.Meeting?.Circuit?.ShortName || st.session?.circuit || st.next?.circuit || "",
+      location: si.Meeting?.Location || si.Meeting?.Circuit?.ShortName || st.session?.circuit || "",
+      session: si.Name || si.Type || st.session?.name || "",
+      start,
+      roundHint: st.next?.round || st.session?.round,
+      title: $("session-title")?.textContent || "",
+    };
+  }
+  const s = state.session || {};
+  return {
+    year: s.year, name: s.name, circuit: s.circuit, location: s.location,
+    session: s.session, start: s.start, title: $("session-title")?.textContent || "",
+  };
+}
+function refreshStandings() {
+  const ctx = standingsCtx();
+  if (!ctx.year) return;
+  primeStandings(ctx, { relay: RELAY }).then(() => { if (spot.q) spot.q.champ = ""; });
+}
+function gapLine(g, dir) {
+  if (!g) return "";
+  const sign = dir === "ahead" ? "−" : "+";
+  return `P${g.pos} ${g.tla} ${sign}${fmtPts(g.gap)}`;
+}
+function deltaText(n) {
+  if (!n) return { t: "=", cls: "even" };
+  return n > 0 ? { t: `↑${n}`, cls: "up" } : { t: `↓${-n}`, cls: "down" };
+}
+function renderChamp(el, d, scene) {
+  const box = el.querySelector(".spot-champ");
+  const ctorEl = el.querySelector(".s-ctor");
+  if (!box || !ctorEl) return;
+  const inc = champState().incoming;
+  if (!inc || !d) {
+    box.hidden = true;
+    ctorEl.hidden = true;
+    return;
+  }
+  const ctx = standingsCtx();
+  const kind = sessionKind({ session: ctx.session, title: ctx.title || "", sceneRace: !!scene?.race });
+  const year = Number(ctx.year) || inc.season;
+  let flN;
+  if (kind === "race" && hasFastestLapPoint(year)) {
+    const best = live.mode === "live" ? liveSessionBest() : sessionBestAt(scene.t);
+    if (best?.n) flN = best.n;
+  }
+  const info = champFor(inc, state.drivers, d, scene.cars, { kind, year, flN });
+  const sig = info ? `${info.pos}|${info.pts}|${info.kind}|${info.proj?.pos}|${info.proj?.pts}|${info.proj?.delta}|${info.ahead?.tla}|${info.ahead?.gap}|${info.behind?.tla}|${info.behind?.gap}|${info.ctor?.pos}|${info.ctor?.pts}|${info.ctor?.proj?.pos}|${info.ctor?.proj?.pts}|${info.ctor?.proj?.delta}` : "";
+  if (spot.q.champ === sig) return;
+  spot.q.champ = sig;
+  if (!info) { box.hidden = true; ctorEl.hidden = true; return; }
+
+  box.hidden = false;
+  const p = info.pos ? `P${info.pos}` : "—";
+  box.querySelector(".s-champ-p").textContent = p;
+  box.querySelector(".s-champ-pts").textContent = `${fmtPts(info.pts)} PTS`;
+  const dEl = box.querySelector(".s-champ-delta");
+  const proj = box.querySelector(".s-champ-proj");
+  if (info.proj) {
+    const del = deltaText(info.proj.delta);
+    dEl.hidden = false;
+    dEl.textContent = del.t;
+    dEl.className = `s-champ-delta ${del.cls}`;
+    proj.hidden = false;
+    const session = info.proj.session ? `  +${fmtPts(info.proj.session)}` : "";
+    proj.querySelector(".s-champ-proj-v").textContent = `${info.proj.pos ? `P${info.proj.pos}` : "—"} · ${fmtPts(info.proj.pts)} PTS${session}`;
+  } else {
+    dEl.hidden = true;
+    dEl.textContent = "";
+    dEl.className = "s-champ-delta";
+    proj.hidden = true;
+  }
+  const gaps = box.querySelector(".s-champ-gaps");
+  const ahead = gapLine(info.ahead, "ahead");
+  const behind = gapLine(info.behind, "behind");
+  if (ahead || behind) {
+    gaps.hidden = false;
+    gaps.querySelector(".s-champ-ahead").textContent = ahead;
+    gaps.querySelector(".s-champ-behind").textContent = behind;
+  } else {
+    gaps.hidden = true;
+  }
+
+  if (info.ctor) {
+    ctorEl.hidden = false;
+    const line = info.ctor.pos ? `P${info.ctor.pos} · ${fmtPts(info.ctor.pts)} PTS` : `${fmtPts(info.ctor.pts)} PTS`;
+    ctorEl.querySelector(".s-ctor-line").textContent = line;
+    const cp = ctorEl.querySelector(".s-ctor-proj");
+    if (info.ctor.proj) {
+      const del = deltaText(info.ctor.proj.delta);
+      cp.hidden = false;
+      cp.innerHTML = "";
+      const a = document.createElement("span");
+      a.textContent = `${info.ctor.proj.pos ? `P${info.ctor.proj.pos}` : "—"} · ${fmtPts(info.ctor.proj.pts)}`;
+      const b = document.createElement("span");
+      b.className = del.cls;
+      b.textContent = ` ${del.t}`;
+      cp.append(a, b);
+    } else {
+      cp.hidden = true;
+      cp.textContent = "";
+    }
+  } else {
+    ctorEl.hidden = true;
   }
 }
 
@@ -1080,6 +1215,7 @@ function loadLayers() {
     const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
     if (v) { state.layers.performance = !!v.performance; state.layers.doppler = !!v.doppler; }
   } catch {}
+  if (new URLSearchParams(location.search).has("perf")) state.layers.performance = true;
 }
 function applyLayers() {
   const L = state.layers;
@@ -1408,6 +1544,7 @@ function swapIn(b) {
   if (doppler) { doppler.setTrack(b.track.outline); doppler.setWeather(b.weather); }
   $("session-title").textContent = b.title;
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
+  refreshStandings();
 }
 let circuitReg = null;
 async function liveTrackFor(si) {
@@ -1621,6 +1758,7 @@ async function main() {
     state.trackView = null; // rebuilt with scenery on next frame
   });
   $("session-title").textContent = `${session.year} ${session.name} · ${session.session}`;
+  refreshStandings();
   $("scrub").max = String(Math.floor(engine.duration_ms()));
   $("lap").max = String(engine.max_lap());
 

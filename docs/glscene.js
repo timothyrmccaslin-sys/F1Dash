@@ -732,7 +732,11 @@ export class GLScene {
         const ml = Math.hypot(mtx, mty) || 1;
         let cnX = -mty / ml, cnY = mtx / ml;
         if (turn < 0) { cnX = -cnX; cnY = -cnY; }
-        const cR = (Number.isFinite(rad) && rad < 500) ? rad : 0;
+        // Only pinch the extrusion in a genuinely tight corner. A 500 m
+        // threshold was catching gentle bends and made the glow width
+        // wander along the straights (splotches, wobbly edges).
+        const tight = Number.isFinite(rad) && rad < 36;
+        const cR = tight ? rad : 0;
         const cx = mid[0] + cnX * cR, cy = mid[1] + cnY * cR;
         const limFor = (side) => {
           const dx = nx * side, dy = ny * side;
@@ -743,7 +747,7 @@ export class GLScene {
           if (cR > 0) {
             const ex = cx - E[i][0], ey = cy - E[i][1];
             const dist = Math.hypot(ex, ey);
-            if (ex * dx + ey * dy > 0 && dist > 0.25) lim = Math.min(lim, dist * 0.55, 5);
+            if (ex * dx + ey * dy > 0 && dist > 0.25) lim = Math.min(lim, dist * 0.75);
           }
           return Math.max(0.2, lim);
         };
@@ -756,7 +760,8 @@ export class GLScene {
       const smooth = (src) => {
         const out = new Float32Array(n);
         for (let i = 0; i < n; i++) {
-          out[i] = (src[(i - 1 + n) % n] + src[i] * 2 + src[(i + 1) % n]) / 4;
+          out[i] = (src[(i - 2 + n) % n] + src[(i - 1 + n) % n] * 2 + src[i] * 3
+            + src[(i + 1) % n] * 2 + src[(i + 2) % n]) / 9;
         }
         return out;
       };
@@ -852,7 +857,7 @@ export class GLScene {
       common(this.pFlat);
       gl.uniform1f(this.pFlat.u.uKerb, 0);
       draw(this.trackSurf);
-      if (this.kerbs && S > 0.6) {
+      if (this.kerbs && S > 8) {
         gl.uniform1f(this.pFlat.u.uKerb, 1);
         draw(this.kerbs);
       }

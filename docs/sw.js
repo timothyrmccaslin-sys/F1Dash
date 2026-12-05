@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v44";
+const CACHE = "f1dash-v45";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const PRECACHE = [
   "./doppler.js",
   "./live.js",
   "./auth.js",
+  "./standings.js",
   "./data/live_photos.json",
   "./data/weather.json",
   "./data/silverstone_scenery.json",
@@ -99,9 +100,46 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+const STANDINGS_TTL = 6 * 3600e3;
+const STANDINGS_MAX_STALE = 7 * 24 * 3600e3;
+function isStandingsReq(url) {
+  if (url.hostname === "api.jolpi.ca" && url.pathname.includes("/ergast/f1/")) return true;
+  if (url.hostname === "f1dash-live.timothymccaslin.workers.dev" && url.pathname === "/standings") return true;
+  return false;
+}
+function cachedAge(res) {
+  const t = Date.parse(res.headers.get("x-f1dash-cached") || res.headers.get("date") || 0);
+  return Number.isFinite(t) ? Date.now() - t : STANDINGS_MAX_STALE;
+}
+function stamp(res) {
+  const h = new Headers(res.headers);
+  h.set("x-f1dash-cached", new Date().toISOString());
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+function standingsResponse(req) {
+  return caches.open(CACHE).then((c) => c.match(req).then((cached) => {
+    const fresh = fetch(req).then((res) => {
+      if (res && res.ok) {
+        const copy = stamp(res.clone());
+        c.put(req, copy);
+      }
+      return res;
+    }).catch(() => cached);
+    if (!cached) return fresh;
+    const age = cachedAge(cached);
+    if (age < STANDINGS_TTL) return cached;
+    if (age < STANDINGS_MAX_STALE) { fresh.catch(() => {}); return cached; }
+    return fresh.then((res) => res || cached);
+  }));
+}
+
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
+  if (isStandingsReq(url)) {
+    e.respondWith(standingsResponse(e.request));
+    return;
+  }
   if (url.origin !== location.origin) return;
   // App shell: cache-first. Data packs: stale-while-revalidate.
   e.respondWith(

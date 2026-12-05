@@ -24,7 +24,7 @@ const MARKER_TO_RIBBON = 1.3;
 // Ring thickness as a fraction of the ring's outer radius (was 0.10).
 const MARKER_RING_THICK = 0.22;
 // Floor on marker radius, in device pixels, so cars stay readable at phone zoom.
-const MARKER_MIN_R = 7;
+const MARKER_MIN_R = 11; // CSS px radius so cars stay readable at full-track zoom
 
 function scaleEdge(outline, edge, k) {
   if (!edge || !outline || edge.length !== outline.length) return edge;
@@ -130,9 +130,11 @@ function expandRibbon(left, right, extra, innerFrac = 0.90) {
     if (nx * vx + ny * vy < 0) { nx = -nx; ny = -ny; }
     const hL0 = Math.hypot(vx, vy), hR0 = Math.hypot(right[i][0] - mid[i][0], right[i][1] - mid[i][1]);
     let hL = hL0 + extra, hR = hR0 + extra;
-    const cap = Number.isFinite(R) ? R * innerFrac : Infinity;
-    if (turn > 0) hL = Math.min(hL, cap);
-    else if (turn < 0) hR = Math.min(hR, cap);
+    if (Number.isFinite(R) && R < 36) {
+      const cap = R * innerFrac;
+      if (turn > 0) hL = Math.min(hL, cap);
+      else if (turn < 0) hR = Math.min(hR, cap);
+    }
     nL[i] = [mid[i][0] + nx * hL, mid[i][1] + ny * hL];
     nR[i] = [mid[i][0] - nx * hR, mid[i][1] - ny * hR];
   }
@@ -140,26 +142,43 @@ function expandRibbon(left, right, extra, innerFrac = 0.90) {
 }
 
 /** Denser polyline in tight corners so joins stay round and quads cannot fold. */
-function densifyRibbon(outline, left, right, speed, maxStep = 2.5, maxDeg = 7) {
+function densifyRibbon(outline, left, right, speed, maxStep = 10, maxDeg = 14) {
+  // The default view is the full-track zoom. Keep the mesh close to the
+  // source polyline (~400 pts) so the glow stays even and the frame is cheap.
+  // Only split the tightest corners, and never explode past 800 vertices.
   const n = outline.length;
   const maxRad = (maxDeg * Math.PI) / 180;
-  const O = [], L = [], R = [], S = [];
-  const push = (i, t) => {
-    const j = (i + 1) % n;
-    O.push(lerpPt(outline[i], outline[j], t));
-    L.push(lerpPt(left[i], left[j], t));
-    R.push(lerpPt(right[i], right[j], t));
-    S.push(speed[i] * (1 - t) + speed[j] * t);
-  };
+  const partsAt = new Int16Array(n);
+  let total = 0;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const step = Math.hypot(outline[j][0] - outline[i][0], outline[j][1] - outline[i][1]);
     const rad = circumradius(outline[(i - 1 + n) % n], outline[i], outline[j]);
-    let parts = Math.max(1, Math.ceil(step / maxStep));
-    if (Number.isFinite(rad) && rad < 400) {
-      parts = Math.max(parts, Math.ceil(step / Math.max(0.8, rad * maxRad)));
+    let parts = 1;
+    if (Number.isFinite(rad) && rad < 40) {
+      parts = Math.max(1, Math.ceil(step / Math.max(maxStep, rad * maxRad)));
     }
-    for (let k = 0; k < parts; k++) push(i, k / parts);
+    partsAt[i] = parts;
+    total += parts;
+  }
+  if (total > 800) {
+    const k = 800 / total;
+    total = 0;
+    for (let i = 0; i < n; i++) {
+      partsAt[i] = Math.max(1, Math.round(partsAt[i] * k));
+      total += partsAt[i];
+    }
+  }
+  const O = [], L = [], R = [], S = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, parts = partsAt[i];
+    for (let k = 0; k < parts; k++) {
+      const t = k / parts;
+      O.push(lerpPt(outline[i], outline[j], t));
+      L.push(lerpPt(left[i], left[j], t));
+      R.push(lerpPt(right[i], right[j], t));
+      S.push(speed[i] * (1 - t) + speed[j] * t);
+    }
   }
   return { outline: O, left: L, right: R, speed: new Float32Array(S) };
 }
@@ -947,7 +966,7 @@ export class TrackView {
     }
 
     // kerbs in the slow corners: red/white just outside the glowing edge
-    if (edges.length && m > 0.35) {
+    if (edges.length && m > 3.5) {
       const sp = this.speed;
       ctx.lineCap = "butt";
       ctx.lineWidth = Math.min(3 * T.dpr, Math.max(1, 1.1 * m));
@@ -1102,112 +1121,12 @@ export class TrackView {
    * max influence, never stacking past 1.31. Drawn every frame on top of the
    * cached base glow; in 3D, segments hidden behind buildings are skipped.
    */
-  drawCarLight(ctx, scene) {
-    const T = this.T;
-    const left = this.meshLeft3 || this.left3, right = this.meshRight3 || this.right3;
-    if (!left || !right || !scene?.cars) return;
-    const outline = this.meshOut || this.track.outline;
-    const n = outline.length;
-    let cum = this.meshCum, loop = this.meshLoop;
-    if (!cum || cum.length !== n) {
-      cum = cumlen(outline);
-      const a = outline[0], b = outline[n - 1];
-      loop = cum[n - 1] + Math.hypot(a[0] - b[0], a[1] - b[1]);
-    }
-    const sOf = (i) => (i === 0 ? 0 : cum[i]);
-    const width = this.startHalfWidth() * 2 || 18;
-    const sigma = width * 1.1; // ~0 at 3 widths, still felt at 1.5–2
-    const twoS2 = 2 * sigma * sigma;
-    const carS = [];
-    for (const c of scene.cars) {
-      if (c.out || c.pit || (c.down > 0)) continue;
-      // nearest mesh / outline vertex, then project onto the segment
-      let best = 1e18, bi = 0;
-      const prev = this.carIdx.get(c.n);
-      const scan = (i) => {
-        const d = (outline[i][0] - c.x) ** 2 + (outline[i][1] - c.y) ** 2;
-        if (d < best) { best = d; bi = i; }
-      };
-      if (prev != null && outline === this.track.outline) {
-        for (let k = -12; k <= 12; k++) scan((prev + k + this.track.outline.length) % this.track.outline.length);
-      }
-      if (best > 40 * 40) for (let i = 0; i < n; i++) scan(i);
-      if (Math.sqrt(best) > 40) continue;
-      const j = (bi + 1) % n;
-      const p = outline[bi], q = outline[j];
-      const sx = q[0] - p[0], sy = q[1] - p[1];
-      const sl = sx * sx + sy * sy;
-      const t = sl > 1e-6 ? Math.max(0, Math.min(1, ((c.x - p[0]) * sx + (c.y - p[1]) * sy) / sl)) : 0;
-      const seg = Math.hypot(sx, sy);
-      carS.push((sOf(bi) + t * seg) % loop);
-    }
-    if (!carS.length) return;
-
-    const inflAt = (s) => {
-      let m = 0;
-      for (const cs of carS) {
-        let d = Math.abs(s - cs);
-        if (d > loop * 0.5) d = loop - d;
-        const g = Math.exp(-(d * d) / twoS2);
-        if (g > m) m = g;
-      }
-      return m;
-    };
-
-    const sp = this.drawSpeed || this.speed;
-    const raise = 0.6 + (this.gls ? this.TRACK_RAISE : 0);
-    const edges = [left, right];
-    const dpr = T.dpr, zf = Math.min(2.2, 1 + 0.35 * Math.log2(Math.max(1, T.zoom)));
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    // wash: a soft, short-range light on the ground along the ribbon
-    const washW = Math.max(6 * dpr, 16 * T.scale);
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const infl = Math.max(inflAt(sOf(i)), inflAt(j === 0 ? loop : sOf(j)));
-      if (infl < 0.03) continue;
-      const mx = (outline[i][0] + outline[j][0]) / 2, my = (outline[i][1] + outline[j][1]) / 2;
-      if (this.occluded(mx, my, this.z(mx, my) + raise)) continue;
-      const col = speedColor(sp[i] ?? this.speed[0]);
-      ctx.strokeStyle = rgba(col, 0.12 * 0.31 * infl);
-      ctx.lineWidth = washW;
-      ctx.beginPath();
-      const p = this.px(outline[i][0], outline[i][1], (this.meshOut3 || this.out3)[i][2] + (this.gls ? this.TRACK_RAISE : 0));
-      const q = this.px(outline[j][0], outline[j][1], (this.meshOut3 || this.out3)[j][2] + (this.gls ? this.TRACK_RAISE : 0));
-      ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
-      ctx.stroke();
-    }
-
-    // edge glow: same bloom stack as the base stroke, at 31% * influence
-    const passes = [
-      [0.07, 7 * TRACK_WIDTH_SCALE * dpr * zf],
-      [0.16, 3.4 * TRACK_WIDTH_SCALE * dpr * zf],
-      [0.6, 1.6 * TRACK_WIDTH_SCALE * dpr * zf],
-      [0.55, 0.6 * TRACK_WIDTH_SCALE * dpr * zf],
-    ];
-    for (const [alpha, lw] of passes) {
-      ctx.lineWidth = lw;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const infl = Math.max(inflAt(sOf(i)), inflAt(j === 0 ? loop : sOf(j)));
-        if (infl < 0.03) continue;
-        const mx = (left[i][0] + right[i][0]) / 2, my = (left[i][1] + right[i][1]) / 2;
-        if (this.occluded(mx, my, (left[i][2] + right[i][2]) / 2 + (this.gls ? this.TRACK_RAISE : 0))) continue;
-        const col = speedColor(sp[i] ?? 0.6);
-        ctx.strokeStyle = rgba(col, alpha * 0.31 * infl);
-        ctx.beginPath();
-        for (const e of edges) {
-          const p = this.px(...e[i]), q = this.px(...e[j]);
-          ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
-        }
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
+  /**
+   * A 31% along-track glow boost was tried and dropped: at the default
+   * full-track view it read as blotches and the per-segment strokes
+   * dragged the frame time well past 16 ms. The base glow is even again.
+   */
+  drawCarLight(ctx, scene) {}
 
   /** Spatial index of building blocks (world footprints + roof height). */
   occluders() {
