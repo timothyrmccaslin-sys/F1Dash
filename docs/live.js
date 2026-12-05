@@ -3,6 +3,8 @@
 // them out; this module keeps the same merged state client-side and exposes a
 // LiveEngine with the same surface app.js uses on the WASM replay Engine.
 
+import { isRaceInfo } from "./timingboard.js";
+
 const qs = new URLSearchParams(location.search);
 export const RELAY = (qs.get("relay") || "https://f1dash-live.timothymccaslin.workers.dev").replace(/\/$/, "");
 export const SIM = qs.get("sim"); // e.g. ?sim=silverstone-2024&speed=4&lap=10 (simulated feed through the relay)
@@ -317,7 +319,7 @@ export class LiveEngine {
     const c = (last?.Compound || "").toUpperCase();
     return ["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"].includes(c) ? c : "";
   }
-  isRace() { const t = this.S.SessionInfo?.Type || ""; return /Race|Sprint/i.test(t) && !/Qualifying|Shootout/i.test(this.S.SessionInfo?.Name || ""); }
+  isRace() { return isRaceInfo(this.S.SessionInfo); }
   drivers() {
     if (this._dl === this.S.DriverList && this._drv) return this._drv;
     this._dl = this.S.DriverList;

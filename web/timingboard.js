@@ -16,16 +16,74 @@ export function fmtLapTime(sec) {
   return `${m}:${s}`;
 }
 
-/** "practice" | "quali" | "race" */
+/** Live / replay SessionInfo: a Race or Sprint, but not qualifying / shootout. */
+export function isRaceInfo(si) {
+  const t = si?.Type || "";
+  return /Race|Sprint/i.test(t) && !/Qualifying|Shootout/i.test(si?.Name || "");
+}
+
+/** "practice" | "quali" | "race".
+ *  Official type / name / session of the session being shown win over a
+ *  leftover title (e.g. a stale "Qualifying ended" heading while Type is Race). */
 export function timingKind({ type = "", name = "", title = "", session = "", sceneRace } = {}) {
-  const s = `${type} ${name} ${title} ${session}`;
-  if (/qualifying|shootout/i.test(s)) return "quali";
-  if (/practice|\bFP[123]\b/i.test(s)) return "practice";
-  if (sceneRace === true) return "race";
-  if (/\bsprint\b/i.test(s)) return "race";
-  if (/\brace\b/i.test(s)) return "race";
-  if (sceneRace === false) return "practice";
-  return "race";
+  const primary = `${type} ${name} ${session}`;
+  const kindOf = (s) => {
+    if (/qualifying|shootout/i.test(s)) return "quali";
+    if (/practice|\bFP[123]\b/i.test(s)) return "practice";
+    if (/\bsprint\b/i.test(s) || /\brace\b/i.test(s)) return "race";
+    return "";
+  };
+  return kindOf(primary) || (sceneRace === true && "race") || kindOf(title)
+    || (sceneRace === false ? "practice" : "race");
+}
+
+/** Read a F1 timing field that may be a string or `{ Value }`. */
+export function timingValue(v) {
+  if (v == null) return "";
+  if (typeof v === "object") return String(v.Value ?? v.value ?? "");
+  return String(v);
+}
+
+export function lapsDown(s) {
+  const m = /^\+?(\d+)\s*L/i.exec(String(s || ""));
+  return m ? Number(m[1]) : 0;
+}
+
+/** Race interval / gap-to-leader from live TimingData lines (F1 feed). */
+export function raceGapsFromTiming(S) {
+  const lines = S?.TimingData?.Lines || {};
+  const rows = [];
+  for (const [k, l] of Object.entries(lines)) {
+    const n = Number(k);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    const pos = Number(l?.Position) || 99;
+    const gapStr = timingValue(l?.GapToLeader);
+    const intStr = timingValue(l?.IntervalToPositionAhead);
+    const down = lapsDown(gapStr);
+    const gapS = pos === 1 ? 0 : parseLapStr(gapStr);
+    const intS = pos === 1 ? 0 : parseLapStr(intStr);
+    const out = !!(l?.Retired || l?.Stopped);
+    const pit = !!(l?.InPit || l?.PitOut) || out;
+    rows.push({
+      n, pos, down,
+      gapS: Number.isFinite(gapS) ? gapS : NaN,
+      intS: Number.isFinite(intS) ? intS : NaN,
+      pit, out,
+      laps: Number(l?.NumberOfLaps) || 0,
+    });
+  }
+  rows.sort((a, b) => (Number(a.out) - Number(b.out)) || (a.down - b.down) || (a.pos - b.pos));
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (Number.isFinite(r.intS) && r.intS >= 0) continue;
+    if (r.pos === 1 && r.down === 0) { r.intS = 0; continue; }
+    const prev = rows[i - 1];
+    if (prev && r.down === 0 && prev.down === 0
+        && Number.isFinite(r.gapS) && Number.isFinite(prev.gapS) && r.gapS >= prev.gapS) {
+      r.intS = +(r.gapS - prev.gapS).toFixed(3);
+    }
+  }
+  return { kind: "race", rows, byN: new Map(rows.map((r) => [r.n, r])) };
 }
 
 export function sessionPartOf(td) {

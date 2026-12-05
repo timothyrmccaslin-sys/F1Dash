@@ -2,7 +2,7 @@ import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
-import { timingKind, boardFromTiming, boardFromLaps, fmtLapTime, parseLapStr } from "./timingboard.js";
+import { timingKind, boardFromTiming, boardFromLaps, raceGapsFromTiming, fmtLapTime, parseLapStr } from "./timingboard.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
 import { init as initChat, setOpen as setChatOpen } from "./chat.js";
 import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, setVizParts as setMusicVizParts, defaultViz, migrateViz, bindVizPanel, bindVizPanelUi, syncVizPanel } from "./music.js";
@@ -674,13 +674,16 @@ function playOrder(cars, roles, duration) {
 }
 
 function displayKind(scene) {
+  // Always classify the session actually on screen: live TimingData, the
+  // off-air pack, or the historical pack — never a leftover latest-session type.
   if (live.mode === "live") {
     const si = live.engine?.S?.SessionInfo || live.lastSnap?.SessionInfo || {};
-    return timingKind({ type: si.Type, name: si.Name, title: $("session-title")?.textContent || "", sceneRace: scene?.race });
+    return timingKind({ type: si.Type, name: si.Name, sceneRace: scene?.race });
   }
   const s = state.session || {};
   return timingKind({
-    session: s.session, name: s.name, title: $("session-title")?.textContent || "",
+    type: s.type, name: s.session, session: s.session,
+    title: $("session-title")?.textContent || "",
     sceneRace: scene?.race,
   });
 }
@@ -696,6 +699,18 @@ function enrichScene(scene) {
       c.qOut = "";
       c.qLabel = "";
       c.dispGapS = undefined;
+    }
+    // Live race: prefer F1 TimingData interval / gap (and +n LAP) over estimates.
+    if (kind === "race" && live.mode === "live" && live.engine?.S) {
+      const board = raceGapsFromTiming(live.engine.S);
+      for (const c of scene.cars || []) {
+        const b = board.byN.get(c.n);
+        if (!b) continue;
+        c.spos = b.pos;
+        c.sdown = b.down;
+        if (Number.isFinite(b.gapS)) c.gapS = b.gapS;
+        if (Number.isFinite(b.intS)) c.intS = b.intS;
+      }
     }
     return scene;
   }
@@ -1703,16 +1718,9 @@ function liveUi() {
   let msg = "";
   if (on) msg = (SIM ? "Simulated live feed through the relay" : "Live timing from F1") + (live.gps && live.engine?.posLive() ? " · car positions from OpenF1" : "");
   else if (live.available) msg = "A session is live: tap LIVE to follow it";
-  else if (live.status) {
-    const sess = live.status.session;
-    const ended = sess && /finalis|finish|ended|ends/i.test(sess.status || "");
-    const nxt = upcoming();
-    const remain = nxt ? fmtRemain(Date.parse(nxt.start)) : "";
-    const endedBit = ended ? `${sess.name || "Session"} ended` : "No live session";
-    if (remain) msg = `${endedBit}. Up next: ${nxt.session} in ${remain}`;
-    else if (nxt) msg = `${endedBit} — next: ${fmtNext(nxt)}`;
-    else msg = endedBit;
-  } else msg = "Live timing relay unreachable";
+  // Historical pack replay: don't describe an ended live/off-air session
+  // (that leaked "Qualifying ended. Up next: Race" onto a race replay).
+  else msg = "";
   b.title = msg;
   // Keep a machine-readable <time> for the next session start (local countdown is the visible text)
   const nxt = !on && live.status && upcoming(), startMs = nxt ? Date.parse(nxt.start) : NaN;
@@ -1751,6 +1759,7 @@ function swapIn(b) {
   state.scenery = b.scenery;
   state.trackView = null;
   state.laps = b.laps;
+  if (b.session) state.session = b.session;
   for (const rec of tower.cards.values()) rec.el.remove();
   tower.cards.clear(); tower.order = []; tower.ready = false; tower.lastT = 0;
   spot.n = 0; spot.sel = 0; spot.dismissed = false;
@@ -1804,11 +1813,13 @@ async function enterLive(snapState) {
     live.engine.snapshot(snapState, live.snapClock);
     live.rcSeen = 0;
     live.engine.rc = [];
-    const title = `${si?.Meeting?.Name || "Live session"} · ${si?.Name || ""}${SIM ? " · simulated" : ""}`;
+    const title = `${si?.Meeting?.Name || "Live session"} · ${si?.Name || si?.Type || ""}${SIM ? " · simulated" : ""}`;
     if (live.offair) live.offair.active = false; // real data takes over from the off-air replay
     swapIn({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
-      laps: live.engine.laps, weather: live.engine.weather, title, dopNote: "Live track weather (radar cells are stylized)" });
+      laps: live.engine.laps, weather: live.engine.weather, session: sessionFromInfo(si), title,
+      dopNote: "Live track weather (radar cells are stylized)" });
     live.mode = "live";
+    syncLiveTitle();
   } finally { live.building = false; }
   liveUi();
 }
@@ -1831,8 +1842,10 @@ function onLiveMessage(m) {
   } else if (m.type === "snap") {
     live.snapClock = m.clock;
     live.lastSnap = m.state;
-    if (live.mode === "live" && live.engine) live.engine.snapshot(m.state, m.clock);
-    else if (live.wantLive && live.available) enterLive(m.state);
+    if (live.mode === "live" && live.engine) {
+      live.engine.snapshot(m.state, m.clock);
+      syncLiveTitle();
+    } else if (live.wantLive && live.available) enterLive(m.state);
   } else if (m.type === "d" && live.engine) {
     live.engine.delta(m.items, m.clock);
     if (m.items.some((i) => i[0] === "DriverList") && live.mode === "live") {
@@ -1850,7 +1863,28 @@ function onLiveMessage(m) {
   }
 }
 live.replayLike = () => ({ engine: live.engine, drivers: live.engine.drivers(), track: live.engine.track, scenery: live.engine.scenery,
-  laps: live.engine.laps, weather: live.engine.weather, title: $("session-title").textContent, dopNote: $("dop-note")?.textContent || "" });
+  laps: live.engine.laps, weather: live.engine.weather, session: state.session, title: $("session-title").textContent, dopNote: $("dop-note")?.textContent || "" });
+
+function sessionFromInfo(si) {
+  if (!si) return null;
+  return {
+    year: Number(String(si.StartDate || "").slice(0, 4)) || undefined,
+    name: si.Meeting?.Name || "",
+    session: si.Name || si.Type || "",
+    type: si.Type || "",
+    location: si.Meeting?.Location || "",
+    circuit: si.Meeting?.Circuit?.ShortName || si.Meeting?.Circuit?.Key || "",
+  };
+}
+function syncLiveTitle() {
+  if (live.mode !== "live") return;
+  const si = live.engine?.S?.SessionInfo || live.lastSnap?.SessionInfo || {};
+  const sess = sessionFromInfo(si);
+  if (sess && (sess.session || sess.type)) state.session = sess;
+  const title = `${si.Meeting?.Name || "Live session"} · ${si.Name || si.Type || ""}${SIM ? " · simulated" : ""}`;
+  const el = $("session-title");
+  if (el && title && el.textContent !== title) el.textContent = title;
+}
 function showRaceControl() {
   if (live.mode !== "live" || !live.engine) return;
   const rc = live.engine.rc;
