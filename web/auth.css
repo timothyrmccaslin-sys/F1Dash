@@ -64,3 +64,8 @@
   :root:has(.auth:not([hidden])) .brand-lockup .sub { max-width: 100%; }
   :root:has(.auth:not([hidden])) .top { gap: 0.45rem; }
 }
+
+.auth-legal { margin-top: 0.7rem; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.02em; }
+.auth-legal a { color: inherit; text-decoration: none; }
+.auth-legal a:hover { color: var(--text); }
+.auth-legal a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

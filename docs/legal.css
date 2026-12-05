@@ -1,0 +1,84 @@
+/* Standalone legal pages: reuse the dashboard theme, but these pages must scroll. */
+html, body {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+body.legal {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: calc(1.25rem + var(--safe-t)) calc(1.25rem + var(--safe-r)) calc(2rem + var(--safe-b)) calc(1.25rem + var(--safe-l));
+}
+.legal-top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: 60ch;
+  margin: 0 auto 1.75rem;
+  width: 100%;
+}
+.legal-top a.legal-home {
+  display: inline-flex;
+  line-height: 0;
+}
+.legal-logo {
+  display: block;
+  height: var(--logo-h);
+  width: auto;
+  max-width: 12rem;
+  aspect-ratio: 1484 / 96;
+  object-fit: contain;
+  object-position: left center;
+}
+.legal-nav { display: flex; gap: 0.9rem; margin-left: auto; font-size: 0.8rem; }
+.legal-nav a { color: var(--muted); text-decoration: none; }
+.legal-nav a:hover, .legal-nav a[aria-current="page"] { color: var(--text); }
+.legal-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Beat the later `.legal a` accent color so the current page reads as current, not as a link. */
+.legal .legal-nav a { color: var(--muted); }
+.legal .legal-nav a:hover, .legal .legal-nav a[aria-current="page"] { color: var(--text); }
+.legal main {
+  flex: 1 1 auto;
+  max-width: 60ch;
+  margin: 0 auto;
+  width: 100%;
+}
+.legal h1 {
+  font-family: var(--cond);
+  font-weight: 800;
+  font-size: clamp(1.6rem, 1.2rem + 2vw, 2.2rem);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  text-wrap: balance;
+  margin-bottom: 0.35rem;
+}
+.legal .updated { font-size: 0.8rem; color: var(--muted); margin-bottom: 1.4rem; }
+.legal h2 {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 1.5rem 0 0.45rem;
+  text-wrap: balance;
+}
+.legal p, .legal li { font-size: 1rem; line-height: 1.55; overflow-wrap: break-word; text-wrap: pretty; }
+.legal p + p { margin-top: 0.8rem; }
+.legal ul { padding-left: 1.2rem; margin: 0.4rem 0 0.8rem; }
+.legal li { margin: 0.3rem 0; }
+.legal a { color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.legal a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.legal footer {
+  max-width: 60ch;
+  margin: 2.25rem auto 0;
+  width: 100%;
+  font-size: 0.78rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 0.9rem;
+}
+.legal footer a { color: inherit; }

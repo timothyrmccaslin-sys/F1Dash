@@ -144,13 +144,17 @@ function render() {
     me.append(t);
     const out = document.createElement("button"); out.type = "button"; out.className = "auth-out"; out.textContent = "Sign out";
     out.addEventListener("click", () => signOut());
-    pop.append(me, out);
+    const legal = document.createElement("p");
+    legal.className = "auth-legal";
+    legal.innerHTML = '<a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>';
+    pop.append(me, out, legal);
     msgEl = null;
   } else {
     btn.insertAdjacentHTML("beforeend", `${SVG_USER}<span class="auth-txt">Sign in</span>`);
     btn.setAttribute("aria-label", "Sign in with Google"); btn.title = "Sign in";
     pop.innerHTML = `<h2>Sign in to F1Dash</h2><p>An account is needed for the upcoming live chat. Google shares only your name, email and picture.</p>
-      <div class="auth-gis" id="auth-gis"></div><p class="auth-msg" id="auth-msg" role="status" aria-live="polite"></p>`;
+      <div class="auth-gis" id="auth-gis"></div><p class="auth-msg" id="auth-msg" role="status" aria-live="polite"></p>
+      <p class="auth-legal"><a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a></p>`;
     msgEl = pop.querySelector("#auth-msg");
   }
 }
