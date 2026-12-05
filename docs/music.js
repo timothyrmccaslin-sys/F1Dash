@@ -343,8 +343,9 @@ function setStatus(msg) {
 const viz = (() => {
   let cv = null, g = null, an = null, freq = null, wave = null, bassBuf = null;
   let raf = 0, last = 0, drawAcc = 0, active = false, fade = 0;
-  let W = 0, H = 0, dpr = 1, bars = [], grad = null, gradDim = null, parts = [];
-  let env = 0, peak = 0.35;
+  let W = 0, H = 0, dpr = 1, bars = [], parts = [];
+  let env = 0, peak = 0.35, prevEnv = 0, ripPos = 0, ripAmp = 0;
+  const MONO = "rgb(228, 236, 248)"; // cool near-white, matches the rails
   const reduce = () => mmReduce.matches;
 
   function init() {
@@ -365,14 +366,6 @@ const viz = (() => {
     W = Math.max(1, Math.round(cssW * dpr)); H = Math.max(1, Math.round(cssH * dpr));
     if (cv.width !== W) cv.width = W;
     if (cv.height !== H) cv.height = H;
-    const lg = (a) => {
-      const gr = g.createLinearGradient(0, 0, W, 0);
-      gr.addColorStop(0, `rgba(40,230,255,${a})`);
-      gr.addColorStop(0.5, `rgba(140,80,255,${a})`);
-      gr.addColorStop(1, `rgba(255,50,210,${a})`);
-      return gr;
-    };
-    grad = lg(0.9); gradDim = lg(0.22);
     const n = Math.max(24, Math.min(reduce() ? 48 : 96, Math.round(cssW / (reduce() ? 16 : 11))));
     bars = new Float32Array(n);
     seedParticles();
@@ -402,7 +395,7 @@ const viz = (() => {
     const step = (mmCoarse.matches || reduce()) ? 1000 / 31 : 0;
     if (drawAcc >= step) { draw(drawAcc, live); drawAcc = 0; }
     if (live || fade > 0 || env > 0.001) raf = requestAnimationFrame(frame);
-    else { glowFx.bass = 0; idle(); last = 0; }
+    else { zeroFx(); idle(); last = 0; }
   }
   function updateBass(dt, live) {
     let level = 0;
@@ -425,6 +418,21 @@ const viz = (() => {
     env += (level - env) * (1 - Math.exp(-dt / tau));
     if (env < 0.0005 && !live) env = 0;
     glowFx.bass = 0.10 * env;
+    glowFx.pulse = env;
+    // A single traveling bump leaves the start/finish line on a strong beat.
+    if (live && env > 0.55 && prevEnv < 0.55 && ripAmp < 0.25) {
+      ripPos = 0;
+      ripAmp = 0.65 + 0.35 * env;
+    }
+    prevEnv = env;
+    if (!live) ripAmp = 0;
+    else if (ripAmp > 0) {
+      ripPos += dt / 2400; // one lap in ~2.4 s
+      ripAmp *= Math.pow(0.5, dt / 1400);
+      if (ripPos > 1.05 || ripAmp < 0.02) ripAmp = 0;
+    }
+    glowFx.ripple = ripPos;
+    glowFx.rippleAmp = ripAmp;
   }
   function draw(dt, live) {
     g.clearRect(0, 0, W, H);
@@ -447,25 +455,20 @@ const viz = (() => {
     }
     const a = fade;
     const bw = W / n, gap = Math.max(1, bw * 0.28), w = bw - gap;
-    g.globalCompositeOperation = "lighter";
-    // soft glow pass (wider, dim), then crisp bars, then the dim reflection
-    g.globalAlpha = 0.55 * a;
-    g.fillStyle = gradDim;
-    g.beginPath();
-    for (let i = 0; i < n; i++) { const h = bars[i] * up; if (h > 0.5) g.rect(i * bw - gap * 0.6, mid - h - 3 * dpr, w + gap * 1.2, h + 3 * dpr); }
-    g.fill();
-    g.globalAlpha = 0.85 * a;
-    g.fillStyle = grad;
+    // Monochrome bars at 32% opacity, no coloured glow. source-over so the
+    // alpha is honest. Reflection is the same colour at ~38% of the bar alpha.
+    g.globalCompositeOperation = "source-over";
+    g.fillStyle = MONO;
+    g.globalAlpha = 0.32 * a;
     g.beginPath();
     for (let i = 0; i < n; i++) { const h = Math.max(1 * dpr, bars[i] * up); g.rect(i * bw + gap / 2, mid - h, w, h); }
     g.fill();
-    g.globalAlpha = 0.32 * a;
+    g.globalAlpha = 0.12 * a;
     g.beginPath();
     for (let i = 0; i < n; i++) { const h = bars[i] * down; if (h > 0.5) g.rect(i * bw + gap / 2, mid + 1 * dpr, w, h); }
     g.fill();
     // centre line
-    g.globalAlpha = 0.5 * a + 0.15;
-    g.fillStyle = grad;
+    g.globalAlpha = 0.32 * Math.max(a, 0.35);
     g.fillRect(0, mid, W, Math.max(1, dpr));
     // particles
     if (parts.length) {
@@ -485,7 +488,7 @@ const viz = (() => {
         g.fill();
       }
     }
-    // white waveform line with a faint halo
+    // Waveform: same cool white as the bars, 32% opacity, a very light halo.
     if (live) {
       an.getByteTimeDomainData(wave);
       const pts = Math.min(220, Math.round(W / (4 * dpr)));
@@ -497,10 +500,10 @@ const viz = (() => {
         const x = (i / pts) * W;
         if (i) g.lineTo(x, y); else g.moveTo(x, y);
       }
-      g.globalCompositeOperation = "lighter";
-      g.strokeStyle = "rgba(255,255,255,1)";
-      g.globalAlpha = 0.14 * a; g.lineWidth = 5 * dpr; g.stroke();
-      g.globalAlpha = 0.85 * a; g.lineWidth = 1.25 * dpr; g.stroke();
+      g.globalCompositeOperation = "source-over";
+      g.strokeStyle = MONO;
+      g.globalAlpha = 0.08 * a; g.lineWidth = 3 * dpr; g.stroke();
+      g.globalAlpha = 0.32 * a; g.lineWidth = 1.25 * dpr; g.stroke();
     }
     g.globalAlpha = 1;
     g.globalCompositeOperation = "source-over";
@@ -510,13 +513,17 @@ const viz = (() => {
     g.clearRect(0, 0, W, H);
     if (!on) return;
     const mid = H * 0.62;
-    g.globalAlpha = 0.35;
-    g.fillStyle = grad || "#8c50ff";
+    g.globalAlpha = 0.32;
+    g.fillStyle = MONO;
     g.fillRect(0, mid, W, Math.max(1, dpr));
     g.globalAlpha = 1;
   }
   function kick() { if (g && !raf && (active || env > 0.001 || fade > 0) && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
-  function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; glowFx.bass = 0; env = 0; }
+  function zeroFx() {
+    glowFx.bass = 0; glowFx.pulse = 0; glowFx.ripple = 0; glowFx.rippleAmp = 0;
+    env = 0; prevEnv = 0; ripAmp = 0;
+  }
+  function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; zeroFx(); }
   return {
     init,
     setAnalyser(a) { an = a; freq = wave = null; edgesKey = ""; },
@@ -535,6 +542,6 @@ export function setOn(v) {
   if (cv) cv.hidden = !on;
   if (on && !built) { built = true; buildUI(); viz.init(); bindMediaSession(); }
   if (on) { loadPlaylist(); viz.idle(); }
-  else { pause(); viz.setPlaying(false); glowFx.bass = 0; }
+  else { pause(); viz.setPlaying(false); viz.stop(); }
   syncPlay();
 }

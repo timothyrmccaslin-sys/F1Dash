@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v55";
+const CACHE = "f1dash-v56";
 const PRECACHE = [
   "./",
   "./index.html",

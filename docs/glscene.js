@@ -145,6 +145,9 @@ uniform float uLoop;
 uniform float uSigma;
 uniform float uNear;
 uniform float uBass;
+uniform float uPulse;
+uniform float uRipple;
+uniform float uRippleAmp;
 uniform sampler2D uDepth;
 uniform vec2 uRes;
 in vec3 vW; in float vSide; in vec3 vCol; in float vAlong; in float vIn;
@@ -176,10 +179,20 @@ void main() {
   float core = 1.0 - smoothstep(uCore * 0.35, uCore, s);
   vec3 col = vCol * (bloom + halo) * damp + mix(vCol, vec3(1.0), rail > 0.5 ? 0.55 : 0.32) * core;
   col *= (1.0 - fogAmt(vW.xy) * 0.4);
-  // Near-car lift (+10%) and, on the track glow only, the music bass lift
-  // (+0..10%). They stack but are clamped so the peak never passes +20%.
+  // Near-car lift (+10%) plus, on the track glow only, a bass intensity
+  // lift (+0..10%), a little extra on the bright core, and a traveling
+  // ripple from the start/finish line. Rails are left alone. Combined
+  // peak is clamped so the approved look never blows out.
   float lift = 1.0 + uNear * carInfl(vAlong);
-  if (rail < 0.5) lift = min(lift * (1.0 + uBass), 1.2);
+  if (rail < 0.5) {
+    float rip = 0.0;
+    if (uRippleAmp > 0.001 && uLoop > 1.0) {
+      float d = abs(vAlong / uLoop - uRipple);
+      rip = uRippleAmp * exp(-d * d * 140.0);
+    }
+    float extra = 0.10 * uPulse * core + 0.10 * rip;
+    lift = min(lift * (1.0 + uBass) + extra, 1.24);
+  }
   col *= lift;
   // The whole raised rail (core and glow) is half as bright as in v48.
   if (rail > 0.5) col *= 0.5;
@@ -933,9 +946,13 @@ export class GLScene {
       const packed = new Float32Array(MAX_CARS);
       const nCars = Math.min(MAX_CARS, alongs.length);
       for (let i = 0; i < nCars; i++) packed[i] = alongs[i];
+      const pulse = Math.min(1, Math.max(0, glowFx.pulse || 0));
       const u = this.pGlow.u;
       gl.uniform1f(u.uNear, 0.10);
       gl.uniform1f(u.uBass, Math.min(0.10, Math.max(0, glowFx.bass || 0)));
+      gl.uniform1f(u.uPulse, pulse);
+      gl.uniform1f(u.uRipple, Math.min(1, Math.max(0, glowFx.ripple || 0)));
+      gl.uniform1f(u.uRippleAmp, Math.min(1, Math.max(0, glowFx.rippleAmp || 0)));
       gl.uniform1i(u.uNCars, nCars);
       gl.uniform1fv(u["uCars[0]"] || u.uCars, packed);
       gl.uniform1f(u.uLoop, cars?.loop || this.glowLoop || 1);
@@ -944,7 +961,8 @@ export class GLScene {
       bindTex(this.pGlow, "uDepth", 3, this.tDepth);
 
       gl.uniform1f(u.uRail, 0);
-      gl.uniform1f(u.uWidth, bloomPx / S);
+      // A few percent of width swell on bass peaks; corners still pinch via aLim.
+      gl.uniform1f(u.uWidth, (bloomPx * (1 + 0.06 * pulse)) / S);
       gl.uniform1f(u.uCore, corePx / bloomPx);
       draw(this.glow);
 
