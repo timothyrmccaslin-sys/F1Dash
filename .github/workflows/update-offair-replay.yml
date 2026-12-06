@@ -1,0 +1,55 @@
+# After a session ends, pack the newest finished OpenF1 session as the Live
+# off-air replay and push it so the site always loops the latest one.
+# Uses only the public OpenF1 REST API (no credentials). Skips quietly when a
+# live session still locks that API, or when the manifest is already current.
+name: Update off-air replay
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15,45 * * * *"
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pack the newest finished session
+        id: pack
+        run: |
+          set +e
+          python3 scripts/build_latest_session.py
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            if git diff --quiet -- web/data/latest_session.json web/data/latest_*.json; then
+              echo "updated=0" >> "$GITHUB_OUTPUT"
+            else
+              echo "updated=1" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "Nothing to pack (OpenF1 locked or no new session)."
+            echo "updated=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+      - name: Mirror data into docs/ and commit
+        if: steps.pack.outputs.updated == '1'
+        run: |
+          mkdir -p docs/data
+          # Copy only the off-air pack files; leave the rest of docs/ alone.
+          cp -a web/data/latest_session.json docs/data/
+          cp -a web/data/latest_*_*.json docs/data/ 2>/dev/null || true
+          # Drop stale previous-session packs from docs as well.
+          key=$(python3 -c "import json; print(json.load(open('web/data/latest_session.json'))['key'])")
+          find docs/data -name 'latest_*_*.json' ! -name "latest_${key}_*" -delete
+          git add web/data/latest_session.json web/data/latest_*.json docs/data/latest_session.json docs/data/latest_*.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Off-air replay: pack the latest finished session ($(python3 -c "import json; m=json.load(open('web/data/latest_session.json')); print(m.get('meeting'), m.get('session'), m.get('key'))"))"
+          git push

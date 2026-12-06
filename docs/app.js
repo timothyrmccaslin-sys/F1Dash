@@ -9,7 +9,7 @@ import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, s
 import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_MODES } from "./quality.js";
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
-import { loadWireframe, wireframeOn, onWireframeChange } from "./prefs.js";
+import { loadWireframe, wireframeOn, onWireframeChange, loadAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
 const isCompact = () => window.matchMedia(COMPACT_MQ).matches;
@@ -1634,7 +1634,7 @@ function setView(v) {
 // relay; everything downstream (tower, cards, track, circle, Doppler) is shared.
 const live = {
   feed: null, engine: null, status: null, mode: "replay", replay: null, available: false,
-  wantLive: true, rcSeen: 0, rcTimer: 0, pollTimer: 0, circuitKey: 0, photos: {}, building: false, board: false,
+  wantLive: true, autoDismissed: null, rcSeen: 0, rcTimer: 0, pollTimer: 0, circuitKey: 0, photos: {}, building: false, board: false,
 };
 function fmtNext(n) {
   if (!n) return "";
@@ -1745,8 +1745,9 @@ async function pollStatus() {
       live.status = await live.feed.status();
       live.available = onAir(live.status);
     } catch { live.status = null; live.available = false; }
-    if (!live.board && (live.available || live.status?.connect) && !live.feed.ws && live.wantLive) live.feed.open();
+    if (!live.board && (live.available || live.status?.connect) && !live.feed.ws && (live.wantLive || autoLiveOn())) live.feed.open();
     if (!live.available && live.mode === "live" && !live.board) exitLive();
+    else maybeAutoLive();
   }
   liveUi();
   live.pollTimer = setTimeout(pollStatus, nextPollMs());
@@ -1834,10 +1835,12 @@ function onLiveMessage(m) {
   if (m.type === "hello") {
     live.status = m.status; live.available = m.mode === "sim" || (m.mode === "live" && onAir(m.status));
     if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
+    else maybeAutoLive();
     liveUi();
   } else if (m.type === "status") {
     live.status = m.status; live.available = SIM ? !!m.status?.live : onAir(m.status);
     if (!live.available && live.mode === "live" && !SIM && !live.board) exitLive();
+    else maybeAutoLive();
     liveUi();
   } else if (m.type === "snap") {
     live.snapClock = m.clock;
@@ -1846,6 +1849,7 @@ function onLiveMessage(m) {
       live.engine.snapshot(m.state, m.clock);
       syncLiveTitle();
     } else if (live.wantLive && live.available) enterLive(m.state);
+    else maybeAutoLive();
   } else if (m.type === "d" && live.engine) {
     live.engine.delta(m.items, m.clock);
     if (m.items.some((i) => i[0] === "DriverList") && live.mode === "live") {
@@ -1967,13 +1971,35 @@ async function loadTimingBoard() {
   }
 }
 
+
+function sessionKeyOf(st = live.status) {
+  return st?.session?.key ?? live.lastSnap?.SessionInfo?.Key ?? null;
+}
+function dismissAutoLive() {
+  live.autoDismissed = sessionKeyOf();
+}
+function maybeAutoLive() {
+  if (live.board || SIM) return;
+  if (!shouldAutoEnter({
+    enabled: autoLiveOn(),
+    mode: live.mode,
+    available: live.available,
+    sessionKey: sessionKeyOf(),
+    dismissedKey: live.autoDismissed,
+  })) return;
+  live.wantLive = true;
+  if (live.lastSnap) enterLive(live.lastSnap);
+  else if (!live.feed?.ws) live.feed?.open();
+}
+
 function bindLive() {
   live.feed = new LiveFeed({ onMessage: onLiveMessage, onDrop: () => { if (!SIM) pollStatus(); } });
   fetch("./data/live_photos.json").then((r) => (r.ok ? r.json() : {})).then((p) => { live.photos = p || {}; applyLivePhotos(); }).catch(() => {});
   $("live-btn").addEventListener("click", () => {
-    if (live.mode === "live") { live.wantLive = false; exitLive(); return; }
+    if (live.mode === "live") { live.wantLive = false; dismissAutoLive(); exitLive(); return; }
     if (live.offair?.active && !live.available) { live.wantLive = false; stopOffair(); return; }
     live.wantLive = true;
+    live.autoDismissed = null;
     if (!live.available && live.offair?.man) { startOffair(); return; }
     if (!live.available) {
       liveUi();
@@ -1993,7 +2019,7 @@ function bindLive() {
   if (SIM) live.feed.open();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTimeout(live.uiTimer);
-    else liveUi();
+    else { liveUi(); if (!SIM) pollStatus(); }
   });
   pollStatus();
   refreshSchedule();
@@ -2151,6 +2177,7 @@ async function prepareReplay(engine, pack, text) {
 
 async function main() {
   loadWireframe();
+  loadAutoLive();
   onWireframeChange((on) => {
     if (!on) state.trackView?.dropHolo();
     // The next frame's syncMapStack / drawCars picks up the new mode.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWireframe, wireframeOn, setWireframe, onWireframeChange } from "./prefs.js";
+import { loadWireframe, wireframeOn, setWireframe, onWireframeChange, loadAutoLive, setAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 import { layoutCarLabels, labelStyle, LABEL_SEL_SCALE } from "./carlabels.js";
 
 test("wireframe cars default off and persist in localStorage", () => {
@@ -46,4 +46,32 @@ test("selected label is 50% larger and bolder; placement stays fixed and fully o
   }
   assert.equal(placed[0].x, 100);
   assert.equal(placed[1].x, 102);
+});
+
+test("auto-switch to live defaults on, persists, and can be turned off", () => {
+  const mem = {};
+  globalThis.localStorage = {
+    getItem: (k) => (k in mem ? mem[k] : null),
+    setItem: (k, v) => { mem[k] = String(v); },
+  };
+  assert.equal(loadAutoLive(), true);
+  assert.equal(autoLiveOn(), true);
+  assert.equal(setAutoLive(false), false);
+  assert.equal(mem["f1dash-auto-live"], "0");
+  assert.equal(loadAutoLive(), false);
+  assert.equal(setAutoLive(true), true);
+  assert.equal(mem["f1dash-auto-live"], "1");
+  mem["f1dash-auto-live"] = "0";
+  assert.equal(loadAutoLive(), false);
+});
+
+test("shouldAutoEnter switches into a new live session once, not after a manual dismiss", () => {
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: true, sessionKey: 11436 }), true);
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: true, sessionKey: 11436, dismissedKey: 11432 }), true);
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: true, sessionKey: 11436, dismissedKey: 11436 }), false);
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "live", available: true, sessionKey: 11436 }), false);
+  assert.equal(shouldAutoEnter({ enabled: false, mode: "replay", available: true, sessionKey: 11436 }), false);
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: false, sessionKey: 11436 }), false);
+  // off-air loop is also mode "replay"
+  assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: true, sessionKey: 11436, dismissedKey: null }), true);
 });

@@ -3,7 +3,7 @@
 // opaque bearer token kept in localStorage (no cookies, so it works on iOS and in the installed PWA).
 // Dormant, with no UI, until the Worker reports a configured Google client ID.
 import { RELAY } from "./live.js";
-import { loadWireframe, wireframeOn, setWireframe } from "./prefs.js";
+import { loadWireframe, wireframeOn, setWireframe, loadAutoLive, autoLiveOn, setAutoLive } from "./prefs.js";
 
 const KEY = "f1dash-auth-v1";        // { token, expiresAt, user }
 const NONCE_KEY = "f1dash-auth-nonce"; // { nonce, t } kept across the redirect round trip
@@ -148,6 +148,7 @@ function pendingNonce() {
 function render() {
   if (!root) return;
   loadWireframe();
+  loadAutoLive();
   const pending = !session && !!(pendingNonce() || nonceVal);
   root.hidden = !(cfg?.enabled || session || pending);
   root.classList.toggle("is-in", !!session);
@@ -171,12 +172,18 @@ function render() {
     const box = pref.querySelector("input");
     box.checked = wireframeOn();
     box.addEventListener("change", () => setWireframe(box.checked));
+    const auto = document.createElement("label");
+    auto.className = "auth-pref";
+    auto.innerHTML = '<input type="checkbox" id="auth-auto-live" /><span>Auto switch to live on event start</span>';
+    const autoBox = auto.querySelector("input");
+    autoBox.checked = autoLiveOn();
+    autoBox.addEventListener("change", () => setAutoLive(autoBox.checked));
     const out = document.createElement("button"); out.type = "button"; out.className = "auth-out"; out.textContent = "Sign out";
     out.addEventListener("click", () => signOut());
     const legal = document.createElement("p");
     legal.className = "auth-legal";
     legal.innerHTML = '<a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>';
-    pop.append(me, pref, out, legal);
+    pop.append(me, pref, auto, out, legal);
     if (!isStandalone() && isIOS()) {
       const hint = document.createElement("p");
       hint.className = "auth-handoff";
