@@ -1,4 +1,4 @@
-const CACHE = "f1dash-v78";
+const CACHE = "f1dash-v79";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -24,6 +24,7 @@ const PRECACHE = [
   "./turns.js",
   "./carlabels.js",
   "./prefs.js",
+  "./playlist.js",
   "./quality.js",
   "./music/playlist.json",
   "./standings.js",
@@ -156,7 +157,7 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin !== location.origin) return;
   // the off-air replay manifest changes whenever a new session is packed: network first, cache when offline
-  if (url.pathname.endsWith("/data/latest_session.json")) {
+  if (url.pathname.endsWith("/data/latest_session.json") || url.pathname.endsWith("/data/packs/index.json")) {
     e.respondWith(fetch(e.request).then((res) => {
       if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;

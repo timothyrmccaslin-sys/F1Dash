@@ -49,6 +49,9 @@
           </svg>
           <span class="refresh-hint">Update available, tap to refresh</span>
         </button>
+        <button id="playlist-btn" class="layers-btn playlist-btn" type="button" aria-haspopup="dialog" aria-controls="playlist" title="Race Playlist">
+          <span aria-hidden="true">▶︎</span><span class="layers-txt">Races</span>
+        </button>
         <div class="layers" id="layers">
           <button id="layers-btn" class="layers-btn" type="button" popovertarget="layers-menu" aria-haspopup="true" aria-expanded="false" aria-controls="layers-menu">
             <span class="layers-ico" aria-hidden="true"></span><span class="layers-txt">Layers</span>
@@ -203,5 +206,12 @@
   <script type="module" src="./app.js"></script>
   <script type="module" src="./auth.js"></script>
   <script type="module" src="./chat.js"></script>
+  <dialog id="playlist" class="playlist" aria-labelledby="playlist-title" closedby="any">
+    <header class="pl-head">
+      <h2 id="playlist-title">Race Playlist</h2>
+      <form method="dialog"><button class="pl-close" aria-label="Close">×</button></form>
+    </header>
+    <ul id="playlist-list" class="pl-list"></ul>
+  </dialog>
 </body>
 </html>

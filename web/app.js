@@ -9,6 +9,7 @@ import { setControls as setMusicControls, setVisualizer as setMusicVisualizer, s
 import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_MODES } from "./quality.js";
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
+import { PLAYLIST_URL, normalize as normalizePlaylist, packFromEntry, render as renderPlaylist } from "./playlist.js";
 import { loadWireframe, wireframeOn, onWireframeChange, loadAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -2105,6 +2106,29 @@ function loopSim() {
   }, 2500);
 }
 
+/** Race Playlist: pick any processed race from data/packs/index.json and replay it. */
+function bindPlaylist() {
+  const btn = $("playlist-btn"), dlg = $("playlist"), list = $("playlist-list");
+  if (!btn || !dlg) return;
+  let races = null;
+  btn.addEventListener("click", async () => {
+    try { races ||= normalizePlaylist(await fetch(PLAYLIST_URL, { cache: "no-cache" }).then((r) => r.json())); }
+    catch { races = []; }
+    renderPlaylist(list, races, live.replay?.pack?.id, playEntry);
+    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  });
+  // closedby="any" fallback for browsers without it: tap the backdrop to close
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  async function playEntry(e) {
+    dlg.close();
+    live.wantLive = false;
+    if (live.mode === "live") { dismissAutoLive(); exitLive(); }
+    if (live.offair) live.offair.active = false;
+    try { await showReplay(packFromEntry(e)); } catch { /* keep what's on screen */ }
+    liveUi();
+  }
+}
+
 async function loadFirstAvailablePack(first) {
   const title = $("session-title");
   const want = TRACK_PARAM ? PACKS.filter((p) => p.alias === TRACK_PARAM || p.id === TRACK_PARAM) : [];
@@ -2219,6 +2243,7 @@ async function main() {
   engine.set_playing(true);
   requestAnimationFrame(loop);
   bindLive();
+  bindPlaylist();
   loadTimingBoard();
   if (DEBUG) {
     window.__f1dash = { engine, getState: () => state, tower };

@@ -1145,3 +1145,29 @@ body.is-live .transport { justify-content: flex-start; }
   .live-btn { padding: 0.28rem 0.5rem; }
   .rc-toast { top: 3.2rem; max-width: 92%; }
 }
+
+/* ---- Race Playlist (native <dialog>) ---- */
+.playlist {
+  width: min(28rem, calc(100vw - 2rem)); max-height: min(70dvh, 36rem);
+  margin: auto; inset: 0;
+  padding: 0; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); color: var(--text);
+  box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+}
+.playlist::backdrop { background: rgba(0,0,0,0.55); backdrop-filter: blur(4px); }
+.pl-head { display: flex; align-items: center; justify-content: space-between; padding: 0.8rem 1rem; border-bottom: 1px solid var(--line); }
+.pl-head h2 { margin: 0; font-size: 1.05rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.pl-close { min-width: 44px; min-height: 44px; background: none; border: 0; color: var(--text); font-size: 1.5rem; cursor: pointer; }
+.pl-list { list-style: none; margin: 0; padding: 0.4rem; overflow-y: auto; overscroll-behavior: contain; max-height: calc(min(70dvh, 36rem) - 4rem); }
+.pl-item {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: 0.8rem; text-align: start;
+  background: none; color: inherit; font: inherit; border: 1px solid transparent; border-radius: 10px;
+  padding: 0.55rem 0.7rem; cursor: pointer;
+}
+.pl-item:hover, .pl-item:focus-visible { background: var(--panel-2); border-color: var(--line); outline: none; }
+.pl-item[aria-current="true"] { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.pl-rd { flex: 0 0 3rem; font-weight: 800; color: var(--accent); font-size: 0.95rem; }
+.pl-main { display: flex; flex-direction: column; min-width: 0; }
+.pl-gp { font-weight: 700; text-wrap: pretty; }
+.pl-sub { color: var(--muted); font-size: 0.8rem; }
+@media (max-width: 600px) { .playlist-btn .layers-txt { display: none; } }

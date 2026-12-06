@@ -1,0 +1,37 @@
+// Race Playlist: lists processed races from data/packs/index.json (the single source of truth).
+export const PLAYLIST_URL = "./data/packs/index.json";
+
+/** Manifest entry -> replay pack descriptor used by showReplay(). */
+export function packFromEntry(e) {
+  return { id: e.id, circuitKey: e.circuitKey, label: `${e.year} ${e.gp}`, url: e.pack, scenery: e.scenery, meta: e.meta, weather: e.weather };
+}
+
+/** Valid entries, newest first. */
+export function normalize(man) {
+  const list = Array.isArray(man?.races) ? man.races.filter((e) => e && e.id && e.pack && e.gp) : [];
+  return list.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+}
+
+export function fmtDate(iso) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(+d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** Fill the <dialog> list; onPick(entry) is called when a race is chosen. */
+export function render(listEl, races, currentId, onPick) {
+  listEl.replaceChildren();
+  for (const e of races) {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pl-item";
+    if (e.id === currentId) b.setAttribute("aria-current", "true");
+    b.innerHTML = `<span class="pl-rd"></span><span class="pl-main"><span class="pl-gp"></span><span class="pl-sub"></span></span>`;
+    b.querySelector(".pl-rd").textContent = `R${e.round ?? "?"}`;
+    b.querySelector(".pl-gp").textContent = `${e.year} ${e.gp}`;
+    b.querySelector(".pl-sub").textContent = [e.circuit, fmtDate(e.date)].filter(Boolean).join(" · ");
+    b.addEventListener("click", () => onPick(e));
+    li.append(b);
+    listEl.append(li);
+  }
+}
