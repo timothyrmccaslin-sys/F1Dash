@@ -23,6 +23,8 @@ UA = "F1Dash-scenery-packer/1.0 (+https://github.com/timothyrmccaslin-sys/F1Dash
 OVERPASS = [
     "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
 TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,9 +46,10 @@ def overpass(query, name):
     for ep in OVERPASS:
         try:
             raw = http(ep, body)
+            data = json.loads(raw)  # only cache a real JSON answer
             path.write_bytes(raw)
             time.sleep(2)
-            return json.loads(raw)
+            return data
         except Exception as e:  # try the next mirror
             last = e
     raise SystemExit(f"overpass failed: {last}")
