@@ -1,12 +1,58 @@
 {
-  "v": 1,
-  "note": "Race Playlist manifest, the single source of truth. Add a race: drop its pack (and optional meta/weather) here and add one entry. Newest first.",
-  "races": [
-    { "id": "2026_r23_abu_dhabi_race", "year": 2026, "round": 23, "gp": "Abu Dhabi Grand Prix", "date": "2026-12-06", "circuit": "Yas Marina", "circuitKey": 70,
-      "pack": "./data/packs/2026_r23_abu_dhabi_race.json", "meta": "./data/packs/2026_r23_abu_dhabi_meta.json", "weather": "./data/packs/2026_r23_abu_dhabi_weather.json", "scenery": "./data/yas_marina_scenery.json" },
-    { "id": "yas_marina_2025_race", "year": 2025, "round": 24, "gp": "Abu Dhabi Grand Prix", "date": "2025-12-07", "circuit": "Yas Marina", "circuitKey": 70,
-      "pack": "./data/yas_marina_2025_race.json", "meta": "./data/drivers_meta_yas_2025.json", "weather": "./data/weather_yas_2025.json", "scenery": "./data/yas_marina_scenery.json" },
-    { "id": "silverstone_2024_race", "year": 2024, "round": 12, "gp": "British Grand Prix", "date": "2024-07-07", "circuit": "Silverstone", "circuitKey": 2,
-      "pack": "./data/silverstone_2024_race.json", "meta": "./data/drivers_meta.json", "weather": "./data/weather.json", "scenery": "./data/silverstone_scenery.json" }
-  ]
+ "v": 1,
+ "note": "Race Playlist manifest, the single source of truth. Add a race: drop its pack (and optional meta/weather) here and add one entry. Newest first.",
+ "races": [
+  {
+   "id": "2026_r23_abu_dhabi_race",
+   "year": 2026,
+   "round": 23,
+   "gp": "Abu Dhabi Grand Prix",
+   "date": "2026-12-06",
+   "circuit": "Yas Marina",
+   "circuitKey": 70,
+   "pack": "./data/packs/2026_r23_abu_dhabi_race.json",
+   "meta": "./data/packs/2026_r23_abu_dhabi_meta.json",
+   "weather": "./data/packs/2026_r23_abu_dhabi_weather.json",
+   "scenery": "./data/yas_marina_scenery.json"
+  },
+  {
+   "id": "2026_r22_qatar_race",
+   "year": 2026,
+   "round": 22,
+   "gp": "Qatar Grand Prix",
+   "date": "2026-11-29",
+   "circuit": "Lusail",
+   "circuitKey": 150,
+   "pack": "./data/packs/2026_r22_qatar_race.json",
+   "meta": "./data/packs/2026_r22_qatar_meta.json",
+   "weather": "./data/packs/2026_r22_qatar_weather.json",
+   "scenery": "./data/lusail_scenery.json"
+  },
+  {
+   "id": "yas_marina_2025_race",
+   "year": 2025,
+   "round": 24,
+   "gp": "Abu Dhabi Grand Prix",
+   "date": "2025-12-07",
+   "circuit": "Yas Marina",
+   "circuitKey": 70,
+   "pack": "./data/yas_marina_2025_race.json",
+   "meta": "./data/drivers_meta_yas_2025.json",
+   "weather": "./data/weather_yas_2025.json",
+   "scenery": "./data/yas_marina_scenery.json"
+  },
+  {
+   "id": "silverstone_2024_race",
+   "year": 2024,
+   "round": 12,
+   "gp": "British Grand Prix",
+   "date": "2024-07-07",
+   "circuit": "Silverstone",
+   "circuitKey": 2,
+   "pack": "./data/silverstone_2024_race.json",
+   "meta": "./data/drivers_meta.json",
+   "weather": "./data/weather.json",
+   "scenery": "./data/silverstone_scenery.json"
+  }
+ ]
 }

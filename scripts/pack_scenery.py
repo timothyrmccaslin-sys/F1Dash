@@ -357,7 +357,7 @@ def main():
         if len(g) >= 2:
             tags = el.get("tags", {})
             raceways.append((tags, g))
-            if tags.get("name", "").strip().lower() in gp_names:
+            if tags.get("name", "").strip().lower() in gp_names or f"id:{el.get('id')}" in gp_names:  # id:<osm way> for unnamed GP loops
                 rpts += densify(g, 6.0)
     print("GP alignment points:", len(rpts))
     dst = densify([tuple(p) for p in outline] + [tuple(outline[0])], 6.0)
