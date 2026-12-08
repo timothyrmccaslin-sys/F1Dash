@@ -21,10 +21,10 @@ from PIL import Image
 
 UA = "F1Dash-scenery-packer/1.0 (+https://github.com/timothyrmccaslin-sys/F1Dash)"
 OVERPASS = [
-    "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
 ]
 TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +43,7 @@ def overpass(query, name):
         return json.loads(path.read_text())
     body = urllib.parse.urlencode({"data": query}).encode()
     last = None
-    for ep in OVERPASS:
+    for ep in [e for _ in range(3) for e in OVERPASS]:  # mirrors are flaky: three rounds
         try:
             raw = http(ep, body)
             data = json.loads(raw)  # only cache a real JSON answer
@@ -52,6 +52,7 @@ def overpass(query, name):
             return data
         except Exception as e:  # try the next mirror
             last = e
+            time.sleep(8)
     raise SystemExit(f"overpass failed: {last}")
 
 
@@ -359,9 +360,37 @@ def main():
             raceways.append((tags, g))
             if tags.get("name", "").strip().lower() in gp_names or f"id:{el.get('id')}" in gp_names:  # id:<osm way> for unnamed GP loops
                 rpts += densify(g, 6.0)
-    print("GP alignment points:", len(rpts))
     dst = densify([tuple(p) for p in outline] + [tuple(outline[0])], 6.0)
-    rec = align(rpts, dst)
+    if "auto" in gp_names:
+        # --gp-ways auto: try likely GP-layout way sets, keep the best-aligned one
+        lap = sum(math.dist(a, b) for a, b in zip(dst[:-1], dst[1:]))
+        def wlen(g):
+            return sum(math.dist(a, b) for a, b in zip(g[:-1], g[1:]))
+        skip = ("pit", "kart", "moto", "drag", "long lap", "rallycross", "oval", "skid")
+        main = [(t, g) for t, g in raceways if not any(k in t.get("name", "").lower() for k in skip)]
+        cands = [[g] for t, g in sorted(main, key=lambda tg: -wlen(tg[1])) if 0.5 * lap <= wlen(g) <= 1.25 * lap][:3]
+        cands.append([g for t, g in main])
+        names = {}
+        for t, g in main:
+            if t.get("name"):
+                names.setdefault(t["name"], []).append(g)
+        if names:
+            cands.append(max(names.values(), key=lambda gs: sum(map(wlen, gs))))
+        best = None
+        for gs in cands:
+            pts = [q for g in gs for q in densify(g, 6.0)]
+            if len(pts) < 20:
+                continue
+            r = align(pts, dst)
+            print(f"  auto candidate: {len(gs)} ways, {len(pts)} pts, rms={r[4]:.2f} m mirror={r[2]}")
+            if best is None or r[4] < best[4]:
+                best = r
+        if best is None:
+            raise SystemExit("no raceway geometry to align (street circuit?)")
+        rec = best
+    else:
+        print("GP alignment points:", len(rpts))
+        rec = align(rpts, dst)
     print(f"OSM->OpenF1 align: rms={rec[4]:.2f} m scale={rec[0]:.4f} mirror={rec[2]}")
     tf = make_tf(rec)
 

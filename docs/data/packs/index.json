@@ -29,6 +29,19 @@
    "scenery": "./data/lusail_scenery.json"
   },
   {
+   "id": "2026_r21_las_vegas_race",
+   "year": 2026,
+   "round": 21,
+   "gp": "Las Vegas Grand Prix",
+   "date": "2026-11-22",
+   "circuit": "Las Vegas",
+   "circuitKey": 152,
+   "pack": "./data/packs/2026_r21_las_vegas_race.json",
+   "meta": "./data/packs/2026_r21_las_vegas_meta.json",
+   "weather": "./data/packs/2026_r21_las_vegas_weather.json",
+   "scenery": "./data/las_vegas_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

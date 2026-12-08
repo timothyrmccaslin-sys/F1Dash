@@ -10,6 +10,10 @@ free for feature requests).
   `web/data/packs/index.json` (the single source of truth).
 - Playlist entries: 2026 R23 Abu Dhabi (session 11436), 2026 R22 Qatar (11428, v80), 2025 Abu Dhabi, 2024 British GP.
 
+- 2026 R21 Las Vegas (11420) (v81)
+
+**Next track:** R20 São Paulo (Interlagos, 11412)
+
 ## Next tracks (2026, reverse order)
 1. R22 Qatar: **done** (v80)
 2. R21 Las Vegas (circuitKey 152, session 11420), **next**
