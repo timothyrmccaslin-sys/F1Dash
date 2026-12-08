@@ -411,6 +411,7 @@ def main():
         en = datetime.fromtimestamp(st.timestamp() + float(L["lap_duration"]), tz=timezone.utc)
         ll = openf1(
             "location",
+            optional=True,  # some laps have no location data at all (2026 Monaco)
             session_key=args.session_key,
             driver_number=int(L["driver_number"]),
             **{
@@ -419,6 +420,9 @@ def main():
             },
         )
         pts = [(float(p["x"]), float(p["y"])) for p in ll if p.get("x") is not None and abs(p["x"]) + abs(p["y"]) > 1]
+        if len(pts) < 50:
+            print(f"  outline candidate #{L['driver_number']} lap {L['lap_number']}: no location data, skipped", flush=True)
+            continue
         g = max_gap(pts)
         print(f"  outline candidate #{L['driver_number']} lap {L['lap_number']}: {len(pts)} pts, max gap {g:.0f} raw", flush=True)
         if pick is None or g < pick[2]:

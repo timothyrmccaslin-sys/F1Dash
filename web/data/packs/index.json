@@ -172,6 +172,19 @@
    "scenery": "./data/spa_scenery.json"
   },
   {
+   "id": "2026_r09_silverstone_race",
+   "year": 2026,
+   "round": 9,
+   "gp": "British Grand Prix",
+   "date": "2026-07-05",
+   "circuit": "Silverstone",
+   "circuitKey": 2,
+   "pack": "./data/packs/2026_r09_silverstone_race.json",
+   "meta": "./data/packs/2026_r09_silverstone_meta.json",
+   "weather": "./data/packs/2026_r09_silverstone_weather.json",
+   "scenery": "./data/silverstone_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
