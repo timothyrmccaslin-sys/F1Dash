@@ -42,6 +42,19 @@
    "scenery": "./data/las_vegas_scenery.json"
   },
   {
+   "id": "2026_r20_sao_paulo_race",
+   "year": 2026,
+   "round": 20,
+   "gp": "S\u00e3o Paulo Grand Prix",
+   "date": "2026-11-08",
+   "circuit": "Interlagos",
+   "circuitKey": 14,
+   "pack": "./data/packs/2026_r20_sao_paulo_race.json",
+   "meta": "./data/packs/2026_r20_sao_paulo_meta.json",
+   "weather": "./data/packs/2026_r20_sao_paulo_weather.json",
+   "scenery": "./data/sao_paulo_scenery.json"
+  },
+  {
    "id": "2026_r19_mexico_city_race",
    "year": 2026,
    "round": 19,

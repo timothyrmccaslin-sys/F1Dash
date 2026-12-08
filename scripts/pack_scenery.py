@@ -83,6 +83,12 @@ def densify(pts, step):
 # --- alignment ----------------------------------------------------------
 def nn_dist(a, b):
     """For each row of a, distance to nearest row of b, and that index."""
+    try:
+        from scipy.spatial import cKDTree
+        d, i = cKDTree(np.asarray(b, float)).query(np.asarray(a, float))
+        return d, i
+    except ImportError:
+        pass
     best_d = np.full(len(a), np.inf)
     best_i = np.zeros(len(a), dtype=int)
     for s in range(0, len(b), 2048):
@@ -403,7 +409,23 @@ def main():
             if 0.92 < r[0] < 1.08 and (best is None or r[4] < best[4]):
                 best = r
         if best is None:
-            raise SystemExit("no raceway geometry to align (street circuit?)")
+            # street circuit: no usable raceway ways. Fit the outline onto the road network
+            # (outline -> nearest road is robust to all the extra streets), then invert.
+            roadk = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+                     "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "service", "raceway")
+            rp = [pt for el in osm["elements"] if el.get("tags", {}).get("highway") in roadk for pt in densify(geo(el), 8.0)]
+            rp += [pt for t, g in raceways for pt in densify(g, 8.0)]
+            if len(rp) < 200:
+                raise SystemExit("no raceway or road geometry to align")
+            inv = align(dst, rp, mirrors=(False,))
+            si, ri, _, ti, rmsi = inv
+            print(f"  street fallback: outline->roads rms={rmsi:.2f} m scale={si:.3f} ({len(rp)} road pts)")
+            if not (0.92 < si < 1.08):
+                raise SystemExit("street fallback scale out of range")
+            if rmsi > 8.0:
+                raise SystemExit("street fallback too loose (pass --gp-ways id:... for the GP raceway ways)")
+            r_ = ri.T
+            best = (1.0 / si, r_, False, -(1.0 / si) * (r_ @ ti), rmsi)
         rec = best
     else:
         print("GP alignment points:", len(rpts))

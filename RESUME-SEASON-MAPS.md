@@ -11,6 +11,11 @@ free for feature requests).
 - Playlist entries: 2026 R23 Abu Dhabi (session 11436), 2026 R22 Qatar (11428, v80), 2025 Abu Dhabi, 2024 British GP.
 
 - 2026 R21 Las Vegas (11420) (v81)
+- 2026 R19 Mexico City (11404) (v82), 2026 R18 United States/Austin (11396) (v83, scenery fix v84)
+- 2026 R20 São Paulo (11412) (v85). It was skipped at first because `--gp-ways auto` locked onto the
+  kart track and quarter-mile next to Interlagos (scale clamped at 0.90, 11 m RMS). Fixed by passing the
+  GP raceway ways by id (list in the commit; pruned to 4.41 m RMS, mirror False) and `--relief 5`:
+  Interlagos sits in a bowl and the 8x terrain exaggeration hid Curva do Sol and the main straight.
 
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
