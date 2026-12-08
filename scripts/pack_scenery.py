@@ -428,7 +428,7 @@ def main():
             r0 = (1.0 / si, r_, False, -(1.0 / si) * (r_ @ ti), rmsi)
         else:
             raise SystemExit("icp: seed ways not found")
-        skip = ("pit", "kart", "moto", "drag", "rallycross", "skid", "drift")
+        skip = ("pit", "kart", "motocross", "moto track", "drag", "rallycross", "skid", "drift")
         allp = np.asarray([pt for t, g in raceways if t.get("area") != "yes" and not any(k in t.get("name", "").lower() for k in skip)
                            for pt in densify(g, 4.0)], float)
         if roads_too:

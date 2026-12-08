@@ -1559,6 +1559,27 @@
    "layout": "today's Bugatti circuit (F1 raced the 4.4 km 1967 version)"
   },
   {
+   "id": "track_aintree",
+   "kind": "map",
+   "jolpica": "aintree",
+   "name": "Aintree",
+   "place": "Liverpool",
+   "country": "UK",
+   "gp": "British Grand Prix",
+   "first": 1955,
+   "last": 1962,
+   "seasons": 5,
+   "slug": "aintree",
+   "circuitKey": null,
+   "track": "./data/tracks/aintree_track.json",
+   "scenery": "./data/aintree_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.26,
+   "lapM": 2448,
+   "layout": "today's 2.4 km club circuit (F1 raced the 4.8 km Grand National course)"
+  },
+  {
    "id": "track_sebring",
    "kind": "map",
    "jolpica": "sebring",
