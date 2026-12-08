@@ -13,7 +13,7 @@ where the cars are drawn.
   python3 scripts/pack_scenery.py --pack web/data/silverstone_2024_race.json \
       --bbox 52.050,-1.045,52.092,-0.985 --out web/data/silverstone_scenery.json
 """
-import argparse, io, json, math, time, urllib.parse, urllib.request
+import argparse, os, io, json, math, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -406,18 +406,34 @@ def main():
             raise SystemExit("--streets fit rejected (scale or inlier rms out of range)")
         rt = ri.T
         rec = (1.0 / si, rt, False, -(1.0 / si) * (rt @ ti), rms_all)
-    elif args.gp_ways.startswith("icp:"):
+    elif args.gp_ways.startswith(("icp:", "icproads:")):
         # --gp-ways icp:id:1,id:2,...: seed the fit with those raceway ways, then refine with a reverse trimmed ICP
         # (every outline point -> nearest raceway point of the whole circuit). Robust to layout variants, chicane
         # bypasses and long ways that only partly follow the GP loop. rms reported = outline->raceway over matched points.
-        seed = set(x.strip() for x in args.gp_ways[4:].split(",") if x.strip())
+        roads_too = args.gp_ways.startswith("icproads:")  # circuits partly on public roads (OSM raceway incomplete)
+        seed = set(x.strip() for x in args.gp_ways.split(":", 1)[1].split(",") if x.strip())
         sp = [pt for el in race["elements"] if f"id:{el.get('id')}" in seed for pt in densify(geo(el), 6.0)]
-        if len(sp) < 20:
+        tfseed = [x for x in seed if x.startswith("tf=")]
+        if tfseed:  # explicit seed transform "tf=scale,deg,tx,ty" (OSM local -> outline), e.g. from a brute-force search
+            sc0, dg0, tx0, ty0 = map(float, tfseed[0][3:].split(";"))
+            a0 = math.radians(dg0)
+            r0 = (sc0, np.array([[math.cos(a0), -math.sin(a0)], [math.sin(a0), math.cos(a0)]]), False, np.array([tx0, ty0]), float("nan"))
+        elif len(sp) >= 20:
+            r0 = align(sp, dst, mirrors=(False,))
+        elif roads_too:  # no seed ways: outline -> every road and raceway, inverted (as the street fallback)
+            rp = [pt for el in osm["elements"] if el.get("tags", {}).get("highway") for pt in densify(geo(el), 8.0)]
+            rp += [pt for t, g in raceways for pt in densify(g, 8.0)]
+            si, ri, _, ti, rmsi = align(dst, rp, mirrors=(False,))
+            r_ = ri.T
+            r0 = (1.0 / si, r_, False, -(1.0 / si) * (r_ @ ti), rmsi)
+        else:
             raise SystemExit("icp: seed ways not found")
-        r0 = align(sp, dst, mirrors=(False,))
         skip = ("pit", "kart", "moto", "drag", "rallycross", "skid", "drift")
         allp = np.asarray([pt for t, g in raceways if t.get("area") != "yes" and not any(k in t.get("name", "").lower() for k in skip)
                            for pt in densify(g, 4.0)], float)
+        if roads_too:
+            allp = np.concatenate([allp, np.asarray([pt for el in osm["elements"] if el.get("tags", {}).get("highway")
+                                                     for pt in densify(geo(el), 4.0)], float)])
         dd = np.asarray(dst, float)
         sc_, R_, t_ = r0[0], r0[1], r0[3]
         for T in (40, 25, 15, 10, 8, 6, 6, 6, 6):
@@ -431,7 +447,17 @@ def main():
         rms_in = float(np.sqrt((d[m] ** 2).mean()))
         print(f"  icp fit: seed rms={r0[4]:.2f} m; outline matched (<8 m) {100 * m.mean():.0f}%, "
               f"matched rms={rms_in:.2f} m, median={float(np.median(d)):.2f} m scale={sc_:.4f}")
-        if m.mean() < 0.85 or not (0.92 < sc_ < 1.08):
+        if os.environ.get("ICP_PNG"):
+            from PIL import ImageDraw
+            cur = (sc_ * (R_ @ allp.T)).T + t_
+            c0 = dd.min(0) - 150; c1 = dd.max(0) + 150; k = 1400 / max(c1 - c0)
+            im = Image.new("RGB", (1400, 1400), "white"); dr = ImageDraw.Draw(im)
+            for qp in cur[::2]:
+                if (c0 <= qp).all() and (qp <= c1).all(): dr.point(((qp[0] - c0[0]) * k, 1400 - (qp[1] - c0[1]) * k), fill=(150, 150, 150))
+            for i, qp in enumerate(dd):
+                dr.point(((qp[0] - c0[0]) * k, 1400 - (qp[1] - c0[1]) * k), fill=(0, 160, 0) if m[i] else (255, 0, 0))
+            im.save(os.environ["ICP_PNG"])
+        if m.mean() < (0.6 if roads_too else 0.85) or not (0.92 < sc_ < 1.08):
             raise SystemExit("icp fit rejected (coverage or scale out of range)")
         rec = (sc_, R_, False, t_, rms_in)
     elif "auto" in gp_names:
