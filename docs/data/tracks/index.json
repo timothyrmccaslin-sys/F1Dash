@@ -1435,6 +1435,26 @@
    "alignRmsM": 1.32,
    "lapM": 3891,
    "layout": "today's layout (3.9 km; F1 raced a 3.3 km version)"
+  },
+  {
+   "id": "track_watkins_glen",
+   "kind": "map",
+   "jolpica": "watkins_glen",
+   "name": "Watkins Glen",
+   "place": "New York State",
+   "country": "USA",
+   "gp": "United States Grand Prix",
+   "first": 1961,
+   "last": 1980,
+   "seasons": 20,
+   "slug": "watkins_glen",
+   "circuitKey": null,
+   "track": "./data/tracks/watkins_glen_track.json",
+   "scenery": "./data/watkins_glen_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.25,
+   "lapM": 5426
   }
  ]
 }
