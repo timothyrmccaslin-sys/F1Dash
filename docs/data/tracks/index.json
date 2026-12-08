@@ -1129,6 +1129,26 @@
    "lapM": 4564
   },
   {
+   "id": "track_buddh",
+   "kind": "map",
+   "jolpica": "buddh",
+   "name": "Buddh International Circuit",
+   "place": "Uttar Pradesh",
+   "country": "India",
+   "gp": "Indian Grand Prix",
+   "first": 2011,
+   "last": 2013,
+   "seasons": 3,
+   "slug": "buddh",
+   "circuitKey": null,
+   "track": "./data/tracks/buddh_track.json",
+   "scenery": "./data/buddh_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.24,
+   "lapM": 5113
+  },
+  {
    "id": "track_yeongam",
    "kind": "map",
    "jolpica": "yeongam",

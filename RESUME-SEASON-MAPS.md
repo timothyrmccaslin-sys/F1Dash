@@ -148,5 +148,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - mugello (last F1 2020): OSM raceway loop 5226 m (no MultiViewer key, no turn numbers), scenery fit 1.17 m (same OSM frame), relief 1.5 (v114)
 - hockenheimring (last F1 2019; post-2002 short layout, not the old forest loop): MultiViewer 34/2019, 17 turns, scenery 1.54 m (icp, 97% matched) (v115)
 - yeongam (Korean International Circuit, last F1 2013): OSM raceway loop 5589 m (target 5615), no turn numbers, scenery 1.27 m; loop finder now skips karting/rally/pit/narrow ways and dedupes shared stretches (v116)
+- buddh (last F1 2013): OSM loop 5121 m (target 5125), no turn numbers, scenery 1.24 m (v117)
 <!-- /track-only -->
 - Skipped:
