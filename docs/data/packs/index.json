@@ -159,6 +159,19 @@
    "scenery": "./data/zandvoort_scenery.json"
   },
   {
+   "id": "2026_r11_hungaroring_race",
+   "year": 2026,
+   "round": 11,
+   "gp": "Hungarian Grand Prix",
+   "date": "2026-07-26",
+   "circuit": "Hungaroring",
+   "circuitKey": 4,
+   "pack": "./data/packs/2026_r11_hungaroring_race.json",
+   "meta": "./data/packs/2026_r11_hungaroring_meta.json",
+   "weather": "./data/packs/2026_r11_hungaroring_weather.json",
+   "scenery": "./data/hungaroring_scenery.json"
+  },
+  {
    "id": "2026_r10_spa_race",
    "year": 2026,
    "round": 10,
