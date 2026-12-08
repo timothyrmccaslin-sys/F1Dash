@@ -33,6 +33,7 @@ free for feature requests).
 - Race packs for the remaining rounds are pre-built in the background by
   /workspace/F1Dash-season-notes/pack_queue.sh (log /tmp/packq.log); then run build_track.py with `--skip-pack`.
 - 2026 R13 Italian GP / Monza (11361). Auto pick failed (banking, Junior and Pirelli loops); GP raceway ways by id (monza_gpways.txt in notes), 3.31 m RMS, `--relief 6`, 11 MultiViewer turns. (v90)
+- 2026 R12 Dutch GP / Zandvoort (11353). Auto raceway pick, 4.67 m RMS, default terrain, 14 MultiViewer turns. (v)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.

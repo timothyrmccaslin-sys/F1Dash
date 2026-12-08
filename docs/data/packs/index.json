@@ -146,6 +146,19 @@
    "scenery": "./data/monza_scenery.json"
   },
   {
+   "id": "2026_r12_zandvoort_race",
+   "year": 2026,
+   "round": 12,
+   "gp": "Dutch Grand Prix",
+   "date": "2026-08-23",
+   "circuit": "Zandvoort",
+   "circuitKey": 55,
+   "pack": "./data/packs/2026_r12_zandvoort_race.json",
+   "meta": "./data/packs/2026_r12_zandvoort_meta.json",
+   "weather": "./data/packs/2026_r12_zandvoort_weather.json",
+   "scenery": "./data/zandvoort_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
