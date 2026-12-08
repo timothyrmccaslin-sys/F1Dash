@@ -1557,6 +1557,27 @@
    "alignRmsM": 1.27,
    "lapM": 4180,
    "layout": "today's Bugatti circuit (F1 raced the 4.4 km 1967 version)"
+  },
+  {
+   "id": "track_sebring",
+   "kind": "map",
+   "jolpica": "sebring",
+   "name": "Sebring International Raceway",
+   "place": "Florida",
+   "country": "USA",
+   "gp": "United States Grand Prix",
+   "first": 1959,
+   "last": 1959,
+   "seasons": 1,
+   "slug": "sebring",
+   "circuitKey": null,
+   "track": "./data/tracks/sebring_track.json",
+   "scenery": "./data/sebring_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.28,
+   "lapM": 5850,
+   "layout": "today's 6.0 km course (F1 raced the 8.4 km 1959 airfield course)"
   }
  ]
 }

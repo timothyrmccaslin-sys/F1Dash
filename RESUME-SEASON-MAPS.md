@@ -168,6 +168,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - tremblant (last F1 1970): OSM loop 4283 m (target 4265), no turn numbers, scenery 1.30 m (v134)
 - lemans (Bugatti, F1 1967): OSM loop 4184 m = today's Bugatti circuit (F1 1967 4422 m), layout note, scenery 1.27 m (v135)
 - charade (last F1 1972): OSM closed way 3935 m = today's 4 km circuit (F1 used an 8 km road loop), layout note, relief 1.5, scenery 1.35 m; a slope still clips one corner at the bottom of the default view (v136)
+- sebring (F1 1959): OSM loop 5857 m = today's course (F1 1959 airfield course 8.4 km), layout note, scenery 1.28 m (v137)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
