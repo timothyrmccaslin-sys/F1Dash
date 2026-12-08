@@ -1127,6 +1127,26 @@
    "source": "MultiViewer circuit 34 outline",
    "alignRmsM": 1.54,
    "lapM": 4564
+  },
+  {
+   "id": "track_yeongam",
+   "kind": "map",
+   "jolpica": "yeongam",
+   "name": "Korean International Circuit",
+   "place": "Yeongam County",
+   "country": "Korea",
+   "gp": "Korean Grand Prix",
+   "first": 2010,
+   "last": 2013,
+   "seasons": 4,
+   "slug": "yeongam",
+   "circuitKey": null,
+   "track": "./data/tracks/yeongam_track.json",
+   "scenery": "./data/yeongam_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.27,
+   "lapM": 5578
   }
  ]
 }

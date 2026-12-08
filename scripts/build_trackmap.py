@@ -21,7 +21,17 @@ import tracks_index as TI  # noqa: E402
 from pack_session import resample_closed, normals, cumlen  # noqa: E402
 
 UA = "F1Dash-trackmap/1.0 (+https://github.com/timothyrmccaslin-sys/F1Dash)"
-SKIP = re.compile(r"pit|box|kart|paddock|service|lane|stand|access|parking|drift|skid|test|track day|offroad|motocross", re.I)
+SKIP = re.compile(r"pit|box|kart|cart|rally|paddock|service|lane|stand|access|parking|drift|skid|test|track day|offroad|motocross|dirt|oval", re.I)
+
+
+def skip_way(t):
+    """Raceway ways that are not part of a GP layout: pit lanes, karting, rally/dirt, areas, narrow service roads."""
+    if SKIP.search(t.get("name", "") + " " + t.get("service", "") + " " + t.get("raceway", "")):
+        return True
+    if t.get("area") == "yes" or t.get("sport") in ("karting", "motocross", "rc_car") or t.get("surface") in ("dirt", "gravel", "unpaved", "ground", "grass", "sand"):
+        return True
+    m = re.match(r"\s*([\d.]+)", t.get("width", ""))
+    return bool(m and float(m.group(1)) < 6)
 
 
 def get_json(url):
@@ -66,7 +76,7 @@ def osm_outline(bbox, slug, target_m, ids=None):
         if want is not None:
             if f"id:{el['id']}" not in want:
                 continue
-        elif SKIP.search(t.get("name", "") + " " + t.get("service", "")) or t.get("area") == "yes":
+        elif skip_way(t):
             continue
         if len(el.get("nodes", [])) >= 2 and len(el.get("geometry", [])) == len(el["nodes"]):
             ways.append(el)
@@ -88,9 +98,14 @@ def osm_outline(bbox, slug, target_m, ids=None):
             G.add_edge(nodes[a], nodes[b], seg=seg, L=L, way=el["id"])
     # parallel edges -> split with a midpoint node so simple_cycles on a Graph sees them
     H = nx.Graph()
+    seen = set()
     for u, v, d in G.edges(data=True):
         if u == v:
             continue
+        key = tuple(d["seg"]) if d["seg"][0] <= d["seg"][-1] else tuple(d["seg"][::-1])
+        if key in seen:  # two ways sharing the same stretch (GP + national layout): one edge
+            continue
+        seen.add(key)
         if H.has_edge(u, v):
             mid = ("m", u, v, len(H))
             seg = d["seg"]
