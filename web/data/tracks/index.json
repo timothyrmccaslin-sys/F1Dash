@@ -1395,6 +1395,27 @@
    "layout": "today's layout (F1 raced the 1992 version)"
   },
   {
+   "id": "track_detroit",
+   "kind": "map",
+   "jolpica": "detroit",
+   "name": "Detroit Street Circuit",
+   "place": "Detroit",
+   "country": "USA",
+   "gp": "Detroit Grand Prix",
+   "first": 1982,
+   "last": 1988,
+   "seasons": 7,
+   "slug": "detroit",
+   "circuitKey": null,
+   "track": "./data/tracks/detroit_track.json",
+   "scenery": "./data/detroit_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.3,
+   "lapM": 2669,
+   "layout": "today's downtown Detroit Grand Prix course (F1 raced 1982–88 on a 4 km layout around the Renaissance Center)"
+  },
+  {
    "id": "track_brands_hatch",
    "kind": "map",
    "jolpica": "brands_hatch",

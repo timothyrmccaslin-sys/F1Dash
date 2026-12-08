@@ -176,11 +176,11 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Adelaide (map only): today's 3.26 km Adelaide 500 layout from the OSM circuit relation 3121459 (F1 raced the 3.78 km layout, noted under the map), no turn numbers. (v142)
 - - Long Beach (map only): today's 3.25 km Grand Prix of Long Beach course from the OSM route relation 18052024 (F1's 1976-83 layouts differed, noted under the map), no turn numbers. (v143)
 - - AVUS (map only): the 1959 8.3 km lap stitched from OSM (scripts/avus_lap.json, via build_trackmap --outline-latlon): north curve = the 'AVUS Nordkurve' service ring on the old banking site, both A115 carriageways, south hairpin just north of the Hüttenweg exit as a straight crossover (8.19 km); no turn numbers. build_trackmap road_route now respects one-way streets and '>' jump waypoints. (v144)
+- - Detroit (map only): today's 2.68 km downtown Detroit Grand Prix course from the OSM circuit relation 17665938 (F1 raced 1982-88 on a different ~4 km Renaissance Center layout, noted under the map), no turn numbers. (v145)
 <!-- /track-only -->
 - Skipped:
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
   - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
-  - detroit (1982-88 street circuit): no OSM raceway; today's Belle Isle/downtown courses are different layouts.
   - dallas (Fair Park 1984): temporary street circuit, no OSM raceway.
   - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
   - nivelles (1972-74): demolished.
