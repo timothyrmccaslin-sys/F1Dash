@@ -27,6 +27,11 @@ free for feature requests).
   İstiqlaliyyət, Zərifə Əliyeva, ... see /workspace/F1Dash-season-notes/baku_streets.txt) then `--relief 6 --smooth 3`.
   4.83 m RMS (2.93 m inlier). The --streets fit is now staged: named streets at scale 1, then all roads, then scale.
   Pick the names by fitting once and listing the roads within 15 m of the outline.
+- 2026 R14 Spanish GP / Madring (11369) (v89). Auto raceway pick worked (3.78 m). `--relief 8 --smooth 3`.
+  The track runs past/under the IFEMA halls: pack_scenery now drops buildings within `--clear` (default 8 m)
+  of the racing line. No turn numbers: MultiViewer has no Madring map yet (404).
+- Race packs for the remaining rounds are pre-built in the background by
+  /workspace/F1Dash-season-notes/pack_queue.sh (log /tmp/packq.log); then run build_track.py with `--skip-pack`.
 
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)

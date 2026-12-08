@@ -334,6 +334,8 @@ def main():
     ap.add_argument("--smooth", type=int, default=2, help="terrain smoothing passes (more for flat circuits)")
     ap.add_argument("--streets", default="", help="street circuits: comma-separated OSM street names the race runs on; "
                     "fits the outline onto those roads (trimmed ICP) instead of raceway ways")
+    ap.add_argument("--clear", type=float, default=8.0, help="drop buildings within this many metres of the "
+                    "racing line (the track runs under/through halls at e.g. Madring; they would hide it)")
     ap.add_argument("--tag", default="", help="cache-file prefix for this circuit (keeps circuits' caches apart)")
     ap.add_argument("--gp-ways", default="Abbey,Farm Curve,Village,The Loop,Aintree,Wellington Straight,"
                     "Brooklands,Luffield,Woodcote,Copse,Maggotts,Becketts,Chapel Curve,Hangar Straight,"
@@ -476,6 +478,11 @@ def main():
         return ((a[:, 0] > x0) & (a[:, 0] < x1) & (a[:, 1] > y0) & (a[:, 1] < y1)).any()
 
     buildings, roads, water, woods, grass, circuits = [], [], [], [], [], []
+    from matplotlib.path import Path as Path_
+    from scipy.spatial import cKDTree
+    track_pts = np.asarray(dst, float)
+    track_kd = cKDTree(track_pts)
+    cleared = 0
     road_class = {
         "motorway": 4, "trunk": 4, "primary": 4, "trunk_link": 3, "secondary": 3, "tertiary": 3,
         "tertiary_link": 2, "unclassified": 2, "residential": 2, "service": 1, "track": 0,
@@ -493,6 +500,12 @@ def main():
             ar = poly_area(pts)
             if ar < 25:
                 continue
+            if args.clear > 0:
+                bd = np.asarray(densify([tuple(p) for p in pts] + [tuple(pts[0])], 3.0), float)
+                inside_any = Path_(np.asarray(pts)).contains_points(track_pts).any()
+                if inside_any or float(track_kd.query(bd)[0].min()) < args.clear:
+                    cleared += 1
+                    continue
             buildings.append({"p": q(simplify(pts, 0.8)), "h": round(building_height(t, ar), 1)})
         elif t.get("highway") in road_class:
             roads.append({"p": q(simplify(pts, 1.5)), "k": road_class[t["highway"]]})
@@ -596,6 +609,7 @@ def main():
         "grass": grass,
     }
     Path(args.out).write_text(json.dumps(out, separators=(",", ":")))
+    print(f"cleared {cleared} buildings within {args.clear} m of the track")
     print(f"wrote {args.out}: {Path(args.out).stat().st_size/1024:.0f} KB  "
           f"bld={len(buildings)} roads={len(roads)} circuits={len(circuits)} "
           f"contours={len(contours)} water={len(water)} woods={len(woods)} grass={len(grass)}")

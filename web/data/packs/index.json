@@ -120,6 +120,19 @@
    "scenery": "./data/baku_scenery.json"
   },
   {
+   "id": "2026_r14_madring_race",
+   "year": 2026,
+   "round": 14,
+   "gp": "Spanish Grand Prix",
+   "date": "2026-09-13",
+   "circuit": "Madring",
+   "circuitKey": 153,
+   "pack": "./data/packs/2026_r14_madring_race.json",
+   "meta": "./data/packs/2026_r14_madring_meta.json",
+   "weather": "./data/packs/2026_r14_madring_weather.json",
+   "scenery": "./data/madring_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
