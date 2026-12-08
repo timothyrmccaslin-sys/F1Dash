@@ -224,6 +224,19 @@
    "scenery": "./data/montreal_scenery.json"
   },
   {
+   "id": "2026_r04_miami_race",
+   "year": 2026,
+   "round": 4,
+   "gp": "Miami Grand Prix",
+   "date": "2026-05-03",
+   "circuit": "Miami",
+   "circuitKey": 151,
+   "pack": "./data/packs/2026_r04_miami_race.json",
+   "meta": "./data/packs/2026_r04_miami_meta.json",
+   "weather": "./data/packs/2026_r04_miami_weather.json",
+   "scenery": "./data/miami_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

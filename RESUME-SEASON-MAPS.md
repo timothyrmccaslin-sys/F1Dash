@@ -44,6 +44,7 @@ free for feature requests).
 - 2026 R8 Austrian GP / Red Bull Ring (11315). Auto pick failed (68 m at scale 0.90, MotoGP/kart ways); explicit GP ways in F1Dash-season-notes/red_bull_ring_gpways.txt give 4.14 m, mirror False. --relief 6. 10 MultiViewer turns. (v94)
 - 2026 R7 Barcelona GP / Catalunya (11307). Auto pick pruned to 5.45 m; the single main GP way id:831804327 alone gives 4.20 m, mirror False (--gp-ways id:831804327 --rebuild-scenery). --relief 6. 14 MultiViewer turns. (v95)
 - 2026 R5 Canadian GP / Montreal (11291). Auto raceway pick, 4.02 m RMS, mirror False, --relief 4. 14 MultiViewer turns. Overpass main mirrors were down; lz4.overpass-api.de added first in pack_scenery. (v96)
+- 2026 R4 Miami GP (11280). Auto raceway pick pruned to 9 ways, 3.76 m RMS, mirror False, --relief 4. 19 MultiViewer turns. (v97)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
