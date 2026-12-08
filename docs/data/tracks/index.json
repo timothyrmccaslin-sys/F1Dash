@@ -1475,6 +1475,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.39,
    "lapM": 4002
+  },
+  {
+   "id": "track_mosport",
+   "kind": "map",
+   "jolpica": "mosport",
+   "name": "Mosport International Raceway",
+   "place": "Ontario",
+   "country": "Canada",
+   "gp": "Canadian Grand Prix",
+   "first": 1967,
+   "last": 1977,
+   "seasons": 8,
+   "slug": "mosport",
+   "circuitKey": null,
+   "track": "./data/tracks/mosport_track.json",
+   "scenery": "./data/mosport_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.25,
+   "lapM": 3928
   }
  ]
 }

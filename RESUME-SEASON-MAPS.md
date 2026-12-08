@@ -164,6 +164,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - jarama (last F1 1981): OSM loop 3895 m = today's layout (F1 3312 m), tol 0.2, layout note, scenery 1.32 m; fixed loop assembly for split parallel edges (v130)
 - watkins_glen (last F1 1980): OSM long course with the Boot 5431 m (target 5435), no turn numbers, scenery 1.25 m (v131)
 - anderstorp (Scandinavian Raceway, last F1 1978): OSM loop 4004 m (target 4031), no turn numbers, scenery 1.39 m (v132)
+- mosport (Canadian Tire Motorsport Park, last F1 1977): OSM loop 3931 m (target 3957), no turn numbers, scenery 1.25 m (v133)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
@@ -174,3 +175,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - dallas (Fair Park 1984): temporary street circuit, no OSM raceway.
   - long_beach (1976-83): street circuit; today's IndyCar Long Beach course is a different layout, no OSM raceway for the F1 one.
   - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
+  - montjuic (1969-75): park street circuit on public roads, no OSM raceway.
+  - nivelles (1972-74): demolished.
+  - charade (1965-72): F1 used an 8 km public-road loop; today's circuit is only a 4 km fragment.
