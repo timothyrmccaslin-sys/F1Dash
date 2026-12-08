@@ -42,6 +42,19 @@
    "scenery": "./data/las_vegas_scenery.json"
   },
   {
+   "id": "2026_r19_mexico_city_race",
+   "year": 2026,
+   "round": 19,
+   "gp": "Mexico City Grand Prix",
+   "date": "2026-11-01",
+   "circuit": "Mexico City",
+   "circuitKey": 65,
+   "pack": "./data/packs/2026_r19_mexico_city_race.json",
+   "meta": "./data/packs/2026_r19_mexico_city_meta.json",
+   "weather": "./data/packs/2026_r19_mexico_city_weather.json",
+   "scenery": "./data/mexico_city_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

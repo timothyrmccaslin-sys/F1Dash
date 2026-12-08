@@ -68,7 +68,7 @@ def main():
         scen_rel = f"./data/{a.slug}_scenery.json"
         dlon = a.span / max(0.2, math.cos(math.radians(a.lat)))
         bbox = f"{a.lat - a.span:.4f},{a.lon - dlon:.4f},{a.lat + a.span:.4f},{a.lon + dlon:.4f}"
-        run(["python3", "scripts/pack_scenery.py", "--pack", str(pack), "--bbox", bbox, "--tag", f"{a.slug}_",
+        run(["python3", "scripts/pack_scenery.py", "--pack", str(pack), f"--bbox={bbox}", "--tag", f"{a.slug}_",
              "--gp-ways", a.gp_ways, "--out", str(WEB / scen_rel[2:])], log)
     if not have:
         run(["node", "scripts/slim_circuit.mjs", str(a.circuit_key), str(pack), a.circuit, scen_rel, "--merge", str(reg_path)], log)

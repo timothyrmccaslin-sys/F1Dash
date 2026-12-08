@@ -12,7 +12,6 @@ free for feature requests).
 
 - 2026 R21 Las Vegas (11420) (v81)
 
-**Next track:** R20 São Paulo (Interlagos, 11412)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
