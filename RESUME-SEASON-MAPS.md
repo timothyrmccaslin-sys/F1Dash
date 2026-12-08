@@ -51,6 +51,7 @@ free for feature requests).
 - 2026 R6 Monaco GP (11299). OpenF1 location stops after ~5 laps, so --synth-loc: cars move along the outline from lap timing (smooth, but no pit-lane or exact positions after lap 5). --streets (F1Dash-season-notes/monaco_streets.txt) 2.87 m RMS, mirror False, --relief 6. 19 MultiViewer turns. trackview: marker width ignores cross-slope. (v101)
 - 2026 R11 Hungarian GP (11342). --synth-loc pack (OpenF1 positions only every ~3.5 s for most of the race; cars placed from lap timing). Auto raceway pick 4.25 m RMS, mirror False, --relief 6. 16 MultiViewer turns. (v102)
 - 2025 R4 Bahrain GP / Sakhir (10014), missing from 2026 (Bahrain 2026 was cancelled). Auto raceway pick pruned to 4 ways, 4.27 m RMS, mirror False, --relief 4. 15 MultiViewer turns. (v105)
+- 2025 R5 Saudi Arabian GP / Jeddah (10022), missing from 2026 (Saudi 2026 was cancelled). Explicit GP ways (F1Dash-season-notes/jeddah_gpways.txt) give 4.05 m, mirror False (auto pick was 5.76 m); --relief 4. 27 MultiViewer turns. Headshots now matched by driver name, not number (2025 #1 Verstappen no longer shows 2026 #1 Norris); Sakhir meta regenerated. (v106)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
@@ -114,3 +115,13 @@ OpenF1 public REST returns 401 during any live session, so don't pack during a r
   screen is the queue's current one, so Live, auto-switch-to-live and the off-air loop are unchanged.
 - Media Session not added: music.js already owns navigator.mediaSession.
 - Test drive: /workspace/F1Dash-season-notes/player-shot.mjs <ipad|phone> <outprefix> (server on :8798 serving web/).
+
+## Historical circuits missing from 2026 (request: add tracks not in the 2026 playlist)
+Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. Circuits in the 2026 playlist: keys
+2,4,7,9,10,12,14,15,19,22,23,39,46,49,55,61,65,70,144,150,151,152,153. Missing: Sakhir (63), Jeddah (149), Imola (6).
+2026 Bahrain (11261) and Saudi (11269) are is_cancelled. Each is built from its most recent race, `--year 2025`:
+- 2025 R4 Bahrain GP (10014) done (v105). Playlist rows are grouped under "<year> season" headings (v104).
+- 2025 R5 Saudi Arabian GP: `python3 scripts/build_track.py --year 2025 --session-key 10022 --round 5 --gp "Saudi Arabian Grand Prix" --date 2025-04-20 --circuit-key 149 --circuit "Jeddah" --slug jeddah --lat 21.6319 --lon 39.1044 --tum-name none`
+- 2025 R7 Emilia Romagna GP: `python3 scripts/build_track.py --year 2025 --session-key 9987 --round 7 --gp "Emilia Romagna Grand Prix" --date 2025-05-18 --circuit-key 6 --circuit "Imola" --slug imola --lat 44.3439 --lon 11.7167 --tum-name none`
+- Older than 2023 (Portimao, Paul Ricard, Istanbul, Sochi, Hockenheim ...) has no OpenF1 location data: not buildable.
+- Ship: `YEAR=2025 ship.sh <stem> <slug> <shot> <name> "<note>" "<msg>"`.

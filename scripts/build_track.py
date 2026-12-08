@@ -24,6 +24,19 @@ def run(cmd, log):
         sys.exit(f"step failed ({r.returncode}): see {log}")
 
 
+def reuse_current_photos(m):
+    """Reuse the shipped current-season headshots, matched by driver NAME (numbers change between seasons:
+    2025's #1 Verstappen must not get 2026's #1 Norris). No match -> no photo (initials)."""
+    ref = json.loads((WEB / "data/packs/2026_r23_abu_dhabi_meta.json").read_text())["drivers"]
+    by_name = {f"{d.get('first','')} {d.get('last','')}".strip().lower(): d["photo"] for d in ref.values() if d.get("photo")}
+    for n, d in m.get("drivers", {}).items():
+        ph = by_name.get(f"{d.get('first','')} {d.get('last','')}".strip().lower())
+        if ph:
+            d["photo"] = ph
+        else:
+            d.pop("photo", None)
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--gp", "--date", "--circuit", "--slug"):
@@ -53,13 +66,8 @@ def main():
     # pack_drivers writes img/drivers/<n>.webp: keep the shipped current-season headshots instead
     subprocess.run(["git", "checkout", "--", "web/img/drivers"], cwd=ROOT)
     subprocess.run(["git", "clean", "-fq", "--", "web/img/drivers"], cwd=ROOT)
-    ref = json.loads((WEB / "data/packs/2026_r23_abu_dhabi_meta.json").read_text())["drivers"]
     m = json.loads(meta.read_text())
-    for n, d in m.get("drivers", {}).items():
-        if ref.get(n, {}).get("photo"):
-            d["photo"] = ref[n]["photo"]
-        else:
-            d.pop("photo", None)
+    reuse_current_photos(m)
     meta.write_text(json.dumps(m, separators=(",", ":")))
     run(["python3", "scripts/pack_weather.py", "--session-key", str(a.session_key), "--pack", str(pack), "--out", str(weather)], log)
 

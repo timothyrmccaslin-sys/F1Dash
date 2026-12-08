@@ -315,6 +315,32 @@
    "scenery": "./data/yas_marina_scenery.json"
   },
   {
+   "id": "2025_r07_imola_race",
+   "year": 2025,
+   "round": 7,
+   "gp": "Emilia Romagna Grand Prix",
+   "date": "2025-05-18",
+   "circuit": "Imola",
+   "circuitKey": 6,
+   "pack": "./data/packs/2025_r07_imola_race.json",
+   "meta": "./data/packs/2025_r07_imola_meta.json",
+   "weather": "./data/packs/2025_r07_imola_weather.json",
+   "scenery": "./data/imola_scenery.json"
+  },
+  {
+   "id": "2025_r05_jeddah_race",
+   "year": 2025,
+   "round": 5,
+   "gp": "Saudi Arabian Grand Prix",
+   "date": "2025-04-20",
+   "circuit": "Jeddah",
+   "circuitKey": 149,
+   "pack": "./data/packs/2025_r05_jeddah_race.json",
+   "meta": "./data/packs/2025_r05_jeddah_meta.json",
+   "weather": "./data/packs/2025_r05_jeddah_weather.json",
+   "scenery": "./data/jeddah_scenery.json"
+  },
+  {
    "id": "2025_r04_sakhir_race",
    "year": 2025,
    "round": 4,
