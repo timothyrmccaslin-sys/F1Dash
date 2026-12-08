@@ -1287,6 +1287,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.22,
    "lapM": 4347
+  },
+  {
+   "id": "track_okayama",
+   "kind": "map",
+   "jolpica": "okayama",
+   "name": "Okayama International Circuit",
+   "place": "Okayama",
+   "country": "Japan",
+   "gp": "Pacific Grand Prix",
+   "first": 1994,
+   "last": 1995,
+   "seasons": 2,
+   "slug": "okayama",
+   "circuitKey": null,
+   "track": "./data/tracks/okayama_track.json",
+   "scenery": "./data/okayama_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.24,
+   "lapM": 3680
   }
  ]
 }

@@ -155,6 +155,8 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - galvez (Buenos Aires, last F1 1998): OSM loop 4258 m matching the 1995-98 No. 6 length (4259); UNVERIFIED that this combination of the many OSM variants is exactly No. 6; no turn numbers, scenery 1.37 m (v121)
 - jerez (last F1 1997): OSM loop 4418 m (target 4428), no turn numbers, scenery 1.37 m (v122)
 - estoril (last F1 1996): OSM loop 4353 m (target 4360, the 1994-96 layout), no turn numbers, scenery 1.22 m (v123)
+- okayama (TI Aida, last F1 1995): OSM loop 3684 m (target 3703), no turn numbers, scenery 1.24 m (v124)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
+  - adelaide (1985-95 street circuit): no OSM raceway; today's Adelaide 500 street layout is shorter than the F1 one.
