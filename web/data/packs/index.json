@@ -133,6 +133,19 @@
    "scenery": "./data/madring_scenery.json"
   },
   {
+   "id": "2026_r13_monza_race",
+   "year": 2026,
+   "round": 13,
+   "gp": "Italian Grand Prix",
+   "date": "2026-09-06",
+   "circuit": "Monza",
+   "circuitKey": 39,
+   "pack": "./data/packs/2026_r13_monza_race.json",
+   "meta": "./data/packs/2026_r13_monza_meta.json",
+   "weather": "./data/packs/2026_r13_monza_weather.json",
+   "scenery": "./data/monza_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
