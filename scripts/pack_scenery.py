@@ -324,6 +324,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--margin", type=float, default=420.0)
     ap.add_argument("--floor", type=float, default=None, help="clamp terrain at/above this height (m); hides sea-floor bathymetry on coastal circuits")
+    ap.add_argument("--relief", type=float, default=None, help="clip terrain to median +/- this many metres")
     ap.add_argument("--smooth", type=int, default=2, help="terrain smoothing passes (more for flat circuits)")
     ap.add_argument("--tag", default="", help="cache-file prefix for this circuit (keeps circuits' caches apart)")
     ap.add_argument("--gp-ways", default="Abbey,Farm Curve,Village,The Loop,Aintree,Wellington Straight,"
@@ -464,6 +465,9 @@ def main():
     k /= k.sum()
     if args.floor is not None:
         H = np.maximum(H, args.floor)
+    if args.relief is not None:  # flatten DEM spikes (stadiums, buildings in SRTM) around the median
+        med = float(np.median(H))
+        H = np.clip(H, med - args.relief, med + args.relief)
     for _ in range(args.smooth):
         H = np.apply_along_axis(lambda v: np.convolve(np.pad(v, 2, mode="edge"), k, "valid"), 1, H)
         H = np.apply_along_axis(lambda v: np.convolve(np.pad(v, 2, mode="edge"), k, "valid"), 0, H)

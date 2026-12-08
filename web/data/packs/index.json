@@ -55,6 +55,19 @@
    "scenery": "./data/mexico_city_scenery.json"
   },
   {
+   "id": "2026_r18_austin_race",
+   "year": 2026,
+   "round": 18,
+   "gp": "United States Grand Prix",
+   "date": "2026-10-25",
+   "circuit": "Austin",
+   "circuitKey": 9,
+   "pack": "./data/packs/2026_r18_austin_race.json",
+   "meta": "./data/packs/2026_r18_austin_meta.json",
+   "weather": "./data/packs/2026_r18_austin_weather.json",
+   "scenery": "./data/austin_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
