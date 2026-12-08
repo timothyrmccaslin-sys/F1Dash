@@ -161,6 +161,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - brands_hatch (last F1 1986): OSM GP loop 3888 m = today's GP layout (F1 4206 m), --osm-tol 0.1, layout note shown, scenery 1.27 m; SKIP no longer drops 'Paddock Hill' (v127)
 - zolder (last F1 1984): OSM loop 3992 m = today's layout (F1 4262 m), tol 0.1, layout note, scenery 1.33 m (v128)
 - dijon (last F1 1984): OSM loop 3713 m (target 3887, 4.5% short), no turn numbers, scenery 1.27 m (v129)
+- jarama (last F1 1981): OSM loop 3895 m = today's layout (F1 3312 m), tol 0.2, layout note, scenery 1.32 m; fixed loop assembly for split parallel edges (v130)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.

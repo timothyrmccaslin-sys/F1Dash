@@ -1414,6 +1414,27 @@
    "alignRmsM": 1.33,
    "lapM": 3988,
    "layout": "today's layout (4.0 km; F1 raced a 4.26 km version)"
+  },
+  {
+   "id": "track_jarama",
+   "kind": "map",
+   "jolpica": "jarama",
+   "name": "Jarama",
+   "place": "Madrid",
+   "country": "Spain",
+   "gp": "Spanish Grand Prix",
+   "first": 1968,
+   "last": 1981,
+   "seasons": 9,
+   "slug": "jarama",
+   "circuitKey": null,
+   "track": "./data/tracks/jarama_track.json",
+   "scenery": "./data/jarama_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.32,
+   "lapM": 3891,
+   "layout": "today's layout (3.9 km; F1 raced a 3.3 km version)"
   }
  ]
 }

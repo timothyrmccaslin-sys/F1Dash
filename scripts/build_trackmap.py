@@ -108,7 +108,7 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06):
         seen.add(key)
         if H.has_edge(u, v):
             mid = ("m", u, v, len(H))
-            seg = d["seg"]
+            seg = d["seg"] if d["seg"][0] == u else d["seg"][::-1]
             H.add_edge(u, mid, seg=seg[: len(seg) // 2 + 1], L=d["L"] / 2, way=d["way"])
             H.add_edge(mid, v, seg=seg[len(seg) // 2:], L=d["L"] / 2, way=d["way"])
         else:
