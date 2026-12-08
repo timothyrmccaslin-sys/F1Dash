@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { normalize, packFromEntry } from "./playlist.js";
+import { normalize, packFromEntry, seasonBreak } from "./playlist.js";
 
 test("playlist manifest lists real files, newest first", () => {
   const man = JSON.parse(readFileSync(new URL("./data/packs/index.json", import.meta.url)));
@@ -21,4 +21,11 @@ test("playlist manifest lists real files, newest first", () => {
 test("normalize drops broken entries", () => {
   assert.deepEqual(normalize({ races: [{ id: "x" }, null] }), []);
   assert.deepEqual(normalize(null), []);
+});
+
+test("a season heading goes where the year changes, and above the first row when seasons are mixed", () => {
+  assert.equal(seasonBreak(null, { year: 2026 }), true);
+  assert.equal(seasonBreak(null, { year: 2026 }, false), false);
+  assert.equal(seasonBreak(2026, { year: 2026 }), false);
+  assert.equal(seasonBreak(2026, { year: 2025 }), true);
 });

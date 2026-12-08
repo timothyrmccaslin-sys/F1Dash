@@ -12,6 +12,11 @@ export function normalize(man) {
   return list.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
 }
 
+/** True when a "<year> season" heading belongs before this entry (only when more than one season is listed). */
+export function seasonBreak(prevYear, e, multi = true) {
+  return multi && e.year != null && e.year !== prevYear;
+}
+
 export function fmtDate(iso) {
   const d = new Date(`${iso}T12:00:00Z`);
   return Number.isNaN(+d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -20,7 +25,17 @@ export function fmtDate(iso) {
 /** Fill the <dialog> list; onPick(entry) is called when a race is chosen. queued(id) -> times it is in the queue. */
 export function render(listEl, races, currentId, onPick, queued = () => 0) {
   listEl.replaceChildren();
+  let prevYear = null;
+  const multi = new Set(races.map((r) => r.year)).size > 1;
   for (const e of races) {
+    if (seasonBreak(prevYear, e, multi)) {
+      const h = document.createElement("li");
+      h.className = "pl-season";
+      h.setAttribute("role", "presentation");
+      h.textContent = `${e.year} season`;
+      listEl.append(h);
+    }
+    prevYear = e.year;
     const li = document.createElement("li");
     const b = document.createElement("button");
     b.type = "button";
