@@ -94,6 +94,19 @@
    "scenery": "./data/singapore_scenery.json"
   },
   {
+   "id": "2026_r16_sepang_race",
+   "year": 2026,
+   "round": 16,
+   "gp": "Bahrain Grand Prix in Malaysia",
+   "date": "2026-10-04",
+   "circuit": "Sepang",
+   "circuitKey": 12,
+   "pack": "./data/packs/2026_r16_sepang_race.json",
+   "meta": "./data/packs/2026_r16_sepang_meta.json",
+   "weather": "./data/packs/2026_r16_sepang_weather.json",
+   "scenery": "./data/sepang_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

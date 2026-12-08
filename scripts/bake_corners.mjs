@@ -29,6 +29,10 @@ for (const [key, meta] of Object.entries(reg.circuits)) {
     const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${key}/${year}`, {
       headers: { "user-agent": "F1Dash/corners (github.com/timothyrmccaslin-sys/F1Dash)" },
     });
+    if (r.status === 404) {  // MultiViewer has no map for this circuit (e.g. Sepang 2026): keep what we have
+      console.warn(key, meta.name, "no MultiViewer corners; kept", (meta.corners || []).length);
+      continue;
+    }
     if (!r.ok) throw new Error(`MultiViewer ${key}: ${r.status}`);
     mv = await r.json();
   }

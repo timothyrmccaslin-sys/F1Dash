@@ -19,6 +19,10 @@ free for feature requests).
 - 2026 R17 Singapore (11388) (v86). Street circuit with no raceway ways: scenery uses the new
   `--streets "<OSM street names>"` fit (outline onto the named roads, trimmed ICP; 4.43 m RMS, 3.17 m inlier RMS),
   plus `--floor 0 --relief 1.5 --smooth 4` because SRTM picks up the skyscrapers. Street list: see the commit / notes.
+- 2026 R16 Bahrain GP in Malaysia / Sepang (11731) (v87). Auto pick failed (Handling Circuit and pit lanes);
+  passed the GP raceway ways by id (3.78 m RMS) and `--relief 6 --smooth 4` (SRTM forest canopy made spikes).
+  No turn numbers: MultiViewer has no Sepang map (404 for every year), so bake_corners now skips a 404.
+  OpenF1 names this meeting "Bahrain Grand Prix", so the session title says Bahrain; the playlist says Malaysia.
 
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
