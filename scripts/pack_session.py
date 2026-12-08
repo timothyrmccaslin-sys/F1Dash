@@ -401,21 +401,33 @@ def main():
     if not clean:
         clean = [L for L in laps if L.get("lap_duration")]
     clean.sort(key=lambda L: L["lap_duration"])
-    best = clean[0]
+    # Fastest clean lap whose location trace has no dropouts (OpenF1 sometimes has gaps that turn
+    # corners into straight chords, e.g. 2026 Hungary). Try the quickest few, keep the first dense one.
+    def max_gap(pts):
+        return max((math.dist(a, b) for a, b in zip(pts, pts[1:])), default=1e9)
+    pick = None
+    for L in clean[:10]:
+        st = parse_dt(L["date_start"])
+        en = datetime.fromtimestamp(st.timestamp() + float(L["lap_duration"]), tz=timezone.utc)
+        ll = openf1(
+            "location",
+            session_key=args.session_key,
+            driver_number=int(L["driver_number"]),
+            **{
+                "date>": st.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00"),
+                "date<": en.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00"),
+            },
+        )
+        pts = [(float(p["x"]), float(p["y"])) for p in ll if p.get("x") is not None and abs(p["x"]) + abs(p["y"]) > 1]
+        g = max_gap(pts)
+        print(f"  outline candidate #{L['driver_number']} lap {L['lap_number']}: {len(pts)} pts, max gap {g:.0f} raw", flush=True)
+        if pick is None or g < pick[2]:
+            pick = (L, ll, g)
+        if g < 450:  # ~45 m in decimetres: no dropout
+            break
+    best, loc_lap = pick[0], pick[1]
     best_drv = int(best["driver_number"])
-    best_start = parse_dt(best["date_start"])
-    best_end = datetime.fromtimestamp(best_start.timestamp() + float(best["lap_duration"]), tz=timezone.utc)
     print(f"outline lap: #{best_drv} lap {best['lap_number']} {best['lap_duration']}s", flush=True)
-
-    loc_lap = openf1(
-        "location",
-        session_key=args.session_key,
-        driver_number=best_drv,
-        **{
-            "date>": best_start.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00"),
-            "date<": best_end.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00"),
-        },
-    )
     print("outline points", len(loc_lap), flush=True)
     outline_raw = [(float(p["x"]), float(p["y"])) for p in loc_lap if p.get("x") is not None]
     # drop near-zero junk
