@@ -343,6 +343,97 @@ def quantize_i16(vals, scale):
     return out
 
 
+def fit_tum_outline(tum_center, sparse_m):
+    """Fit the TUM centreline (metres) onto sparse OpenF1 points (metres) with a coarse loop match
+    plus point-to-polyline ICP, start it where the sparse lap starts, and run it the same way round."""
+    import numpy as np
+    rec = best_rigid_align(tum_center, sparse_m)
+    cur = np.asarray(resample_closed(transform_src(tum_center, rec), 2000), float)
+    pts = np.asarray(sparse_m, float)
+    for _ in range(30):
+        d2 = ((pts[:, None, :] - cur[None, :, :]) ** 2).sum(-1)
+        nn = cur[d2.argmin(1)]
+        mp, mq = pts.mean(0), nn.mean(0)
+        H = (nn - mq).T @ (pts - mp)
+        U, _s, Vt = np.linalg.svd(H)
+        R = Vt.T @ U.T
+        if np.linalg.det(R) < 0:
+            Vt[-1] *= -1
+            R = Vt.T @ U.T
+        cur = (cur - mq) @ R.T + mp
+    d2 = ((pts[:, None, :] - cur[None, :, :]) ** 2).sum(-1)
+    print(f"TUM outline fit: median {np.median(np.sqrt(d2.min(1))):.1f} m to the sparse points", flush=True)
+    idx = d2.argmin(1)
+    k0 = int(idx[0])
+    cur = np.roll(cur, -k0, axis=0)
+    # direction check by majority of forward steps
+    steps = np.diff(((((pts[:, None, :] - cur[None, :, :]) ** 2).sum(-1)).argmin(1)))
+    steps = (steps + len(cur) // 2) % len(cur) - len(cur) // 2
+    if (steps < 0).sum() > (steps > 0).sum():
+        cur = np.concatenate([cur[:1], cur[1:][::-1]])
+    return [tuple(map(float, p)) for p in cur]
+
+
+def synth_samples(dlaps, outline, ref_t, ref_s, t_start, t_end):
+    """Cars on the outline from lap timing: lap k runs from its date_start over lap_duration, and the
+    distance within the lap follows the reference lap's time-distance profile. Cheap, smooth, no pit lane."""
+    ring = list(outline) + [outline[0]]
+    cs = cumlen(ring)
+    L = cs[-1]
+    rt_end = ref_t[-1] if ref_t and ref_t[-1] > 0 else 1.0
+    rs_end = ref_s[-1] if ref_s and ref_s[-1] > 0 else 1.0
+
+    def frac_dist(f):
+        t = f * rt_end
+        j = 0
+        lo, hi = 0, len(ref_t) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if ref_t[mid] <= t:
+                lo = mid
+            else:
+                hi = mid - 1
+        j = min(lo, len(ref_t) - 2)
+        a = 0.0 if ref_t[j + 1] == ref_t[j] else (t - ref_t[j]) / (ref_t[j + 1] - ref_t[j])
+        return min(1.0, max(0.0, (ref_s[j] + a * (ref_s[j + 1] - ref_s[j])) / rs_end))
+
+    def xy_at(d):
+        d %= L
+        lo, hi = 0, len(cs) - 2
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if cs[mid] <= d:
+                lo = mid
+            else:
+                hi = mid - 1
+        a = 0.0 if cs[lo + 1] == cs[lo] else (d - cs[lo]) / (cs[lo + 1] - cs[lo])
+        return ring[lo][0] + a * (ring[lo + 1][0] - ring[lo][0]), ring[lo][1] + a * (ring[lo + 1][1] - ring[lo][1])
+
+    dl = sorted([x for x in dlaps if x.get("date_start")], key=lambda x: x.get("lap_number") or 0)
+    out = []
+    for i, lap in enumerate(dl):
+        a = to_ms(parse_dt(lap["date_start"]))
+        if lap.get("lap_duration"):
+            b = a + float(lap["lap_duration"]) * 1000
+        elif i + 1 < len(dl):
+            b = to_ms(parse_dt(dl[i + 1]["date_start"]))
+        else:
+            continue
+        if b <= a:
+            continue
+        t = a
+        while t < b:
+            if t_start - 15_000 <= t <= t_end + 15_000:
+                x, y = xy_at(frac_dist((t - a) / (b - a)) * L)
+                out.append((int(t), x, y))
+            t += 250
+    if out and dl and dl[0].get("lap_number") == 1:
+        # hold on the line from the start of the replay until lights out
+        x0, y0 = xy_at(0.0)
+        out.insert(0, (int(t_start - 15_000), x0, y0))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--session-key", type=int, required=True)
@@ -350,6 +441,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--vendor", default=str(Path(__file__).resolve().parents[1] / "vendor-tum"))
     ap.add_argument("--loc-hz", type=float, default=2.0)
+    ap.add_argument("--synth-loc", action="store_true",
+                    help="sparse OpenF1 location (2026 Monaco/Hungary): scan every lap for the outline, fall back to the "
+                         "TUM centreline fitted to the sparse points, and place cars on the outline from lap timing")
     args = ap.parse_args()
 
     print("== session", args.session_key, flush=True)
@@ -429,9 +523,41 @@ def main():
             pick = (L, ll, g)
         if g < 450:  # ~45 m in decimetres: no dropout
             break
+    tum_outline_raw = None
+    if args.synth_loc and (pick is None or pick[2] >= 450):
+        # Scan every lap of the quickest drivers (one location request per driver, sliced locally).
+        order = []
+        for L in clean:
+            if int(L["driver_number"]) not in order:
+                order.append(int(L["driver_number"]))
+        for dn in order[:6]:
+            ll_all = openf1("location", optional=True, session_key=args.session_key, driver_number=dn)
+            ll_all = [p for p in ll_all if p.get("x") is not None and abs(p["x"]) + abs(p["y"]) > 1]
+            ll_all.sort(key=lambda p: p["date"])
+            tms = [to_ms(parse_dt(p["date"])) for p in ll_all]
+            for L in [L for L in laps if int(L["driver_number"]) == dn and L.get("lap_duration") and L.get("date_start")]:
+                a = to_ms(parse_dt(L["date_start"]))
+                b = a + float(L["lap_duration"]) * 1000
+                ll = [p for p, t in zip(ll_all, tms) if a <= t <= b]
+                pts = [(float(p["x"]), float(p["y"])) for p in ll]
+                if len(pts) < 50:
+                    continue
+                g = max_gap(pts)
+                if pick is None or g < pick[2]:
+                    pick = (L, ll, g)
+            desc = "none" if pick is None else "lap %s gap %.0f raw" % (pick[0]["lap_number"], pick[2])
+            print(f"  scan #{dn}: best so far {desc}", flush=True)
+            if pick is not None and pick[2] < 450:
+                break
     if pick is None:
         sys.exit("no location data for any of the fastest clean laps (OpenF1 has no positions for this session)")
     best, loc_lap = pick[0], pick[1]
+    if args.synth_loc and pick[2] >= 450:
+        tum_c = load_tum(Path(args.vendor), args.tum_name)
+        if not (tum_c and tum_c["center"]):
+            sys.exit("sparse outline and no TUM centreline to replace it")
+        tum_outline_raw = tum_c["center"]
+        print(f"outline: sparse (max gap {pick[2]:.0f} raw), using TUM {args.tum_name} centreline fitted to it", flush=True)
     best_drv = int(best["driver_number"])
     print(f"outline lap: #{best_drv} lap {best['lap_number']} {best['lap_duration']}s", flush=True)
     print("outline points", len(loc_lap), flush=True)
@@ -451,6 +577,8 @@ def main():
     outline_m = [(x * unit_scale, y * unit_scale) for x, y in outline_raw]
     # Y-up for map: OpenF1 Y may need flip later for screen, but keep native and flip in renderer if needed.
     # Close and simplify to ~400 pts
+    if tum_outline_raw is not None:
+        outline_m = fit_tum_outline(tum_outline_raw, outline_m)
     outline = resample_closed(outline_m, 400)
 
     # reference time-distance from the same lap
@@ -713,7 +841,7 @@ def main():
         window = 20 * 60 * 1000
         samples = []
         t = t_start - 15_000
-        while t < t_end + 15_000:
+        while t < t_end + 15_000 and not args.synth_loc:
             t2 = min(t + window, t_end + 15_000)
             a = datetime.fromtimestamp(t / 1000, tz=timezone.utc)
             b = datetime.fromtimestamp(t2 / 1000, tz=timezone.utc)
@@ -733,6 +861,8 @@ def main():
                     continue
                 samples.append((to_ms(parse_dt(p["date"])), float(p["x"]) * unit_scale, float(p["y"]) * unit_scale))
             t = t2
+        if args.synth_loc:
+            samples = synth_samples(laps_by_drv.get(dn, []), outline, ref_t, ref_s, t_start, t_end)
         samples.sort(key=lambda s: s[0])
         # unique times
         uniq = []

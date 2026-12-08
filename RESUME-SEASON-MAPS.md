@@ -37,8 +37,8 @@ free for feature requests).
 - SKIPPED for now: 2026 R11 Hungarian GP (11342). OpenF1 public location data for this race only changes
   every ~3.5 s (17 position changes per minute), so the outline is a coarse polygon (3.68 km vs 4.38 km) and the
   scenery cannot align (39 m). Revisit if OpenF1 reprocesses it, or build the outline from the TUM Budapest centreline.
-- SKIPPED: 2026 R6 Monaco GP (11299). OpenF1 public `location` returns 404 "No results found" for every driver
-  and every lap of this race (car_data exists), so there is no outline or car positions to replay. Retry later.
+- (was skipped) 2026 R6 Monaco GP (11299): OpenF1 `location` only has data for the first ~5 race laps. Now built with
+  `pack_session.py --synth-loc`: outline from the densest early lap (lap 3), cars placed on the outline from lap timing.
 - 2026 R10 Belgian GP / Spa (11334). Auto raceway pick, 3.70 m RMS. Terrain needed `--relief 3 --smooth 3` (pack_scenery directly): with more relief the 8x-exaggerated hills hide Bus Stop to La Source. 19 MultiViewer turns. (v92)
 - 2026 R9 British GP / Silverstone (11326). Existing Silverstone scenery and circuit (circuit key 2) reused; 18 MultiViewer turns. pack_session.py now skips outline laps with no location data (2026 Monaco). (v93)
 - 2026 R8 Austrian GP / Red Bull Ring (11315). Auto pick failed (68 m at scale 0.90, MotoGP/kart ways); explicit GP ways in F1Dash-season-notes/red_bull_ring_gpways.txt give 4.14 m, mirror False. --relief 6. 10 MultiViewer turns. (v94)
@@ -48,6 +48,7 @@ free for feature requests).
 - 2026 R3 Japanese GP / Suzuka (11253). Auto pick failed (139 m, South course/kart ways); explicit GP ways in F1Dash-season-notes/suzuka_gpways.txt give 2.38 m, mirror False. Terrain `--relief 3 --smooth 3` (pack_scenery directly) so the Dunlop/Degner hills don't hide the track. 18 MultiViewer turns. (v98)
 - 2026 R2 Chinese GP / Shanghai (11245). Auto raceway pick, 2.14 m RMS, mirror False, --relief 4. 16 MultiViewer turns. (v99)
 - 2026 R1 Australian GP / Melbourne (11234). No usable raceway ways; the auto street fallback fits the Albert Park roads at 4.03 m RMS, mirror False. Terrain `--relief 2 --smooth 3` (pack_scenery directly): SRTM trees made fake hills that hid the track. 14 MultiViewer turns. (v100)
+- 2026 R6 Monaco GP (11299). OpenF1 location stops after ~5 laps, so --synth-loc: cars move along the outline from lap timing (smooth, but no pit-lane or exact positions after lap 5). --streets (F1Dash-season-notes/monaco_streets.txt) 2.87 m RMS, mirror False, --relief 6. 19 MultiViewer turns. trackview: marker width ignores cross-slope. (v101)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.

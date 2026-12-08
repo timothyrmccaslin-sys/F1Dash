@@ -477,7 +477,10 @@ export class TrackView {
     if (prev == null || best > 80 * 80) for (let i = 0; i < out.length; i++) scan(i);
     this._ribbonIdx = bi;
     const L = this.left3[bi], R = this.right3[bi];
-    const pL = this.px(L[0], L[1], L[2]), pR = this.px(R[0], R[1], R[2]);
+    // Both edges at their mean height: on a cross-slope (Monaco's harbour cliff) the exaggerated
+    // terrain lifts one edge, which would double the on-screen width and the car markers with it.
+    const zm = (L[2] + R[2]) / 2;
+    const pL = this.px(L[0], L[1], zm), pR = this.px(R[0], R[1], zm);
     const screen = Math.hypot(pL[0] - pR[0], pL[1] - pR[1]);
     const world = Math.hypot(L[0] - R[0], L[1] - R[1]) * T.scale;
     return Math.max(screen, world * 0.5);

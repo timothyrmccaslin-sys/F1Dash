@@ -211,6 +211,19 @@
    "scenery": "./data/catalunya_scenery.json"
   },
   {
+   "id": "2026_r06_monaco_race",
+   "year": 2026,
+   "round": 6,
+   "gp": "Monaco Grand Prix",
+   "date": "2026-06-07",
+   "circuit": "Monte Carlo",
+   "circuitKey": 22,
+   "pack": "./data/packs/2026_r06_monaco_race.json",
+   "meta": "./data/packs/2026_r06_monaco_meta.json",
+   "weather": "./data/packs/2026_r06_monaco_weather.json",
+   "scenery": "./data/monaco_scenery.json"
+  },
+  {
    "id": "2026_r05_montreal_race",
    "year": 2026,
    "round": 5,
