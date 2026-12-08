@@ -1227,6 +1227,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.41,
    "lapM": 4189
+  },
+  {
+   "id": "track_galvez",
+   "kind": "map",
+   "jolpica": "galvez",
+   "name": "Autódromo Juan y Oscar Gálvez",
+   "place": "Buenos Aires",
+   "country": "Argentina",
+   "gp": "Argentine Grand Prix",
+   "first": 1953,
+   "last": 1998,
+   "seasons": 20,
+   "slug": "galvez",
+   "circuitKey": null,
+   "track": "./data/tracks/galvez_track.json",
+   "scenery": "./data/galvez_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.37,
+   "lapM": 4252
   }
  ]
 }
