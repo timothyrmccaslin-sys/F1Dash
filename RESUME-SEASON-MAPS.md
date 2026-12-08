@@ -167,6 +167,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - mosport (Canadian Tire Motorsport Park, last F1 1977): OSM loop 3931 m (target 3957), no turn numbers, scenery 1.25 m (v133)
 - tremblant (last F1 1970): OSM loop 4283 m (target 4265), no turn numbers, scenery 1.30 m (v134)
 - lemans (Bugatti, F1 1967): OSM loop 4184 m = today's Bugatti circuit (F1 1967 4422 m), layout note, scenery 1.27 m (v135)
+- charade (last F1 1972): OSM closed way 3935 m = today's 4 km circuit (F1 used an 8 km road loop), layout note, relief 1.5, scenery 1.35 m; a slope still clips one corner at the bottom of the default view (v136)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
@@ -179,10 +180,10 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
   - montjuic (1969-75): park street circuit on public roads, no OSM raceway.
   - nivelles (1972-74): demolished.
-  - charade (1965-72): F1 used an 8 km public-road loop; today's circuit is only a 4 km fragment.
   - essarts (Rouen-les-Essarts, 1952-68): public-road circuit, demolished.
   - reims (Reims-Gueux, 1950-66): public roads; only the pit buildings remain.
   - zeltweg (1964): airfield circuit, no OSM raceway.
   - aintree (1955-62): F1 used the 4.8 km Grand National course perimeter; only a shorter club circuit is mapped.
   - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), pescara (1957), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
   - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads. avus (Berlin 1959): banking demolished, rest is autobahn.
+  - george (Prince George, East London 1962-65): F1 lap partly on public roads; today's 2.5 km circuit isn't a closed loop in OSM.

@@ -1497,6 +1497,27 @@
    "lapM": 3928
   },
   {
+   "id": "track_charade",
+   "kind": "map",
+   "jolpica": "charade",
+   "name": "Charade Circuit",
+   "place": "Clermont-Ferrand",
+   "country": "France",
+   "gp": "French Grand Prix",
+   "first": 1965,
+   "last": 1972,
+   "seasons": 4,
+   "slug": "charade",
+   "circuitKey": null,
+   "track": "./data/tracks/charade_track.json",
+   "scenery": "./data/charade_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.35,
+   "lapM": 3929,
+   "layout": "today's 4 km circuit (F1 raced the 8 km road loop)"
+  },
+  {
    "id": "track_tremblant",
    "kind": "map",
    "jolpica": "tremblant",
