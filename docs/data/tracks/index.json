@@ -1744,6 +1744,27 @@
    "alignRmsM": 1.28,
    "lapM": 5850,
    "layout": "today's 6.0 km course (F1 raced the 8.4 km 1959 airfield course)"
+  },
+  {
+   "id": "track_pescara",
+   "kind": "map",
+   "jolpica": "pescara",
+   "name": "Pescara Circuit",
+   "place": "Pescara",
+   "country": "Italy",
+   "gp": "Pescara Grand Prix",
+   "first": 1957,
+   "last": 1957,
+   "seasons": 1,
+   "slug": "pescara",
+   "circuitKey": null,
+   "track": "./data/tracks/pescara_track.json",
+   "scenery": "./data/pescara_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap public roads of the old circuit",
+   "alignRmsM": 1.98,
+   "lapM": 25633,
+   "layout": "approximate: 25.8 km public-road lap through Spoltore, Cappelle sul Tavo and Montesilvano, traced on today's roads"
   }
  ]
 }

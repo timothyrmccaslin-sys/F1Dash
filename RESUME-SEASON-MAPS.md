@@ -177,6 +177,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Long Beach (map only): today's 3.25 km Grand Prix of Long Beach course from the OSM route relation 18052024 (F1's 1976-83 layouts differed, noted under the map), no turn numbers. (v143)
 - - AVUS (map only): the 1959 8.3 km lap stitched from OSM (scripts/avus_lap.json, via build_trackmap --outline-latlon): north curve = the 'AVUS Nordkurve' service ring on the old banking site, both A115 carriageways, south hairpin just north of the Hüttenweg exit as a straight crossover (8.19 km); no turn numbers. build_trackmap road_route now respects one-way streets and '>' jump waypoints. (v144)
 - - Detroit (map only): today's 2.68 km downtown Detroit Grand Prix course from the OSM circuit relation 17665938 (F1 raced 1982-88 on a different ~4 km Renaissance Center layout, noted under the map), no turn numbers. (v145)
+- - Pescara (map only, approximate): 26.2 km road route (build_trackmap --osm-route, no preferred roads) from Via del Circuito in Pescara through Villa Raspa, Valle Carbone, Spoltore, Case Fornace, Cappelle sul Tavo, Montesilvano and back down the coast; 25.8 km official. Scenery thinned with scripts/thin_scenery.py --bld 100 --road 150 (3.4 MB -> 1.2 MB). (v146)
 <!-- /track-only -->
 - Skipped:
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
@@ -187,5 +188,5 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - essarts (Rouen-les-Essarts, 1952-68): public-road circuit, demolished.
   - reims (Reims-Gueux, 1950-66): public roads; the 1954-66 lap used two bypass roads and the Muizon hairpin, which no longer exist, and today's D27/N31/Gueux-Muizon roads give 10.7 km against 8.3 km, so the layout can't be reproduced. Only the pits/stands remain.
   - zeltweg (1964): airfield circuit, no OSM raceway.
-  - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), pescara (1957), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
+  - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
   - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads.
