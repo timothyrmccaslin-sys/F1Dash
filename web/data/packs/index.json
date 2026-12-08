@@ -315,6 +315,19 @@
    "scenery": "./data/yas_marina_scenery.json"
   },
   {
+   "id": "2025_r04_sakhir_race",
+   "year": 2025,
+   "round": 4,
+   "gp": "Bahrain Grand Prix",
+   "date": "2025-04-13",
+   "circuit": "Sakhir",
+   "circuitKey": 63,
+   "pack": "./data/packs/2025_r04_sakhir_race.json",
+   "meta": "./data/packs/2025_r04_sakhir_meta.json",
+   "weather": "./data/packs/2025_r04_sakhir_weather.json",
+   "scenery": "./data/sakhir_scenery.json"
+  },
+  {
    "id": "silverstone_2024_race",
    "year": 2024,
    "round": 12,

@@ -50,6 +50,7 @@ free for feature requests).
 - 2026 R1 Australian GP / Melbourne (11234). No usable raceway ways; the auto street fallback fits the Albert Park roads at 4.03 m RMS, mirror False. Terrain `--relief 2 --smooth 3` (pack_scenery directly): SRTM trees made fake hills that hid the track. 14 MultiViewer turns. (v100)
 - 2026 R6 Monaco GP (11299). OpenF1 location stops after ~5 laps, so --synth-loc: cars move along the outline from lap timing (smooth, but no pit-lane or exact positions after lap 5). --streets (F1Dash-season-notes/monaco_streets.txt) 2.87 m RMS, mirror False, --relief 6. 19 MultiViewer turns. trackview: marker width ignores cross-slope. (v101)
 - 2026 R11 Hungarian GP (11342). --synth-loc pack (OpenF1 positions only every ~3.5 s for most of the race; cars placed from lap timing). Auto raceway pick 4.25 m RMS, mirror False, --relief 6. 16 MultiViewer turns. (v102)
+- 2025 R4 Bahrain GP / Sakhir (10014), missing from 2026 (Bahrain 2026 was cancelled). Auto raceway pick pruned to 4 ways, 4.27 m RMS, mirror False, --relief 4. 15 MultiViewer turns. (v105)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
