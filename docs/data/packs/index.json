@@ -159,6 +159,19 @@
    "scenery": "./data/zandvoort_scenery.json"
   },
   {
+   "id": "2026_r10_spa_race",
+   "year": 2026,
+   "round": 10,
+   "gp": "Belgian Grand Prix",
+   "date": "2026-07-19",
+   "circuit": "Spa-Francorchamps",
+   "circuitKey": 7,
+   "pack": "./data/packs/2026_r10_spa_race.json",
+   "meta": "./data/packs/2026_r10_spa_meta.json",
+   "weather": "./data/packs/2026_r10_spa_weather.json",
+   "scenery": "./data/spa_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

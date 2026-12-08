@@ -37,6 +37,7 @@ free for feature requests).
 - SKIPPED for now: 2026 R11 Hungarian GP (11342). OpenF1 public location data for this race only changes
   every ~3.5 s (17 position changes per minute), so the outline is a coarse polygon (3.68 km vs 4.38 km) and the
   scenery cannot align (39 m). Revisit if OpenF1 reprocesses it, or build the outline from the TUM Budapest centreline.
+- 2026 R10 Belgian GP / Spa (11334). Auto raceway pick, 3.70 m RMS. Terrain needed `--relief 3 --smooth 3` (pack_scenery directly): with more relief the 8x-exaggerated hills hide Bus Stop to La Source. 19 MultiViewer turns. (v)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
