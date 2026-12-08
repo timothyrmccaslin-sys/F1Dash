@@ -166,6 +166,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - anderstorp (Scandinavian Raceway, last F1 1978): OSM loop 4004 m (target 4031), no turn numbers, scenery 1.39 m (v132)
 - mosport (Canadian Tire Motorsport Park, last F1 1977): OSM loop 3931 m (target 3957), no turn numbers, scenery 1.25 m (v133)
 - tremblant (last F1 1970): OSM loop 4283 m (target 4265), no turn numbers, scenery 1.30 m (v134)
+- lemans (Bugatti, F1 1967): OSM loop 4184 m = today's Bugatti circuit (F1 1967 4422 m), layout note, scenery 1.27 m (v135)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
