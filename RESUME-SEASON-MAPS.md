@@ -163,6 +163,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - dijon (last F1 1984): OSM loop 3713 m (target 3887, 4.5% short), no turn numbers, scenery 1.27 m (v129)
 - jarama (last F1 1981): OSM loop 3895 m = today's layout (F1 3312 m), tol 0.2, layout note, scenery 1.32 m; fixed loop assembly for split parallel edges (v130)
 - watkins_glen (last F1 1980): OSM long course with the Boot 5431 m (target 5435), no turn numbers, scenery 1.25 m (v131)
+- anderstorp (Scandinavian Raceway, last F1 1978): OSM loop 4004 m (target 4031), no turn numbers, scenery 1.39 m (v132)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.

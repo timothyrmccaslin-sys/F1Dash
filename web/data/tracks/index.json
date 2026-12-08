@@ -1455,6 +1455,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.25,
    "lapM": 5426
+  },
+  {
+   "id": "track_anderstorp",
+   "kind": "map",
+   "jolpica": "anderstorp",
+   "name": "Scandinavian Raceway",
+   "place": "Anderstorp",
+   "country": "Sweden",
+   "gp": "Swedish Grand Prix",
+   "first": 1973,
+   "last": 1978,
+   "seasons": 6,
+   "slug": "anderstorp",
+   "circuitKey": null,
+   "track": "./data/tracks/anderstorp_track.json",
+   "scenery": "./data/anderstorp_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.39,
+   "lapM": 4002
   }
  ]
 }
