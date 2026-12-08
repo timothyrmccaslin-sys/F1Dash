@@ -1495,6 +1495,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.25,
    "lapM": 3928
+  },
+  {
+   "id": "track_tremblant",
+   "kind": "map",
+   "jolpica": "tremblant",
+   "name": "Circuit Mont-Tremblant",
+   "place": "Quebec",
+   "country": "Canada",
+   "gp": "Canadian Grand Prix",
+   "first": 1968,
+   "last": 1970,
+   "seasons": 2,
+   "slug": "tremblant",
+   "circuitKey": null,
+   "track": "./data/tracks/tremblant_track.json",
+   "scenery": "./data/tremblant_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.3,
+   "lapM": 4280
   }
  ]
 }
