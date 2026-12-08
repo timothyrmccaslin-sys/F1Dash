@@ -146,5 +146,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - portimao (Algarve, last F1 2021): MultiViewer 147/2021, 15 turns, scenery 3.19 m (icp, 98% matched) (v112)
 - nurburgring (GP-Strecke, last F1 2020; Nordschleife years 1951-76 not drawn): MultiViewer 72/2020, 15 turns, scenery 3.02 m (v113)
 - mugello (last F1 2020): OSM raceway loop 5226 m (no MultiViewer key, no turn numbers), scenery fit 1.17 m (same OSM frame), relief 1.5 (v114)
+- hockenheimring (last F1 2019; post-2002 short layout, not the old forest loop): MultiViewer 34/2019, 17 turns, scenery 1.54 m (icp, 97% matched) (v115)
 <!-- /track-only -->
 - Skipped:
