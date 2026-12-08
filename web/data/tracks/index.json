@@ -530,6 +530,117 @@
    "lapM": 5723
   },
   {
+   "id": "track_portimao",
+   "kind": "map",
+   "jolpica": "portimao",
+   "name": "Autódromo Internacional do Algarve",
+   "place": "Portimão",
+   "country": "Portugal",
+   "gp": "Portuguese Grand Prix",
+   "first": 2020,
+   "last": 2021,
+   "seasons": 2,
+   "slug": "portimao",
+   "circuitKey": 147,
+   "track": "./data/tracks/portimao_track.json",
+   "scenery": "./data/portimao_scenery.json",
+   "corners": [
+    {
+     "n": 1,
+     "x": -357.24,
+     "y": 780.81,
+     "a": 156.3
+    },
+    {
+     "n": 2,
+     "x": -227.77,
+     "y": 868.56,
+     "a": 97.06
+    },
+    {
+     "n": 3,
+     "x": -89.3,
+     "y": 823.57,
+     "a": 14.51
+    },
+    {
+     "n": 4,
+     "x": -189.51,
+     "y": 722.11,
+     "a": 171.22
+    },
+    {
+     "n": 5,
+     "x": -19.49,
+     "y": 190.6,
+     "a": -60.87
+    },
+    {
+     "n": 6,
+     "x": 1.69,
+     "y": 414.87,
+     "a": 4.79
+    },
+    {
+     "n": 7,
+     "x": -79.88,
+     "y": 628.26,
+     "a": 171.29
+    },
+    {
+     "n": 8,
+     "x": 26.2,
+     "y": 717.8,
+     "a": 44.93
+    },
+    {
+     "n": 9,
+     "x": 85.97,
+     "y": 392.31,
+     "a": 31.34
+    },
+    {
+     "n": 10,
+     "x": 296.51,
+     "y": 248.16,
+     "a": 35.76
+    },
+    {
+     "n": 11,
+     "x": 307.16,
+     "y": 183.38,
+     "a": -18.16
+    },
+    {
+     "n": 12,
+     "x": 118.85,
+     "y": 92.35,
+     "a": 138.29
+    },
+    {
+     "n": 13,
+     "x": 73.06,
+     "y": -92.51,
+     "a": -153.2
+    },
+    {
+     "n": 14,
+     "x": 238.38,
+     "y": 23.2,
+     "a": 97.01
+    },
+    {
+     "n": 15,
+     "x": 62.44,
+     "y": -276.88,
+     "a": -86.47
+    }
+   ],
+   "source": "MultiViewer circuit 147 outline",
+   "alignRmsM": 3.19,
+   "lapM": 4610
+  },
+  {
    "id": "track_istanbul",
    "kind": "map",
    "jolpica": "istanbul",
