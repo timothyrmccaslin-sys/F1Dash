@@ -14,13 +14,30 @@ free for feature requests).
 
 **Next track:** R20 São Paulo (Interlagos, 11412)
 
-## Next tracks (2026, reverse order)
-1. R22 Qatar: **done** (v80)
-2. R21 Las Vegas (circuitKey 152, session 11420), **next**
-3. R20 São Paulo (Interlagos, circuitKey 14, session 11412)
-4. R19 Mexico City (circuitKey 65, session 11404)
-5. ...then earlier rounds. List them with
-   `curl "https://api.openf1.org/v1/sessions?year=2026&session_type=Race"`
+## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
+Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
+Run each line from the repo root, check the screenshot, then ship (bump cache, mirror docs/, test, commit, push).
+
+- R20 São Paulo Grand Prix: `python3 scripts/build_track.py --session-key 11412 --round 20 --gp "São Paulo Grand Prix" --date 2026-11-08 --circuit-key 14 --circuit "Interlagos" --slug sao_paulo --lat -23.7036 --lon -46.6997 --tum-name SaoPaulo`
+- R19 Mexico City Grand Prix: `python3 scripts/build_track.py --session-key 11404 --round 19 --gp "Mexico City Grand Prix" --date 2026-11-01 --circuit-key 65 --circuit "Mexico City" --slug mexico_city --lat 19.4042 --lon -99.0907 --tum-name MexicoCity`
+- R18 United States Grand Prix: `python3 scripts/build_track.py --session-key 11396 --round 18 --gp "United States Grand Prix" --date 2026-10-25 --circuit-key 9 --circuit "Austin" --slug austin --lat 30.1328 --lon -97.6411 --tum-name Austin`
+- R17 Singapore Grand Prix: `python3 scripts/build_track.py --session-key 11388 --round 17 --gp "Singapore Grand Prix" --date 2026-10-11 --circuit-key 61 --circuit "Marina Bay" --slug singapore --lat 1.2914 --lon 103.864 --tum-name none`
+- R16 Bahrain Grand Prix in Malaysia: `python3 scripts/build_track.py --session-key 11731 --round 16 --gp "Bahrain Grand Prix in Malaysia" --date 2026-10-04 --circuit-key 12 --circuit "Sepang" --slug sepang --lat 2.76083 --lon 101.738 --tum-name Sepang`
+- R15 Azerbaijan Grand Prix: `python3 scripts/build_track.py --session-key 11377 --round 15 --gp "Azerbaijan Grand Prix" --date 2026-09-26 --circuit-key 144 --circuit "Baku" --slug baku --lat 40.3725 --lon 49.8533 --tum-name none`
+- R14 Spanish Grand Prix: `python3 scripts/build_track.py --session-key 11369 --round 14 --gp "Spanish Grand Prix" --date 2026-09-13 --circuit-key 153 --circuit "Madring" --slug madring --lat 40.46528 --lon -3.61528 --tum-name none`
+- R13 Italian Grand Prix: `python3 scripts/build_track.py --session-key 11361 --round 13 --gp "Italian Grand Prix" --date 2026-09-06 --circuit-key 39 --circuit "Monza" --slug monza --lat 45.6156 --lon 9.28111 --tum-name Monza`
+- R12 Dutch Grand Prix: `python3 scripts/build_track.py --session-key 11353 --round 12 --gp "Dutch Grand Prix" --date 2026-08-23 --circuit-key 55 --circuit "Zandvoort" --slug zandvoort --lat 52.3888 --lon 4.54092 --tum-name Zandvoort`
+- R11 Hungarian Grand Prix: `python3 scripts/build_track.py --session-key 11342 --round 11 --gp "Hungarian Grand Prix" --date 2026-07-26 --circuit-key 4 --circuit "Hungaroring" --slug hungaroring --lat 47.5789 --lon 19.2486 --tum-name Budapest`
+- R10 Belgian Grand Prix: `python3 scripts/build_track.py --session-key 11334 --round 10 --gp "Belgian Grand Prix" --date 2026-07-19 --circuit-key 7 --circuit "Spa-Francorchamps" --slug spa --lat 50.4372 --lon 5.97139 --tum-name Spa`
+- R9 British Grand Prix: `python3 scripts/build_track.py --session-key 11326 --round 9 --gp "British Grand Prix" --date 2026-07-05 --circuit-key 2 --circuit "Silverstone" --slug silverstone --lat 52.0786 --lon -1.01694 --tum-name Silverstone`
+- R8 Austrian Grand Prix: `python3 scripts/build_track.py --session-key 11315 --round 8 --gp "Austrian Grand Prix" --date 2026-06-28 --circuit-key 19 --circuit "Spielberg" --slug red_bull_ring --lat 47.2197 --lon 14.7647 --tum-name Spielberg`
+- R7 Barcelona Grand Prix: `python3 scripts/build_track.py --session-key 11307 --round 7 --gp "Barcelona Grand Prix" --date 2026-06-14 --circuit-key 15 --circuit "Catalunya" --slug catalunya --lat 41.57 --lon 2.26111 --tum-name Catalunya`
+- R6 Monaco Grand Prix: `python3 scripts/build_track.py --session-key 11299 --round 6 --gp "Monaco Grand Prix" --date 2026-06-07 --circuit-key 22 --circuit "Monte Carlo" --slug monaco --lat 43.7347 --lon 7.42056 --tum-name none`
+- R5 Canadian Grand Prix: `python3 scripts/build_track.py --session-key 11291 --round 5 --gp "Canadian Grand Prix" --date 2026-05-24 --circuit-key 23 --circuit "Montreal" --slug montreal --lat 45.5 --lon -73.5228 --tum-name Montreal`
+- R4 Miami Grand Prix: `python3 scripts/build_track.py --session-key 11280 --round 4 --gp "Miami Grand Prix" --date 2026-05-03 --circuit-key 151 --circuit "Miami" --slug miami --lat 25.9581 --lon -80.2389 --tum-name none`
+- R3 Japanese Grand Prix: `python3 scripts/build_track.py --session-key 11253 --round 3 --gp "Japanese Grand Prix" --date 2026-03-29 --circuit-key 46 --circuit "Suzuka" --slug suzuka --lat 34.8431 --lon 136.541 --tum-name Suzuka`
+- R2 Chinese Grand Prix: `python3 scripts/build_track.py --session-key 11245 --round 2 --gp "Chinese Grand Prix" --date 2026-03-15 --circuit-key 49 --circuit "Shanghai" --slug shanghai --lat 31.3389 --lon 121.22 --tum-name Shanghai`
+- R1 Australian Grand Prix: `python3 scripts/build_track.py --session-key 11234 --round 1 --gp "Australian Grand Prix" --date 2026-03-08 --circuit-key 10 --circuit "Melbourne" --slug melbourne --lat -37.8497 --lon 144.968 --tum-name Melbourne`
 
 ## Steps per track (public OpenF1 only, no credentials)
 1. Race pack: `python3 scripts/pack_session.py` for the session key. Write it to
