@@ -173,9 +173,9 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Montjuïc (map only): park roads from the OSM route relation 'Circuit de Montjuïc' (rel 1147249, 3.78 km, one 1 m mapping gap bridged), no turn numbers. build_trackmap gained --osm-rel (route relation) and --osm-roads (regex on road name/ref) for public-road circuits; both fit scenery with icproads:tf=1;0;0;0. (v139)
 - - Prince George Circuit (map only): lap from the OSM circuit relation 2579523 (3.89 km, the F1 3.92 km lap including the public-road straight), no turn numbers. build_trackmap --osm-route (road routing through waypoints) added; tried on Reims, which stays skipped. (v140)
 - - Valencia Street Circuit (map only): OSM circuit relation 280461 (5.33 km vs 5.419 km; three mapping gaps bridged, 18/61 m straight and 156 m along the road), no turn numbers. pack_scenery icproads now copes with no raceways in the box. (v141)
+- - Adelaide (map only): today's 3.26 km Adelaide 500 layout from the OSM circuit relation 3121459 (F1 raced the 3.78 km layout, noted under the map), no turn numbers. (v142)
 <!-- /track-only -->
 - Skipped:
-  - adelaide (1985-95 street circuit): no OSM raceway; today's Adelaide 500 street layout is shorter than the F1 one.
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
   - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
   - detroit (1982-88 street circuit): no OSM raceway; today's Belle Isle/downtown courses are different layouts.

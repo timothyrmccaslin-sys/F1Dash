@@ -1313,6 +1313,27 @@
    "lapM": 4347
   },
   {
+   "id": "track_adelaide",
+   "kind": "map",
+   "jolpica": "adelaide",
+   "name": "Adelaide Street Circuit",
+   "place": "Adelaide",
+   "country": "Australia",
+   "gp": "Australian Grand Prix",
+   "first": 1985,
+   "last": 1995,
+   "seasons": 11,
+   "slug": "adelaide",
+   "circuitKey": null,
+   "track": "./data/tracks/adelaide_track.json",
+   "scenery": "./data/adelaide_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.19,
+   "lapM": 3250,
+   "layout": "today's 3.2 km Adelaide 500 layout (F1 raced the 3.78 km layout)"
+  },
+  {
    "id": "track_okayama",
    "kind": "map",
    "jolpica": "okayama",
