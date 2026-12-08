@@ -379,11 +379,22 @@ def main():
             raise SystemExit("--streets: too few named road points")
         si, ri, _, ti, _ = align(dst, rp, mirrors=(False,))  # outline -> named streets
         src = np.asarray(dst, float)
-        for _ in range(40):  # trimmed ICP: sections off the named streets (bridges, plazas) don't pull the fit
-            cur = (si * (ri @ src.T)).T + ti
-            d, idx = nn_dist(cur, rp)
-            keep = d <= np.quantile(d, 0.85)
-            si, ri, ti = fit_similarity(src[keep], rp[idx[keep]])
+        ra = np.asarray([pt for el in osm["elements"] if el.get("tags", {}).get("highway")
+                         for pt in densify(geo(el), 4.0)], float)
+        # trimmed ICP: named streets at scale 1 (coarse), then every road at scale 1, then every road with scale.
+        # Sections off the named streets (bridges, plazas) don't pull the fit.
+        for rp_, free, qq in ((rp, False, 0.7), (ra, False, 0.85), (ra, True, 0.85)):
+            for _ in range(40):
+                cur = (si * (ri @ src.T)).T + ti
+                d, idx = nn_dist(cur, rp_)
+                keep = d <= np.quantile(d, qq)
+                s2, ri, ti = fit_similarity(src[keep], rp_[idx[keep]], allow_scale=free)
+                if free:
+                    si = s2
+                else:
+                    si = 1.0
+                    ti = rp_[idx[keep]].mean(0) - (ri @ src[keep].T).T.mean(0)
+        rp = ra
         d, _ = nn_dist((si * (ri @ src.T)).T + ti, rp)
         rms_all = float(np.sqrt((d ** 2).mean()))
         rms_in = float(np.sqrt((d[d <= np.quantile(d, 0.9)] ** 2).mean()))
@@ -391,7 +402,7 @@ def main():
         if not (0.95 < si < 1.05) or rms_in > 6.0:
             raise SystemExit("--streets fit rejected (scale or inlier rms out of range)")
         rt = ri.T
-        rec = (1.0 / si, rt, False, -(1.0 / si) * (rt @ ti), rms_in)
+        rec = (1.0 / si, rt, False, -(1.0 / si) * (rt @ ti), rms_all)
     elif "auto" in gp_names:
         # --gp-ways auto: try likely GP-layout way sets, keep the best-aligned one
         lap = sum(math.dist(a, b) for a, b in zip(dst[:-1], dst[1:]))

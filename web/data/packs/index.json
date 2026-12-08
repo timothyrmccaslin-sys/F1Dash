@@ -107,6 +107,19 @@
    "scenery": "./data/sepang_scenery.json"
   },
   {
+   "id": "2026_r15_baku_race",
+   "year": 2026,
+   "round": 15,
+   "gp": "Azerbaijan Grand Prix",
+   "date": "2026-09-26",
+   "circuit": "Baku",
+   "circuitKey": 144,
+   "pack": "./data/packs/2026_r15_baku_race.json",
+   "meta": "./data/packs/2026_r15_baku_meta.json",
+   "weather": "./data/packs/2026_r15_baku_weather.json",
+   "scenery": "./data/baku_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

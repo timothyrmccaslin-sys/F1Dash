@@ -23,6 +23,10 @@ free for feature requests).
   passed the GP raceway ways by id (3.78 m RMS) and `--relief 6 --smooth 4` (SRTM forest canopy made spikes).
   No turn numbers: MultiViewer has no Sepang map (404 for every year), so bake_corners now skips a 404.
   OpenF1 names this meeting "Bahrain Grand Prix", so the session title says Bahrain; the playlist says Malaysia.
+- 2026 R15 Azerbaijan / Baku (11377) (v88). `--streets` (Neftçilər, Azadlıq, Üzeyir Hacıbəyli, Niyazi,
+  İstiqlaliyyət, Zərifə Əliyeva, ... see /workspace/F1Dash-season-notes/baku_streets.txt) then `--relief 6 --smooth 3`.
+  4.83 m RMS (2.93 m inlier). The --streets fit is now staged: named streets at scale 1, then all roads, then scale.
+  Pick the names by fitting once and listing the roads within 15 m of the outline.
 
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
