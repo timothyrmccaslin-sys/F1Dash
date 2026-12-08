@@ -52,6 +52,7 @@ free for feature requests).
 - 2026 R11 Hungarian GP (11342). --synth-loc pack (OpenF1 positions only every ~3.5 s for most of the race; cars placed from lap timing). Auto raceway pick 4.25 m RMS, mirror False, --relief 6. 16 MultiViewer turns. (v102)
 - 2025 R4 Bahrain GP / Sakhir (10014), missing from 2026 (Bahrain 2026 was cancelled). Auto raceway pick pruned to 4 ways, 4.27 m RMS, mirror False, --relief 4. 15 MultiViewer turns. (v105)
 - 2025 R5 Saudi Arabian GP / Jeddah (10022), missing from 2026 (Saudi 2026 was cancelled). Explicit GP ways (F1Dash-season-notes/jeddah_gpways.txt) give 4.05 m, mirror False (auto pick was 5.76 m); --relief 4. 27 MultiViewer turns. Headshots now matched by driver name, not number (2025 #1 Verstappen no longer shows 2026 #1 Norris); Sakhir meta regenerated. (v106)
+- 2025 R7 Emilia Romagna GP / Imola (9987), missing from 2026. Auto raceway pick pruned to 34 ways, 3.42 m RMS, mirror False, --relief 6. 19 MultiViewer turns. Headshots matched by name. (v107)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
