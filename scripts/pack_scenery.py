@@ -406,6 +406,34 @@ def main():
             raise SystemExit("--streets fit rejected (scale or inlier rms out of range)")
         rt = ri.T
         rec = (1.0 / si, rt, False, -(1.0 / si) * (rt @ ti), rms_all)
+    elif args.gp_ways.startswith("icp:"):
+        # --gp-ways icp:id:1,id:2,...: seed the fit with those raceway ways, then refine with a reverse trimmed ICP
+        # (every outline point -> nearest raceway point of the whole circuit). Robust to layout variants, chicane
+        # bypasses and long ways that only partly follow the GP loop. rms reported = outline->raceway over matched points.
+        seed = set(x.strip() for x in args.gp_ways[4:].split(",") if x.strip())
+        sp = [pt for el in race["elements"] if f"id:{el.get('id')}" in seed for pt in densify(geo(el), 6.0)]
+        if len(sp) < 20:
+            raise SystemExit("icp: seed ways not found")
+        r0 = align(sp, dst, mirrors=(False,))
+        skip = ("pit", "kart", "moto", "drag", "rallycross", "skid", "drift")
+        allp = np.asarray([pt for t, g in raceways if t.get("area") != "yes" and not any(k in t.get("name", "").lower() for k in skip)
+                           for pt in densify(g, 4.0)], float)
+        dd = np.asarray(dst, float)
+        sc_, R_, t_ = r0[0], r0[1], r0[3]
+        for T in (40, 25, 15, 10, 8, 6, 6, 6, 6):
+            d, idx = nn_dist(dd, (sc_ * (R_ @ allp.T)).T + t_)
+            m = d < T
+            if m.sum() < 0.5 * len(dd):
+                break
+            sc_, R_, t_ = fit_similarity(allp[idx[m]], dd[m])
+        d, _ = nn_dist(dd, (sc_ * (R_ @ allp.T)).T + t_)
+        m = d < 8
+        rms_in = float(np.sqrt((d[m] ** 2).mean()))
+        print(f"  icp fit: seed rms={r0[4]:.2f} m; outline matched (<8 m) {100 * m.mean():.0f}%, "
+              f"matched rms={rms_in:.2f} m, median={float(np.median(d)):.2f} m scale={sc_:.4f}")
+        if m.mean() < 0.85 or not (0.92 < sc_ < 1.08):
+            raise SystemExit("icp fit rejected (coverage or scale out of range)")
+        rec = (sc_, R_, False, t_, rms_in)
     elif "auto" in gp_names:
         # --gp-ways auto: try likely GP-layout way sets, keep the best-aligned one
         lap = sum(math.dist(a, b) for a, b in zip(dst[:-1], dst[1:]))

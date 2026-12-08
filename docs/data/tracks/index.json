@@ -417,6 +417,117 @@
    "scenery": "./data/jeddah_scenery.json",
    "playlistRaces": 1,
    "source": "2025 Saudi Arabian Grand Prix replay pack (OpenF1, CC BY-NC-SA 4.0)"
+  },
+  {
+   "id": "track_ricard",
+   "kind": "map",
+   "jolpica": "ricard",
+   "name": "Circuit Paul Ricard",
+   "place": "Le Castellet",
+   "country": "France",
+   "gp": "French Grand Prix",
+   "first": 1971,
+   "last": 2022,
+   "seasons": 18,
+   "slug": "ricard",
+   "circuitKey": 28,
+   "track": "./data/tracks/ricard_track.json",
+   "scenery": "./data/ricard_scenery.json",
+   "corners": [
+    {
+     "n": 1,
+     "x": -387.59,
+     "y": 94.06,
+     "a": -280.27
+    },
+    {
+     "n": 2,
+     "x": -477.84,
+     "y": 58.35,
+     "a": -71.78
+    },
+    {
+     "n": 3,
+     "x": -969.8,
+     "y": 318.95,
+     "a": -153.8
+    },
+    {
+     "n": 4,
+     "x": -1000.29,
+     "y": 406.92,
+     "a": -127.04
+    },
+    {
+     "n": 5,
+     "x": -1103.84,
+     "y": 423.01,
+     "a": -152.23
+    },
+    {
+     "n": 6,
+     "x": -1051.44,
+     "y": 527.33,
+     "a": -263.45
+    },
+    {
+     "n": 7,
+     "x": -899.72,
+     "y": 387.14,
+     "a": -316.84
+    },
+    {
+     "n": 8,
+     "x": 116.84,
+     "y": 40.65,
+     "a": -81.94
+    },
+    {
+     "n": 9,
+     "x": 189.07,
+     "y": 72.17,
+     "a": -278.94
+    },
+    {
+     "n": 10,
+     "x": 943.38,
+     "y": -263.1,
+     "a": -317.85
+    },
+    {
+     "n": 11,
+     "x": 882.25,
+     "y": -691.55,
+     "a": -96.96
+    },
+    {
+     "n": 12,
+     "x": 877.04,
+     "y": -348.0,
+     "a": -266.51
+    },
+    {
+     "n": 13,
+     "x": 674.08,
+     "y": -393.73,
+     "a": -91.07
+    },
+    {
+     "n": 14,
+     "x": 451.32,
+     "y": -298.01,
+     "a": -263.06
+    },
+    {
+     "n": 15,
+     "x": 379.72,
+     "y": -430.59,
+     "a": -65.18
+    }
+   ],
+   "source": "MultiViewer circuit 28 outline",
+   "alignRmsM": 3.66,
+   "lapM": 5723
   }
  ]
 }

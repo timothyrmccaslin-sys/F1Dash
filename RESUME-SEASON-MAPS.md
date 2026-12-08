@@ -140,5 +140,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   mugello 2020 OSM, hockenheimring 2019 MV34, yeongam/buddh 2013, valencia 2012, fuji/magny_cours 2008, indianapolis 2007, ...
 - Shipped:
 - Tracks browser shipped: Races/Tracks tabs, 26 race circuits as map-only entries (v108)
+- ricard (Circuit Paul Ricard, last F1 2022): MultiViewer 28/2022 outline, 15 turns, scenery 3.66 m (icp fit, 98% matched), relief 4 (v109)
 <!-- /track-only -->
 - Skipped:

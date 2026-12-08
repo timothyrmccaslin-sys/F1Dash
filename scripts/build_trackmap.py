@@ -7,9 +7,8 @@ Outline source, best first:
 Writes web/data/tracks/<slug>_track.json (a replay pack with no cars), web/data/<slug>_scenery.json
 (pack_scenery aligned to that outline) and one entry in web/data/tracks/index.json.
 
-  python3 scripts/build_trackmap.py --slug portimao --name "Algarve International Circuit" \
-      --place Portimão --country Portugal --lat 37.227 --lon -8.6267 --years 2020-2021 \
-      --gp "Portuguese Grand Prix" --mv-key 147 --mv-year 2021 --relief 6
+  python3 scripts/build_trackmap.py --circuit portimao --mv-key 147 --mv-year 2021 --relief 6
+(name, place, years, Grand Prix and lat/lon come from scripts/f1_circuits.json via the Jolpica circuitId)
 """
 import argparse, json, math, re, subprocess, sys, urllib.request
 from pathlib import Path
@@ -95,8 +94,8 @@ def osm_outline(bbox, slug, target_m, ids=None):
         if H.has_edge(u, v):
             mid = ("m", u, v, len(H))
             seg = d["seg"]
-            H.add_edge(u, mid, seg=seg[: len(seg) // 2 + 1], L=d["L"] / 2)
-            H.add_edge(mid, v, seg=seg[len(seg) // 2:], L=d["L"] / 2)
+            H.add_edge(u, mid, seg=seg[: len(seg) // 2 + 1], L=d["L"] / 2, way=d["way"])
+            H.add_edge(mid, v, seg=seg[len(seg) // 2:], L=d["L"] / 2, way=d["way"])
         else:
             H.add_edge(u, v, **d)
     best = None
@@ -116,6 +115,7 @@ def osm_outline(bbox, slug, target_m, ids=None):
     err, cyc, L = best
     print(f"OSM loop: {len(cyc)} junctions, {L:.0f} m (target {target_m:.0f} m, {count} cycles scanned)", flush=True)
     pts = []
+    osm_outline.ways = sorted({f"id:{H[cyc[i]][cyc[(i + 1) % len(cyc)]]['way']}" for i in range(len(cyc))})
     for i in range(len(cyc)):
         u, v = cyc[i], cyc[(i + 1) % len(cyc)]
         seg = H[u][v]["seg"]
@@ -147,8 +147,8 @@ def main():
     ap.add_argument("--width", type=float, default=7.0, help="half track width, m")
     ap.add_argument("--gp-ways", default="auto")
     ap.add_argument("--streets", default=None)
-    ap.add_argument("--relief", default=None)
-    ap.add_argument("--smooth", default=None)
+    ap.add_argument("--relief", default="4", help="terrain clip, m (low keeps hills from hiding the track)")
+    ap.add_argument("--smooth", default="3")
     ap.add_argument("--note", default="")
     a = ap.parse_args()
     f1 = TI.F1[a.circuit]
