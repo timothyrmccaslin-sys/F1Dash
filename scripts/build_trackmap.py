@@ -10,7 +10,7 @@ Writes web/data/tracks/<slug>_track.json (a replay pack with no cars), web/data/
   python3 scripts/build_trackmap.py --circuit portimao --mv-key 147 --mv-year 2021 --relief 6
 (name, place, years, Grand Prix and lat/lon come from scripts/f1_circuits.json via the Jolpica circuitId)
 """
-import argparse, json, math, re, subprocess, sys, urllib.request
+import argparse, json, math, os, re, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +112,44 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
                 bridges.append((u, v))
                 use[v] += 1  # cut the other way there
                 use[u] += 1
+        if rel:  # wider gaps in a route relation: follow the actual road between two dangling ends (up to 250 m)
+            far = [(wid, u) for wid, u in dang if use[u] == 1]
+            if far:
+                rd = PS.overpass(f'[out:json][timeout:120];way["highway"]({s},{w},{n},{e});out geom;', f"{slug}_roads.json")
+                R = nx.Graph()
+                for el in rd["elements"]:
+                    if el.get("tags", {}).get("highway") in ("steps", "construction", "proposed") or len(el.get("geometry", [])) != len(el.get("nodes", [])):
+                        continue
+                    for nd, g in zip(el["nodes"], el["geometry"]):
+                        xy.setdefault(nd, proj(g["lat"], g["lon"]))
+                    for a_, b_ in zip(el["nodes"], el["nodes"][1:]):
+                        R.add_edge(a_, b_, L=math.dist(xy[a_], xy[b_]))
+                done = set()
+                for wid, u in far:
+                    if u in done or u not in R:
+                        continue
+                    opts = [(math.dist(xy[u], xy[v]), v) for w2, v in far if w2 != wid and v not in done and v in R]
+                    # or join the nearest node of another member way (within 100 m)
+                    opts += [(math.dist(xy[u], xy[v]), v) for v in owner if wid not in owner[v] and v in R and math.dist(xy[u], xy[v]) < 100]
+                    for dd, v in sorted(opts):
+                        if dd > 250:
+                            break
+                        try:
+                            path = nx.shortest_path(R, u, v, weight="L")
+                        except nx.NetworkXNoPath:
+                            path = [u, v] if dd < 80 else None
+                        if path is None:
+                            continue
+                        if dd < 80 and sum(math.dist(xy[path[i]], xy[path[i + 1]]) for i in range(len(path) - 1)) >= 1.6 * dd + 30:
+                            path = [u, v]  # the road way round is a detour (dual carriageway): a short straight bridge
+                        if sum(math.dist(xy[path[i]], xy[path[i + 1]]) for i in range(len(path) - 1)) < 1.6 * dd + 30:
+                            bridges.append(tuple(path))
+                            done.update((u, v))
+                            use[u] += 1
+                            use[v] += 1
+                            break
+    if os.environ.get("BTM_DEBUG"):
+        print("bridges", [(b[0], b[-1], len(b), round(sum(math.dist(xy[b[i]], xy[b[i + 1]]) for i in range(len(b) - 1)))) for b in bridges], flush=True)
     G = nx.MultiGraph()
     for el in ways:
         nodes = el["nodes"]
@@ -120,9 +158,10 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
             seg = nodes[a:b + 1]
             L = sum(math.dist(xy[seg[i]], xy[seg[i + 1]]) for i in range(len(seg) - 1))
             G.add_edge(nodes[a], nodes[b], seg=seg, L=L, way=el["id"])
-    for u, v in bridges:
+    for br in bridges:
+        u, v = br[0], br[-1]
         if not G.has_edge(u, v):
-            G.add_edge(u, v, seg=[u, v], L=math.dist(xy[u], xy[v]), way=0)
+            G.add_edge(u, v, seg=list(br), L=sum(math.dist(xy[br[i]], xy[br[i + 1]]) for i in range(len(br) - 1)), way=0)
     # parallel edges -> split with a midpoint node so simple_cycles on a Graph sees them
     H = nx.Graph()
     seen = set()

@@ -430,7 +430,7 @@ def main():
             raise SystemExit("icp: seed ways not found")
         skip = ("pit", "kart", "motocross", "moto track", "drag", "rallycross", "skid", "drift")
         allp = np.asarray([pt for t, g in raceways if t.get("area") != "yes" and not any(k in t.get("name", "").lower() for k in skip)
-                           for pt in densify(g, 4.0)], float)
+                           for pt in densify(g, 4.0)], float).reshape(-1, 2)
         if roads_too:
             allp = np.concatenate([allp, np.asarray([pt for el in osm["elements"] if el.get("tags", {}).get("highway")
                                                      for pt in densify(geo(el), 4.0)], float)])

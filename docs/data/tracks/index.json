@@ -1171,6 +1171,26 @@
    "lapM": 5578
   },
   {
+   "id": "track_valencia",
+   "kind": "map",
+   "jolpica": "valencia",
+   "name": "Valencia Street Circuit",
+   "place": "Valencia",
+   "country": "Spain",
+   "gp": "European Grand Prix",
+   "first": 2008,
+   "last": 2012,
+   "seasons": 5,
+   "slug": "valencia",
+   "circuitKey": null,
+   "track": "./data/tracks/valencia_track.json",
+   "scenery": "./data/valencia_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.6,
+   "lapM": 5314
+  },
+  {
    "id": "track_magny_cours",
    "kind": "map",
    "jolpica": "magny_cours",
