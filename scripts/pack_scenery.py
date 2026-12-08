@@ -110,11 +110,11 @@ def fit_similarity(src, dst, allow_scale=True):
     return scale, r, t
 
 
-def align(osm_pts, outline):
+def align(osm_pts, outline, mirrors=(False, True)):
     """Find T(osm) ~ outline. Returns (scale, R, mirror, t, rms)."""
     dst = np.asarray(outline, float)
     best = None
-    for mirror in (False, True):
+    for mirror in mirrors:
         src0 = np.asarray(osm_pts, float).copy()
         if mirror:
             src0[:, 1] *= -1
@@ -382,9 +382,25 @@ def main():
             pts = [q for g in gs for q in densify(g, 6.0)]
             if len(pts) < 20:
                 continue
-            r = align(pts, dst)
-            print(f"  auto candidate: {len(gs)} ways, {len(pts)} pts, rms={r[4]:.2f} m mirror={r[2]}")
-            if best is None or r[4] < best[4]:
+            if len(pts) < 0.3 * lap / 6.0:  # too little of the lap to pin the fit
+                continue
+            r = align(pts, dst, mirrors=(False,))
+            print(f"  auto candidate: {len(gs)} ways, {len(pts)} pts, rms={r[4]:.2f} m scale={r[0]:.3f}")
+            for _ in range(2):  # prune ways that don't sit on the GP outline, refit
+                tfp = make_tf(r)
+                keep = []
+                for t, g in main:
+                    qq = tfp(densify(g, 6.0))
+                    if len(qq) and float(np.median(nn_dist(qq, np.asarray(dst, float))[0])) < 12.0:
+                        keep.append(g)
+                kp = [pt for g in keep for pt in densify(g, 6.0)]
+                if len(kp) < 0.5 * lap / 6.0:
+                    break
+                r2 = align(kp, dst, mirrors=(False,))
+                print(f"    pruned to {len(keep)} ways, rms={r2[4]:.2f} m scale={r2[0]:.3f}")
+                if r2[4] < r[4] or len(kp) > len(pts):
+                    r, pts = r2, kp
+            if 0.92 < r[0] < 1.08 and (best is None or r[4] < best[4]):
                 best = r
         if best is None:
             raise SystemExit("no raceway geometry to align (street circuit?)")
