@@ -1373,6 +1373,27 @@
    "alignRmsM": 1.27,
    "lapM": 3885,
    "layout": "today's GP layout (3.9 km; F1 raced a 4.2 km version)"
+  },
+  {
+   "id": "track_zolder",
+   "kind": "map",
+   "jolpica": "zolder",
+   "name": "Zolder",
+   "place": "Heusden-Zolder",
+   "country": "Belgium",
+   "gp": "Belgian Grand Prix",
+   "first": 1973,
+   "last": 1984,
+   "seasons": 10,
+   "slug": "zolder",
+   "circuitKey": null,
+   "track": "./data/tracks/zolder_track.json",
+   "scenery": "./data/zolder_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.33,
+   "lapM": 3988,
+   "layout": "today's layout (4.0 km; F1 raced a 4.26 km version)"
   }
  ]
 }
