@@ -145,5 +145,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - sochi (Sochi Autodrom, last F1 2021): MultiViewer 79/2021, 18 turns, scenery 4.06 m matched rms but only 65% of the outline has OSM road/raceway under it (seed by brute-force search; icproads) (v111)
 - portimao (Algarve, last F1 2021): MultiViewer 147/2021, 15 turns, scenery 3.19 m (icp, 98% matched) (v112)
 - nurburgring (GP-Strecke, last F1 2020; Nordschleife years 1951-76 not drawn): MultiViewer 72/2020, 15 turns, scenery 3.02 m (v113)
+- mugello (last F1 2020): OSM raceway loop 5226 m (no MultiViewer key, no turn numbers), scenery fit 1.17 m (same OSM frame), relief 1.5 (v114)
 <!-- /track-only -->
 - Skipped:

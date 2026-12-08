@@ -172,6 +172,8 @@ def main():
     else:
         raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways)
         source = "OpenStreetMap raceway loop"
+        if a.gp_ways == "auto":  # same frame as the outline: fit on the loop's own ways
+            a.gp_ways = "icp:" + ",".join(osm_outline.ways)
     outline = resample_closed(raw, 400)
     lap_m = cumlen(outline + [outline[0]])[-1]
     print(f"outline {lap_m:.0f} m from {source}", flush=True)

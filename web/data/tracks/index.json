@@ -875,6 +875,26 @@
    "lapM": 5826
   },
   {
+   "id": "track_mugello",
+   "kind": "map",
+   "jolpica": "mugello",
+   "name": "Autodromo Internazionale del Mugello",
+   "place": "Mugello",
+   "country": "Italy",
+   "gp": "Tuscan Grand Prix",
+   "first": 2020,
+   "last": 2020,
+   "seasons": 1,
+   "slug": "mugello",
+   "circuitKey": null,
+   "track": "./data/tracks/mugello_track.json",
+   "scenery": "./data/mugello_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.17,
+   "lapM": 5222
+  },
+  {
    "id": "track_nurburgring",
    "kind": "map",
    "jolpica": "nurburgring",
