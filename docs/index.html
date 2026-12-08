@@ -166,8 +166,15 @@
     </main>
 
     <footer class="transport">
+      <button id="q-back" class="qbtn" type="button" aria-label="Back: restart, or previous race" title="Back"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
       <button id="btn-play" class="play" type="button" aria-label="Play">▶</button>
-      <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Race time" />
+      <button id="q-skip" class="qbtn" type="button" aria-label="Skip to next race" title="Skip"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button id="q-loop" class="qbtn q-loop" type="button" aria-label="Loop: off" title="Loop: off" data-loop="off"><svg class="q-loop-ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="q-loop-one" aria-hidden="true">1</span></button>
+      <span id="q-now" class="q-now" hidden></span>
+      <div class="scrub-wrap">
+        <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Race time" />
+        <output id="scrub-lap" class="scrub-lap" for="scrub" hidden></output>
+      </div>
       <span id="clock" class="clock">00:00</span>
       <label class="lap-jump">
         Lap
@@ -211,7 +218,17 @@
       <h2 id="playlist-title">Race Playlist</h2>
       <form method="dialog"><button class="pl-close" aria-label="Close">×</button></form>
     </header>
+    <section class="pq" aria-labelledby="pq-title">
+      <div class="pq-head">
+        <h3 id="pq-title">Up next <span id="pq-count" class="pq-count"></span></h3>
+        <button type="button" id="pq-clear" class="pq-clear">Clear</button>
+      </div>
+      <p id="pq-empty" class="pq-empty">Tap a race below to add it to the queue.</p>
+      <ol id="pq-list" class="pq-list" aria-label="Queue"></ol>
+    </section>
+    <h3 class="pl-lib">All races</h3>
     <ul id="playlist-list" class="pl-list"></ul>
+    <p id="pq-status" class="pq-sr" role="status" aria-live="polite"></p>
   </dialog>
 </body>
 </html>

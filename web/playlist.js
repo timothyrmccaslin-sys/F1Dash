@@ -17,8 +17,8 @@ export function fmtDate(iso) {
   return Number.isNaN(+d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-/** Fill the <dialog> list; onPick(entry) is called when a race is chosen. */
-export function render(listEl, races, currentId, onPick) {
+/** Fill the <dialog> list; onPick(entry) is called when a race is chosen. queued(id) -> times it is in the queue. */
+export function render(listEl, races, currentId, onPick, queued = () => 0) {
   listEl.replaceChildren();
   for (const e of races) {
     const li = document.createElement("li");
@@ -26,7 +26,9 @@ export function render(listEl, races, currentId, onPick) {
     b.type = "button";
     b.className = "pl-item";
     if (e.id === currentId) b.setAttribute("aria-current", "true");
-    b.innerHTML = `<span class="pl-rd"></span><span class="pl-main"><span class="pl-gp"></span><span class="pl-sub"></span></span>`;
+    b.innerHTML = `<span class="pl-rd"></span><span class="pl-main"><span class="pl-gp"></span><span class="pl-sub"></span></span><span class="pl-add"></span>`;
+    const n = queued(e.id);
+    b.querySelector(".pl-add").innerHTML = n ? `In queue${n > 1 ? ` <b>×${n}</b>` : ""} <b>+</b>` : "<b>+</b> Queue";
     b.querySelector(".pl-rd").textContent = `R${e.round ?? "?"}`;
     b.querySelector(".pl-gp").textContent = `${e.year} ${e.gp}`;
     b.querySelector(".pl-sub").textContent = [e.circuit, fmtDate(e.date)].filter(Boolean).join(" · ");

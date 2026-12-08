@@ -10,6 +10,7 @@ import { QualityGovernor, renderDpr, loadQualityMode, saveQualityMode, QUALITY_M
 import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffair } from "./offair.js";
 import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
 import { PLAYLIST_URL, normalize as normalizePlaylist, packFromEntry, render as renderPlaylist } from "./playlist.js";
+import * as Q from "./queue.js";
 import { loadWireframe, wireframeOn, onWireframeChange, loadAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -1318,6 +1319,14 @@ function renderChrome(scene) {
   $("clock").textContent = live.mode === "live" ? `${fmtClock(scene.t)} · LAP ${scene.lap || 1}${tot > 1 ? ` / ${tot}` : ""}` : fmtClock(scene.t);
   $("scrub").value = String(Math.round(scene.t));
   $("lap").value = String(scene.lap || 1);
+  const sl = $("scrub-lap");
+  if (sl && !sl.hidden) {
+    const sc = $("scrub");
+    sl.style.setProperty("--p", `${(100 * Number(sc.value)) / Math.max(1, Number(sc.max))}%`);
+    const t = `LAP ${scene.lap || 1}${state.engine.max_lap?.() > 1 ? ` / ${state.engine.max_lap()}` : ""}`;
+    if (sl.textContent !== t) sl.textContent = t;
+  }
+  if ((state.pqTick = (state.pqTick || 0) + 1) % 30 === 0) pqTransport();
   $("btn-play").textContent = state.engine.playing() ? "❚❚" : "▶";
   $("pit-legend").classList.toggle("hidden", state.view !== "circle");
 }
@@ -1537,7 +1546,12 @@ function bind() {
     if (e.playhead() >= e.duration_ms() - 1) e.set_playhead(0);
     e.set_playing(!e.playing());
   });
+  // lap readout bubble while the scrub thumb is held (touch or mouse)
+  const showLap = (on) => { const sl = $("scrub-lap"); if (sl) sl.hidden = !on; };
+  $("scrub").addEventListener("pointerdown", () => showLap(true));
+  for (const ev of ["pointerup", "pointercancel", "change", "blur"]) $("scrub").addEventListener(ev, () => setTimeout(() => showLap(false), 600));
   $("scrub").addEventListener("input", (ev) => {
+    showLap(true);
     cancelReplayLoop();
     state.engine.set_playing(false);
     state.engine.set_playhead(Number(ev.target.value));
@@ -2092,6 +2106,7 @@ function loopReplay(eng, ts, wasPlaying) {
   if (ts - replayLoop.endT < 2500) return;
   replayLoop.endT = 0;
   replayLoop.armed = false;
+  if (pqEnded()) return; // the Race Playlist queue decides what plays next
   eng.set_playhead(0);
   eng.set_playing(true); // speed and selected driver stay as they are
 }
@@ -2106,27 +2121,225 @@ function loopSim() {
   }, 2500);
 }
 
-/** Race Playlist: pick any processed race from data/packs/index.json and replay it. */
+/** Race Playlist: a music-style queue of processed races (data/packs/index.json).
+ *  Tapping a race adds it to the queue (persisted in localStorage); the transport's back / skip /
+ *  loop buttons and auto-advance work on the queue while one of its races is on screen.
+ *  Live, auto-switch-to-live and the off-air loop take over as before; the queue just stops driving. */
+const pq = { q: Q.emptyQueue(), races: null, active: false, busy: false };
+function pqSave() { try { localStorage.setItem(Q.QUEUE_KEY, Q.saveQueue(pq.q)); } catch {} }
+function pqEntry(id) { return pq.races?.find((r) => r.id === id) || null; }
+/** Is the race on screen the queue's current race (and not Live / off-air)? */
+function queueDriving() {
+  return pq.active && live.mode !== "live" && !live.offair?.active && !!Q.currentId(pq.q) && live.replay?.pack?.id === Q.currentId(pq.q);
+}
+async function pqLoadRaces() {
+  if (pq.races) return pq.races;
+  try { pq.races = normalizePlaylist(await fetch(PLAYLIST_URL, { cache: "no-cache" }).then((r) => r.json())); }
+  catch { pq.races = null; return []; }
+  let raw = null;
+  try { raw = localStorage.getItem(Q.QUEUE_KEY); } catch {}
+  pq.q = Q.loadQueue(raw, pq.races.map((r) => r.id));
+  return pq.races;
+}
+/** Play queue item `index` (restart = same race from lap 1). Leaves Live. */
+async function pqPlay(index, restart) {
+  const id = pq.q.ids[index];
+  const e = pqEntry(id);
+  if (!e) return;
+  pq.q = { ...pq.q, index };
+  pq.active = true;
+  pqSave();
+  cancelReplayLoop();
+  live.wantLive = false;
+  if (live.mode === "live") { dismissAutoLive(); exitLive(); }
+  if (live.offair) live.offair.active = false;
+  if (restart && live.replay?.pack?.id === id) {
+    live.replay.engine.set_playhead(0);
+    live.replay.engine.set_playing(true);
+  } else {
+    pq.busy = true;
+    try { await showReplay(packFromEntry(e)); } catch { /* keep what's on screen */ }
+    pq.busy = false;
+  }
+  liveUi();
+  pqRender();
+}
+/** End of a race on its own while the queue is driving: next / repeat / stop. Returns true if handled. */
+function pqEnded() {
+  if (!queueDriving() || pq.busy) return false;
+  const go = Q.onEnded(pq.q);
+  if (go) pqPlay(go.index, go.restart);
+  else { pq.active = false; pqRender(); } // end of queue, loop off: stay on the finished race
+  return true;
+}
+function pqTransport() {
+  const driving = queueDriving();
+  const n = pq.q.ids.length;
+  const skip = $("q-skip"), loopB = $("q-loop"), now = $("q-now");
+  if (skip) skip.disabled = !(driving ? Q.skip(pq.q) : n > 0);
+  if (loopB) {
+    const label = { off: "Loop: off", all: "Loop: repeat queue", one: "Loop: repeat this race" }[pq.q.loop];
+    loopB.dataset.loop = pq.q.loop;
+    loopB.setAttribute("aria-label", label);
+    loopB.title = label;
+  }
+  if (now) {
+    const e = driving ? pqEntry(Q.currentId(pq.q)) : null;
+    now.hidden = !e;
+    if (e) now.innerHTML = `<b>${pq.q.index + 1}/${n}</b> `, now.append(document.createTextNode(e.gp.replace(/ Grand Prix$/, " GP")));
+  }
+}
+function pqRender() {
+  pqTransport();
+  const list = $("pq-list");
+  if (!list) return;
+  const driving = queueDriving();
+  list.replaceChildren();
+  pq.q.ids.forEach((id, i) => {
+    const e = pqEntry(id);
+    const li = document.createElement("li");
+    li.className = "pq-item";
+    li.dataset.i = String(i);
+    if (driving && i === pq.q.index) li.setAttribute("aria-current", "true");
+    li.innerHTML = `<button type="button" class="pq-handle" aria-label="Reorder (drag, or use arrow keys)">≡</button>
+      <button type="button" class="pq-play"><span class="pq-n"></span><span class="pq-t"></span></button>
+      <button type="button" class="pq-rm">×</button>`;
+    const title = e ? `${e.year} ${e.gp}` : id;
+    li.querySelector(".pq-n").textContent = driving && i === pq.q.index ? "▶" : String(i + 1);
+    li.querySelector(".pq-t").textContent = title;
+    li.querySelector(".pq-play").setAttribute("aria-label", `Play ${title}`);
+    li.querySelector(".pq-rm").setAttribute("aria-label", `Remove ${title} from the queue`);
+    list.append(li);
+  });
+  $("pq-empty").hidden = pq.q.ids.length > 0;
+  $("pq-clear").hidden = !pq.q.ids.length;
+  $("pq-count").textContent = pq.q.ids.length ? `· ${pq.q.ids.length}` : "";
+  const lib = $("playlist-list");
+  if (lib && pq.races && $("playlist").open) {
+    const counts = {};
+    for (const id of pq.q.ids) counts[id] = (counts[id] || 0) + 1;
+    renderPlaylist(lib, pq.races, live.replay?.pack?.id, pqAddFromLibrary, (id) => counts[id] || 0);
+  }
+}
+function pqAnnounce(msg) { const s = $("pq-status"); if (s) { s.textContent = ""; requestAnimationFrame(() => { s.textContent = msg; }); } }
+function pqAddFromLibrary(e) {
+  const wasDriving = queueDriving();
+  pq.q = Q.add(pq.q, e.id);
+  pqSave();
+  pqAnnounce(`${e.year} ${e.gp} added to the queue`);
+  // nothing from the queue is playing yet: start with the race just picked
+  if (!wasDriving) { $("playlist").close(); pqPlay(pq.q.ids.length - 1, false); }
+  else pqRender();
+}
+/** Drag-to-reorder with a handle (pointer events, one pointer, Escape cancels); arrow keys on the handle too. */
+function pqBindReorder(list) {
+  let drag = null;
+  const items = () => [...list.children];
+  const finish = (commit) => {
+    if (!drag) return;
+    const { li, from } = drag;
+    li.classList.remove("dragging");
+    li.style.translate = "";
+    document.documentElement.classList.remove("pq-grabbing");
+    const to = commit ? drag.to : from;
+    drag = null;
+    if (commit && to !== from) {
+      pq.q = Q.move(pq.q, from, to);
+      pqSave();
+      pqAnnounce(`Moved to position ${to + 1}`);
+    }
+    pqRender();
+  };
+  list.addEventListener("pointerdown", (ev) => {
+    const h = ev.target.closest(".pq-handle");
+    if (!h || drag || ev.button !== 0) return;
+    const li = h.closest(".pq-item");
+    ev.preventDefault();
+    h.setPointerCapture(ev.pointerId);
+    drag = { li, h, id: ev.pointerId, y0: ev.clientY, from: Number(li.dataset.i), to: Number(li.dataset.i) };
+    li.classList.add("dragging");
+    document.documentElement.classList.add("pq-grabbing");
+  });
+  list.addEventListener("pointermove", (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const dy = ev.clientY - drag.y0;
+    drag.li.style.translate = `0 ${dy}px`;
+    // destination from layout midpoints of the other rows
+    const mid = drag.li.offsetTop + drag.li.offsetHeight / 2 + dy;
+    let to = 0;
+    for (const el of items()) {
+      if (el === drag.li) continue;
+      if (el.offsetTop + el.offsetHeight / 2 < mid) to++;
+    }
+    drag.to = to;
+    // keep the list scrolling while dragging near its edges
+    const r = list.getBoundingClientRect();
+    if (ev.clientY < r.top + 24) list.scrollTop -= 8; else if (ev.clientY > r.bottom - 24) list.scrollTop += 8;
+  });
+  list.addEventListener("pointerup", (ev) => { if (drag && ev.pointerId === drag.id) finish(true); });
+  list.addEventListener("pointercancel", (ev) => { if (drag && ev.pointerId === drag.id) finish(false); });
+  list.addEventListener("lostpointercapture", (ev) => { if (drag && ev.pointerId === drag.id) finish(true); });
+  list.addEventListener("keydown", (ev) => {
+    if (drag && ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
+    const h = ev.target.closest(".pq-handle");
+    if (!h || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+    ev.preventDefault();
+    const from = Number(h.closest(".pq-item").dataset.i);
+    const to = from + (ev.key === "ArrowUp" ? -1 : 1);
+    if (to < 0 || to >= pq.q.ids.length) return;
+    pq.q = Q.move(pq.q, from, to);
+    pqSave();
+    pqRender();
+    list.children[to]?.querySelector(".pq-handle")?.focus();
+    pqAnnounce(`Moved to position ${to + 1}`);
+  });
+  list.addEventListener("click", (ev) => {
+    const li = ev.target.closest(".pq-item");
+    if (!li) return;
+    const i = Number(li.dataset.i);
+    if (ev.target.closest(".pq-rm")) {
+      const t = li.querySelector(".pq-t").textContent;
+      pq.q = Q.removeAt(pq.q, i);
+      if (pq.q.index < 0) pq.active = false;
+      pqSave();
+      pqRender();
+      pqAnnounce(`${t} removed`);
+      (list.children[Math.min(i, list.children.length - 1)]?.querySelector(".pq-rm") || $("pq-clear"))?.focus?.();
+    } else if (ev.target.closest(".pq-play")) {
+      $("playlist").close();
+      pqPlay(i, live.replay?.pack?.id === pq.q.ids[i]);
+    }
+  });
+}
 function bindPlaylist() {
-  const btn = $("playlist-btn"), dlg = $("playlist"), list = $("playlist-list");
+  const btn = $("playlist-btn"), dlg = $("playlist");
   if (!btn || !dlg) return;
-  let races = null;
   btn.addEventListener("click", async () => {
-    try { races ||= normalizePlaylist(await fetch(PLAYLIST_URL, { cache: "no-cache" }).then((r) => r.json())); }
-    catch { races = []; }
-    renderPlaylist(list, races, live.replay?.pack?.id, playEntry);
+    await pqLoadRaces();
     if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+    pqRender();
   });
   // closedby="any" fallback for browsers without it: tap the backdrop to close
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
-  async function playEntry(e) {
-    dlg.close();
-    live.wantLive = false;
-    if (live.mode === "live") { dismissAutoLive(); exitLive(); }
-    if (live.offair) live.offair.active = false;
-    try { await showReplay(packFromEntry(e)); } catch { /* keep what's on screen */ }
-    liveUi();
-  }
+  $("pq-clear").addEventListener("click", () => { pq.q = Q.clear(pq.q); pq.active = false; pqSave(); pqRender(); pqAnnounce("Queue cleared"); });
+  pqBindReorder($("pq-list"));
+  $("q-loop").addEventListener("click", () => { pq.q = Q.cycleLoop(pq.q); pqSave(); pqTransport(); });
+  $("q-skip").addEventListener("click", async () => {
+    await pqLoadRaces();
+    const go = queueDriving() ? Q.skip(pq.q) : (pq.q.ids.length ? { index: Math.max(0, pq.q.index), restart: false } : null);
+    if (go) pqPlay(go.index, go.restart);
+  });
+  $("q-back").addEventListener("click", async () => {
+    const eng = state.engine;
+    if (!queueDriving()) { // no queue on screen: back just restarts the race
+      if (live.mode === "live" || !eng) return;
+      cancelReplayLoop(); eng.set_playhead(0); eng.set_playing(true); return;
+    }
+    const go = Q.back(pq.q, eng.playhead());
+    if (go) pqPlay(go.index, go.restart);
+  });
+  // restore the saved queue (and its loop mode) quietly; it starts driving only when the user plays from it
+  pqLoadRaces().then(() => pqTransport());
 }
 
 async function loadFirstAvailablePack(first) {

@@ -105,3 +105,11 @@ Notes:
 - Circuit entry for live mode/turns: `node scripts/slim_circuit.mjs 150 <pack> "Lusail International Circuit" ./data/lusail_scenery.json --merge web/data/circuits.json`.
 
 OpenF1 public REST returns 401 during any live session, so don't pack during a race weekend session.
+
+## Race Playlist player (v103)
+- web/queue.js (pure queue model, tested in web/queue.test.js), wired in app.js (pq*), UI in index.html/styles.css.
+- Queue persists in localStorage "f1dash-queue-v1". Loop modes off -> all -> one. Back restarts, or goes to the previous
+  race within 5 s of the start. Race end auto-advances. Only drives playback when not Live, not off-air, and the race on
+  screen is the queue's current one, so Live, auto-switch-to-live and the off-air loop are unchanged.
+- Media Session not added: music.js already owns navigator.mediaSession.
+- Test drive: /workspace/F1Dash-season-notes/player-shot.mjs <ipad|phone> <outprefix> (server on :8798 serving web/).
