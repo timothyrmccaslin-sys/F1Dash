@@ -1375,6 +1375,26 @@
    "layout": "today's GP layout (3.9 km; F1 raced a 4.2 km version)"
   },
   {
+   "id": "track_dijon",
+   "kind": "map",
+   "jolpica": "dijon",
+   "name": "Dijon-Prenois",
+   "place": "Dijon",
+   "country": "France",
+   "gp": "French Grand Prix",
+   "first": 1974,
+   "last": 1984,
+   "seasons": 6,
+   "slug": "dijon",
+   "circuitKey": null,
+   "track": "./data/tracks/dijon_track.json",
+   "scenery": "./data/dijon_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.27,
+   "lapM": 3711
+  },
+  {
    "id": "track_zolder",
    "kind": "map",
    "jolpica": "zolder",

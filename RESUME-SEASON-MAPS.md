@@ -160,6 +160,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - donington (last F1 1993): OSM GP loop with Melbourne hairpin 3994 m (target 4023), no turn numbers, scenery 1.24 m (v126)
 - brands_hatch (last F1 1986): OSM GP loop 3888 m = today's GP layout (F1 4206 m), --osm-tol 0.1, layout note shown, scenery 1.27 m; SKIP no longer drops 'Paddock Hill' (v127)
 - zolder (last F1 1984): OSM loop 3992 m = today's layout (F1 4262 m), tol 0.1, layout note, scenery 1.33 m (v128)
+- dijon (last F1 1984): OSM loop 3713 m (target 3887, 4.5% short), no turn numbers, scenery 1.27 m (v129)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
@@ -167,3 +168,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
   - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
   - detroit (1982-88 street circuit): no OSM raceway; today's Belle Isle/downtown courses are different layouts.
+  - dallas (Fair Park 1984): temporary street circuit, no OSM raceway.
+  - long_beach (1976-83): street circuit; today's IndyCar Long Beach course is a different layout, no OSM raceway for the F1 one.
+  - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
