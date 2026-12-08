@@ -237,6 +237,19 @@
    "scenery": "./data/miami_scenery.json"
   },
   {
+   "id": "2026_r03_suzuka_race",
+   "year": 2026,
+   "round": 3,
+   "gp": "Japanese Grand Prix",
+   "date": "2026-03-29",
+   "circuit": "Suzuka",
+   "circuitKey": 46,
+   "pack": "./data/packs/2026_r03_suzuka_race.json",
+   "meta": "./data/packs/2026_r03_suzuka_meta.json",
+   "weather": "./data/packs/2026_r03_suzuka_weather.json",
+   "scenery": "./data/suzuka_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
