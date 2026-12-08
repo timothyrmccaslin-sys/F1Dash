@@ -1167,6 +1167,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.27,
    "lapM": 5578
+  },
+  {
+   "id": "track_fuji",
+   "kind": "map",
+   "jolpica": "fuji",
+   "name": "Fuji Speedway",
+   "place": "Oyama",
+   "country": "Japan",
+   "gp": "Japanese Grand Prix",
+   "first": 1976,
+   "last": 2008,
+   "seasons": 4,
+   "slug": "fuji",
+   "circuitKey": null,
+   "track": "./data/tracks/fuji_track.json",
+   "scenery": "./data/fuji_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.28,
+   "lapM": 4537
   }
  ]
 }
