@@ -263,6 +263,19 @@
    "scenery": "./data/shanghai_scenery.json"
   },
   {
+   "id": "2026_r01_melbourne_race",
+   "year": 2026,
+   "round": 1,
+   "gp": "Australian Grand Prix",
+   "date": "2026-03-08",
+   "circuit": "Melbourne",
+   "circuitKey": 10,
+   "pack": "./data/packs/2026_r01_melbourne_race.json",
+   "meta": "./data/packs/2026_r01_melbourne_meta.json",
+   "weather": "./data/packs/2026_r01_melbourne_weather.json",
+   "scenery": "./data/melbourne_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
