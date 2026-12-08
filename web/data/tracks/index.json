@@ -1247,6 +1247,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.37,
    "lapM": 4252
+  },
+  {
+   "id": "track_jerez",
+   "kind": "map",
+   "jolpica": "jerez",
+   "name": "Circuito de Jerez",
+   "place": "Jerez de la Frontera",
+   "country": "Spain",
+   "gp": "European Grand Prix",
+   "first": 1986,
+   "last": 1997,
+   "seasons": 7,
+   "slug": "jerez",
+   "circuitKey": null,
+   "track": "./data/tracks/jerez_track.json",
+   "scenery": "./data/jerez_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.37,
+   "lapM": 4413
   }
  ]
 }
