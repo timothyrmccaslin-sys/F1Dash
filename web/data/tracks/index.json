@@ -1457,6 +1457,27 @@
    "layout": "today's layout (4.0 km; F1 raced a 4.26 km version)"
   },
   {
+   "id": "track_long_beach",
+   "kind": "map",
+   "jolpica": "long_beach",
+   "name": "Long Beach",
+   "place": "California",
+   "country": "USA",
+   "gp": "United States Grand Prix West",
+   "first": 1976,
+   "last": 1983,
+   "seasons": 8,
+   "slug": "long_beach",
+   "circuitKey": null,
+   "track": "./data/tracks/long_beach_track.json",
+   "scenery": "./data/long_beach_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.3,
+   "lapM": 3242,
+   "layout": "today's 3.2 km Grand Prix of Long Beach course (F1's 1976–83 layouts differed)"
+  },
+  {
    "id": "track_jarama",
    "kind": "map",
    "jolpica": "jarama",

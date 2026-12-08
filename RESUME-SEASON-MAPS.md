@@ -174,13 +174,13 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Prince George Circuit (map only): lap from the OSM circuit relation 2579523 (3.89 km, the F1 3.92 km lap including the public-road straight), no turn numbers. build_trackmap --osm-route (road routing through waypoints) added; tried on Reims, which stays skipped. (v140)
 - - Valencia Street Circuit (map only): OSM circuit relation 280461 (5.33 km vs 5.419 km; three mapping gaps bridged, 18/61 m straight and 156 m along the road), no turn numbers. pack_scenery icproads now copes with no raceways in the box. (v141)
 - - Adelaide (map only): today's 3.26 km Adelaide 500 layout from the OSM circuit relation 3121459 (F1 raced the 3.78 km layout, noted under the map), no turn numbers. (v142)
+- - Long Beach (map only): today's 3.25 km Grand Prix of Long Beach course from the OSM route relation 18052024 (F1's 1976-83 layouts differed, noted under the map), no turn numbers. (v143)
 <!-- /track-only -->
 - Skipped:
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
   - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
   - detroit (1982-88 street circuit): no OSM raceway; today's Belle Isle/downtown courses are different layouts.
   - dallas (Fair Park 1984): temporary street circuit, no OSM raceway.
-  - long_beach (1976-83): street circuit; today's IndyCar Long Beach course is a different layout, no OSM raceway for the F1 one.
   - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
   - nivelles (1972-74): demolished.
   - essarts (Rouen-les-Essarts, 1952-68): public-road circuit, demolished.
