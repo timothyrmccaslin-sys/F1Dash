@@ -332,6 +332,8 @@ def main():
     ap.add_argument("--floor", type=float, default=None, help="clamp terrain at/above this height (m); hides sea-floor bathymetry on coastal circuits")
     ap.add_argument("--relief", type=float, default=None, help="clip terrain to median +/- this many metres")
     ap.add_argument("--smooth", type=int, default=2, help="terrain smoothing passes (more for flat circuits)")
+    ap.add_argument("--streets", default="", help="street circuits: comma-separated OSM street names the race runs on; "
+                    "fits the outline onto those roads (trimmed ICP) instead of raceway ways")
     ap.add_argument("--tag", default="", help="cache-file prefix for this circuit (keeps circuits' caches apart)")
     ap.add_argument("--gp-ways", default="Abbey,Farm Curve,Village,The Loop,Aintree,Wellington Straight,"
                     "Brooklands,Luffield,Woodcote,Copse,Maggotts,Becketts,Chapel Curve,Hangar Straight,"
@@ -368,7 +370,29 @@ def main():
             if tags.get("name", "").strip().lower() in gp_names or f"id:{el.get('id')}" in gp_names:  # id:<osm way> for unnamed GP loops
                 rpts += densify(g, 6.0)
     dst = densify([tuple(p) for p in outline] + [tuple(outline[0])], 6.0)
-    if "auto" in gp_names:
+    if args.streets:
+        names = set(x.strip() for x in args.streets.split(",") if x.strip())
+        rp = np.asarray([pt for el in osm["elements"]
+                         if el.get("tags", {}).get("highway") and el["tags"].get("name") in names
+                         for pt in densify(geo(el), 4.0)], float)
+        if len(rp) < 200:
+            raise SystemExit("--streets: too few named road points")
+        si, ri, _, ti, _ = align(dst, rp, mirrors=(False,))  # outline -> named streets
+        src = np.asarray(dst, float)
+        for _ in range(40):  # trimmed ICP: sections off the named streets (bridges, plazas) don't pull the fit
+            cur = (si * (ri @ src.T)).T + ti
+            d, idx = nn_dist(cur, rp)
+            keep = d <= np.quantile(d, 0.85)
+            si, ri, ti = fit_similarity(src[keep], rp[idx[keep]])
+        d, _ = nn_dist((si * (ri @ src.T)).T + ti, rp)
+        rms_all = float(np.sqrt((d ** 2).mean()))
+        rms_in = float(np.sqrt((d[d <= np.quantile(d, 0.9)] ** 2).mean()))
+        print(f"  streets fit: {len(rp)} road pts, rms={rms_all:.2f} m, inlier(90%) rms={rms_in:.2f} m, median={float(np.median(d)):.2f} m scale={si:.4f}")
+        if not (0.95 < si < 1.05) or rms_in > 6.0:
+            raise SystemExit("--streets fit rejected (scale or inlier rms out of range)")
+        rt = ri.T
+        rec = (1.0 / si, rt, False, -(1.0 / si) * (rt @ ti), rms_in)
+    elif "auto" in gp_names:
         # --gp-ways auto: try likely GP-layout way sets, keep the best-aligned one
         lap = sum(math.dist(a, b) for a, b in zip(dst[:-1], dst[1:]))
         def wlen(g):

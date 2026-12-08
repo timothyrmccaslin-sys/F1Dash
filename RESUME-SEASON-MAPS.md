@@ -16,6 +16,9 @@ free for feature requests).
   kart track and quarter-mile next to Interlagos (scale clamped at 0.90, 11 m RMS). Fixed by passing the
   GP raceway ways by id (list in the commit; pruned to 4.41 m RMS, mirror False) and `--relief 5`:
   Interlagos sits in a bowl and the 8x terrain exaggeration hid Curva do Sol and the main straight.
+- 2026 R17 Singapore (11388) (v86). Street circuit with no raceway ways: scenery uses the new
+  `--streets "<OSM street names>"` fit (outline onto the named roads, trimmed ICP; 4.43 m RMS, 3.17 m inlier RMS),
+  plus `--floor 0 --relief 1.5 --smooth 4` because SRTM picks up the skyscrapers. Street list: see the commit / notes.
 
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
@@ -58,6 +61,9 @@ Run each line from the repo root, check the screenshot, then ship (bump cache, m
    Commit, then `git push origin HEAD:main`. Push only a complete track.
 
 Notes:
+- Street circuits (Singapore, Baku, Monaco, Miami, Las Vegas-style): pass `--streets` with the circuit's road names
+  (build_track.py forwards it). Flat city circuits also want `--floor 0 --relief 1.5 --smooth 4` (pack_scenery directly).
+- Steep circuits (Interlagos): `--relief 5` or so, or the exaggerated terrain hides parts of the track.
 - `scenery-cache/` is not keyed by track. Delete it before each new track.
 - `pack_drivers.py` overwrites `web/img/drivers/<n>.webp`. Restore those with git and point the
   meta photos at `img/drivers/live/*` (keep the current-season headshots).
