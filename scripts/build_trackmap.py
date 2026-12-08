@@ -125,9 +125,22 @@ def osm_outline(bbox, slug, target_m, ids=None):
         err = abs(L - target_m)
         if best is None or err < best[0]:
             best = (err, cyc, L)
+    for el in ways:  # a single closed way (the whole GP lap as one ring) is a self-loop the cycle search skips
+        nodes = el["nodes"]
+        if nodes[0] == nodes[-1]:
+            L = sum(math.dist(xy[nodes[i]], xy[nodes[i + 1]]) for i in range(len(nodes) - 1))
+            if best is None or abs(L - target_m) < best[0]:
+                best = (abs(L - target_m), ("ring", el["id"]), L)
     if best is None:
         raise SystemExit("no closed raceway loop in OSM")
     err, cyc, L = best
+    if target_m and abs(L - target_m) > 0.06 * target_m:
+        raise SystemExit(f"no OSM raceway loop near the GP length (best {L:.0f} m, target {target_m:.0f} m)")
+    if isinstance(cyc, tuple) and cyc[0] == "ring":
+        el = next(e for e in ways if e["id"] == cyc[1])
+        print(f"OSM loop: one closed way {cyc[1]}, {L:.0f} m (target {target_m:.0f} m)", flush=True)
+        osm_outline.ways = [f"id:{cyc[1]}"]
+        return [xy[nd] for nd in el["nodes"][:-1]], L
     print(f"OSM loop: {len(cyc)} junctions, {L:.0f} m (target {target_m:.0f} m, {count} cycles scanned)", flush=True)
     pts = []
     osm_outline.ways = sorted({f"id:{H[cyc[i]][cyc[(i + 1) % len(cyc)]]['way']}" for i in range(len(cyc))})

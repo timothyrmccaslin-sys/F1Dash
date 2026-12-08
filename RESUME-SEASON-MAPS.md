@@ -150,6 +150,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - yeongam (Korean International Circuit, last F1 2013): OSM raceway loop 5589 m (target 5615), no turn numbers, scenery 1.27 m; loop finder now skips karting/rally/pit/narrow ways and dedupes shared stretches (v116)
 - buddh (last F1 2013): OSM loop 5121 m (target 5125), no turn numbers, scenery 1.24 m (v117)
 - fuji (last F1 2008; 2005 layout, not the 1976-77 one): OSM loop 4542 m, no turn numbers, scenery 1.28 m (v118)
+- magny_cours (last F1 2008): OSM closed way 4440 m (target 4411), no turn numbers, scenery 1.34 m; loop finder now takes single closed ways and rejects loops >6% off the GP length (v119)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.

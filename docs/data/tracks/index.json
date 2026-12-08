@@ -1169,6 +1169,26 @@
    "lapM": 5578
   },
   {
+   "id": "track_magny_cours",
+   "kind": "map",
+   "jolpica": "magny_cours",
+   "name": "Circuit de Nevers Magny-Cours",
+   "place": "Magny Cours",
+   "country": "France",
+   "gp": "French Grand Prix",
+   "first": 1991,
+   "last": 2008,
+   "seasons": 18,
+   "slug": "magny_cours",
+   "circuitKey": null,
+   "track": "./data/tracks/magny_cours_track.json",
+   "scenery": "./data/magny_cours_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.34,
+   "lapM": 4434
+  },
+  {
    "id": "track_fuji",
    "kind": "map",
    "jolpica": "fuji",
