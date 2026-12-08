@@ -179,14 +179,11 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Detroit (map only): today's 2.68 km downtown Detroit Grand Prix course from the OSM circuit relation 17665938 (F1 raced 1982-88 on a different ~4 km Renaissance Center layout, noted under the map), no turn numbers. (v145)
 - - Pescara (map only, approximate): 26.2 km road route (build_trackmap --osm-route, no preferred roads) from Via del Circuito in Pescara through Villa Raspa, Valle Carbone, Spoltore, Case Fornace, Cappelle sul Tavo, Montesilvano and back down the coast; 25.8 km official. Scenery thinned with scripts/thin_scenery.py --bld 100 --road 150 (3.4 MB -> 1.2 MB). (v146)
 <!-- /track-only -->
-- Skipped:
-  - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
-  - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
-  - dallas (Fair Park 1984): temporary street circuit, no OSM raceway.
-  - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
-  - nivelles (1972-74): demolished.
-  - essarts (Rouen-les-Essarts, 1952-68): public-road circuit, demolished.
-  - reims (Reims-Gueux, 1950-66): public roads; the 1954-66 lap used two bypass roads and the Muizon hairpin, which no longer exist, and today's D27/N31/Gueux-Muizon roads give 10.7 km against 8.3 km, so the layout can't be reproduced. Only the pits/stands remain.
-  - zeltweg (1964): airfield circuit, no OSM raceway.
-  - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
-  - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads.
+- Skipped (checked Dec 8: OSM raceways, circuit/route relations, disused/abandoned raceway tags, MultiViewer):
+  - phoenix (1989-91): street circuit; no OSM circuit relation or raceway, and no source for the exact street sequence.
+  - dallas (Fair Park 1984): temporary street circuit inside Fair Park; nothing mapped.
+  - long-gone venues: jacarepagua (demolished 2012 for the Olympic Park), las_vegas (Caesars Palace car park 1981-82), nivelles (1972-74, demolished), riverside (1960, demolished).
+  - essarts (Rouen-les-Essarts, 1952-68): only short disused-raceway fragments in OSM; the Nouveau Monde section was cut by the autoroute.
+  - reims (Reims-Gueux, 1950-66): the 1954-66 lap used two bypass roads and the Muizon hairpin, which no longer exist; today's D27/N31/Gueux-Muizon roads give 10.7 km against 8.3 km.
+  - zeltweg (1964): airfield runway/taxiway circuit; OSM has the runways but nothing that fixes the 3.2 km layout.
+  - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), ain-diab (Casablanca 1958), bremgarten (Bern 1950-54): public-road circuits with no OSM circuit relation and no reliable street-by-street description, so a road route would be guesswork.
