@@ -154,6 +154,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - indianapolis (last F1 2007; road course, 1950-60 Indy 500 oval years not drawn): OSM loop 4195 m (target 4192), no turn numbers, scenery 1.41 m; UNVERIFIED that the OSM infield is exactly the 2000-07 F1 infield (v120)
 - galvez (Buenos Aires, last F1 1998): OSM loop 4258 m matching the 1995-98 No. 6 length (4259); UNVERIFIED that this combination of the many OSM variants is exactly No. 6; no turn numbers, scenery 1.37 m (v121)
 - jerez (last F1 1997): OSM loop 4418 m (target 4428), no turn numbers, scenery 1.37 m (v122)
+- estoril (last F1 1996): OSM loop 4353 m (target 4360, the 1994-96 layout), no turn numbers, scenery 1.22 m (v123)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.

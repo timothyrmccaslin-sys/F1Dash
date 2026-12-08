@@ -1267,6 +1267,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.37,
    "lapM": 4413
+  },
+  {
+   "id": "track_estoril",
+   "kind": "map",
+   "jolpica": "estoril",
+   "name": "Autódromo do Estoril",
+   "place": "Estoril",
+   "country": "Portugal",
+   "gp": "Portuguese Grand Prix",
+   "first": 1984,
+   "last": 1996,
+   "seasons": 13,
+   "slug": "estoril",
+   "circuitKey": null,
+   "track": "./data/tracks/estoril_track.json",
+   "scenery": "./data/estoril_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.22,
+   "lapM": 4347
   }
  ]
 }
