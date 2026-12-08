@@ -21,7 +21,7 @@ import tracks_index as TI  # noqa: E402
 from pack_session import resample_closed, normals, cumlen  # noqa: E402
 
 UA = "F1Dash-trackmap/1.0 (+https://github.com/timothyrmccaslin-sys/F1Dash)"
-SKIP = re.compile(r"pit|box|kart|cart|rally|paddock|service|lane|stand|access|parking|drift|skid|test|track day|offroad|motocross|dirt|oval", re.I)
+SKIP = re.compile(r"pit|box|kart|cart|rally|paddock(?! hill)|service|lane|stand|access|parking|drift|skid|test|track day|offroad|motocross|dirt|oval", re.I)
 
 
 def skip_way(t):
@@ -63,7 +63,7 @@ def mv_outline(key, year, slug):
     return pts, corners
 
 
-def osm_outline(bbox, slug, target_m, ids=None):
+def osm_outline(bbox, slug, target_m, ids=None, tol=0.06):
     """Closed raceway loop closest to the GP length, in the same LocalProj frame pack_scenery uses."""
     import networkx as nx
     s, w, n, e = bbox
@@ -134,7 +134,7 @@ def osm_outline(bbox, slug, target_m, ids=None):
     if best is None:
         raise SystemExit("no closed raceway loop in OSM")
     err, cyc, L = best
-    if target_m and abs(L - target_m) > 0.06 * target_m:
+    if target_m and abs(L - target_m) > tol * target_m:
         raise SystemExit(f"no OSM raceway loop near the GP length (best {L:.0f} m, target {target_m:.0f} m)")
     if isinstance(cyc, tuple) and cyc[0] == "ring":
         el = next(e for e in ways if e["id"] == cyc[1])
@@ -171,6 +171,7 @@ def main():
     ap.add_argument("--mv-key", type=int, default=0)
     ap.add_argument("--mv-year", type=int, default=2021)
     ap.add_argument("--osm-km", type=float, default=0.0, help="GP lap length for the OSM loop pick")
+    ap.add_argument("--osm-tol", type=float, default=0.06, help="max loop-length mismatch vs the GP lap (layout changed since)")
     ap.add_argument("--osm-ways", default=None, help="explicit OSM way ids for the loop (id:1,id:2)")
     ap.add_argument("--width", type=float, default=7.0, help="half track width, m")
     ap.add_argument("--gp-ways", default="auto")
@@ -199,7 +200,7 @@ def main():
         raw, corners = mv_outline(a.mv_key, a.mv_year, a.slug)
         source = f"MultiViewer circuit {a.mv_key} outline"
     else:
-        raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways)
+        raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol)
         source = "OpenStreetMap raceway loop"
         if a.gp_ways == "auto":  # same frame as the outline: fit on the loop's own ways
             a.gp_ways = "icp:" + ",".join(osm_outline.ways)

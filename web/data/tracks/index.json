@@ -1352,6 +1352,27 @@
    "alignRmsM": 1.27,
    "lapM": 4509,
    "layout": "today's layout (F1 raced the 1992 version)"
+  },
+  {
+   "id": "track_brands_hatch",
+   "kind": "map",
+   "jolpica": "brands_hatch",
+   "name": "Brands Hatch",
+   "place": "Kent",
+   "country": "UK",
+   "gp": "British Grand Prix",
+   "first": 1964,
+   "last": 1986,
+   "seasons": 14,
+   "slug": "brands_hatch",
+   "circuitKey": null,
+   "track": "./data/tracks/brands_hatch_track.json",
+   "scenery": "./data/brands_hatch_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.27,
+   "lapM": 3885,
+   "layout": "today's GP layout (3.9 km; F1 raced a 4.2 km version)"
   }
  ]
 }
