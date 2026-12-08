@@ -2,6 +2,7 @@
 // session. Tickets are short-lived and single-use; the socket is the live room.
 import { RELAY } from "./live.js";
 import { auth } from "./auth.js";
+import { streamerOn, onStreamerChange, streamerActive } from "./prefs.js";
 
 const KEY = "f1dash-layers-v1"; // layers persist chat on/off via app.js; this file only talks to the socket
 const PHONE = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -166,8 +167,13 @@ function focusOnOpen() {
   if (isPhone()) (closeBtn || input)?.focus({ preventScroll: true });
 }
 
+let wantOpen = false;   // what the Chat layer asks for; Streamer Mode overrides it while on
+const hiddenByStreamer = () => streamerActive(streamerOn(), auth.user);
+
 export function setOpen(v) {
-  open = !!v;
+  wantOpen = !!v;
+  open = wantOpen && !hiddenByStreamer();
+  if (!open && wantOpen) logEl?.replaceChildren(); // Streamer Mode: no other users' names left in the page
   const app = $("app");
   if (root) root.hidden = !open;
   if (app) app.classList.toggle("is-chat", open);
@@ -178,7 +184,7 @@ export function setOpen(v) {
     requestAnimationFrame(() => { if (stick) scrollToEnd(); });
   } else {
     disconnect();
-    if (isPhone()) $("layers-btn")?.focus();
+    if (isPhone() && !wantOpen) $("layers-btn")?.focus();
   }
 }
 
@@ -376,6 +382,7 @@ export function init() {
     if (open && (!ws || ws.readyState !== WebSocket.OPEN)) { retry = 0; connect(); }
   });
   matchMedia(PHONE).addEventListener("change", () => { if (open) applyPhoneModal(true); });
+  onStreamerChange(() => setOpen(wantOpen));
   auth.onChange(() => {
     setComposer();
     if (open) connect(); // reconnect with (or without) a ticket

@@ -3,7 +3,7 @@
 // opaque bearer token kept in localStorage (no cookies, so it works on iOS and in the installed PWA).
 // Dormant, with no UI, until the Worker reports a configured Google client ID.
 import { RELAY } from "./live.js";
-import { loadWireframe, wireframeOn, setWireframe, loadAutoLive, autoLiveOn, setAutoLive } from "./prefs.js";
+import { loadWireframe, wireframeOn, setWireframe, loadAutoLive, autoLiveOn, setAutoLive, streamerOn, onStreamerChange } from "./prefs.js";
 
 const KEY = "f1dash-auth-v1";        // { token, expiresAt, user }
 const NONCE_KEY = "f1dash-auth-nonce"; // { nonce, t } kept across the redirect round trip
@@ -155,7 +155,20 @@ function render() {
   root.classList.toggle("is-wait", pending);
   pop.replaceChildren();
   btn.replaceChildren();
-  if (session) {
+  if (session && streamerOn()) {
+    // Streamer Mode: no name, email or avatar anywhere in the DOM, tooltip or accessible name.
+    const ph = document.createElement("span");
+    ph.className = "auth-avatar"; ph.innerHTML = SVG_USER;
+    const n = document.createElement("span"); n.className = "auth-name"; n.textContent = "Account"; btn.append(ph, n);
+    btn.setAttribute("aria-label", "Account"); btn.title = "Account";
+    const note = document.createElement("p");
+    note.className = "auth-streamer";
+    note.textContent = "Streamer Mode is on. Your account details are hidden. Turn it off, next to Live, to see them.";
+    const out = document.createElement("button"); out.type = "button"; out.className = "auth-out"; out.textContent = "Sign out";
+    out.addEventListener("click", () => signOut());
+    pop.append(note, out);
+    msgEl = null;
+  } else if (session) {
     const u = session.user;
     btn.append(avatar(u));
     const n = document.createElement("span"); n.className = "auth-name"; n.textContent = u.name || "Account"; btn.append(n);
@@ -420,4 +433,5 @@ async function boot() {
   addEventListener("pageshow", onForeground);
   addEventListener("focus", () => validate());
 }
+onStreamerChange(() => render());
 boot();

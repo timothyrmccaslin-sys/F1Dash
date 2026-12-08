@@ -1,0 +1,29 @@
+/* Streamer Mode: toggle beside the Live button, plus the "on" layout. See streamer.js. */
+.streamer-btn {
+  display: inline-flex; align-items: center; gap: 0.38rem; flex: 0 0 auto;
+  font: 700 0.7rem/1 var(--cond); letter-spacing: 0.16em; text-transform: uppercase;
+  padding: 0.3rem 0.62rem; border-radius: 999px; cursor: pointer;
+  background: rgba(255,255,255,0.04); color: #8b93a7; border: 1px solid rgba(255,255,255,0.12);
+}
+.streamer-btn[hidden] { display: none; }
+.streamer-btn:hover { border-color: rgba(255,255,255,0.28); }
+.streamer-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.streamer-btn .st-ico { width: 0.85rem; height: 0.85rem; flex: none; display: block; }
+.streamer-btn[aria-pressed="true"] { background: #6d3ad1; color: #fff; border-color: #a77bff; }
+.streamer-btn[aria-pressed="true"] .st-ico { animation: stpulse 1.8s ease-in-out infinite; }
+@keyframes stpulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .streamer-btn[aria-pressed="true"] .st-ico { animation: none; } }
+@media (max-width: 600px) {
+  .streamer-btn { padding: 0.28rem 0.5rem; }
+  .streamer-btn .st-txt { display: none; } /* icon only on phones; the tooltip and aria-label carry the name */
+}
+
+/* ---- on ---- */
+:root[data-streamer="on"] [data-streamer-hide] { display: none !important; }
+:root:not([data-streamer="on"]) .credit-short { display: none; }
+:root[data-streamer="on"] .disclaimer { display: none; }
+:root[data-streamer="on"] .credit-short {
+  grid-area: disc; display: block; font-size: 0.6rem; color: var(--muted); text-align: center;
+  padding: 0.15rem 0.8rem calc(0.2rem + var(--safe-b)); background: var(--bg); border-top: 1px solid var(--line);
+}
+:root[data-streamer="on"] .credit-short a { color: color-mix(in srgb, var(--accent) 70%, #fff); }

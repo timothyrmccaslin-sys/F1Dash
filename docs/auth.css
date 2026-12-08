@@ -167,3 +167,4 @@
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
+.auth-streamer { margin: 0 0 0.25rem; font-size: 0.8rem; line-height: 1.4; color: var(--muted); }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWireframe, wireframeOn, setWireframe, onWireframeChange, loadAutoLive, setAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
+import { loadStreamer, streamerOn, setStreamer, onStreamerChange, streamerActive, loadWireframe, wireframeOn, setWireframe, onWireframeChange, loadAutoLive, setAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 import { layoutCarLabels, labelStyle, LABEL_SEL_SCALE } from "./carlabels.js";
 
 test("wireframe cars default off and persist in localStorage", () => {
@@ -74,4 +74,26 @@ test("shouldAutoEnter switches into a new live session once, not after a manual 
   assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: false, sessionKey: 11436 }), false);
   // off-air loop is also mode "replay"
   assert.equal(shouldAutoEnter({ enabled: true, mode: "replay", available: true, sessionKey: 11436, dismissedKey: null }), true);
+});
+
+test("streamer mode defaults off, persists, notifies, and needs a signed-in user", () => {
+  const mem = {};
+  globalThis.localStorage = {
+    getItem: (k) => (k in mem ? mem[k] : null),
+    setItem: (k, v) => { mem[k] = String(v); },
+  };
+  assert.equal(loadStreamer(), false);
+  const seen = [];
+  const off = onStreamerChange((v) => seen.push(v));
+  assert.equal(setStreamer(true), true);
+  assert.equal(mem["f1dash-streamer-mode"], "1");
+  assert.equal(setStreamer(true), true); // no-op, no extra event
+  assert.deepEqual(seen, [true]);
+  assert.equal(loadStreamer(), true); // survives a reload
+  assert.equal(streamerActive(streamerOn(), { id: "u1" }), true);
+  assert.equal(streamerActive(streamerOn(), null), false); // signed out: never active
+  setStreamer(false);
+  assert.equal(mem["f1dash-streamer-mode"], "0");
+  assert.deepEqual(seen, [true, false]);
+  off();
 });

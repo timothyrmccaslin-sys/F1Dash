@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="./auth.css" />
   <link rel="stylesheet" href="./chat.css" />
   <link rel="stylesheet" href="./music.css" />
+  <link rel="stylesheet" href="./streamer.css" />
 </head>
 <body>
   <div id="app">
@@ -40,9 +41,11 @@
         </div>
       </div>
       <button id="live-btn" class="live-btn" type="button" aria-pressed="false" title="Live timing"><span class="lv-dot" aria-hidden="true"></span><span class="lv-txt">LIVE</span></button>
+      <button id="streamer-btn" class="streamer-btn" type="button" aria-pressed="false" aria-label="Streamer Mode" title="Streamer Mode" hidden><svg class="st-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M4.9 4.9a4.4 4.4 0 0 0 0 6.2M11.1 4.9a4.4 4.4 0 0 1 0 6.2M2.7 2.7a7.5 7.5 0 0 0 0 10.6M13.3 2.7a7.5 7.5 0 0 1 0 10.6"/></svg><span class="st-txt">Streamer</span></button>
+      <p id="streamer-status" class="visually-hidden" role="status" aria-live="polite"></p>
       <div class="status-pill" id="status-pill" hidden>—</div>
       <div class="top-actions">
-        <button id="refresh-btn" class="refresh-btn" type="button" title="Refresh" aria-label="Refresh app">
+        <button id="refresh-btn" class="refresh-btn" data-streamer-hide type="button" title="Refresh" aria-label="Refresh app">
           <svg class="refresh-ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5"/>
             <path d="M8 0.75v3.5L11 2.5"/>
@@ -69,9 +72,9 @@
               </svg>
               <span class="lr-name">Refresh<small>Check for a new version</small></span>
             </button>
-            <label class="layer-row"><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
+            <label class="layer-row" data-streamer-hide><input type="checkbox" id="layer-performance" /><span class="lr-box"></span><span class="lr-name">Performance<small>FPS counter</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-doppler" /><span class="lr-box"></span><span class="lr-name">Doppler<small>Rain radar</small></span></label>
-            <label class="layer-row"><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
+            <label class="layer-row" data-streamer-hide><input type="checkbox" id="layer-chat" /><span class="lr-box"></span><span class="lr-name">Chat<small>Talk during the session</small></span></label>
             <label class="layer-row"><input type="checkbox" id="layer-music-controls" /><span class="lr-box"></span><span class="lr-name">Music Controls<small>Player and playlist</small></span></label>
             <div class="layer-row layer-viz-row">
               <label class="layer-viz-tog">
@@ -185,7 +188,7 @@
     </footer>
 
 
-    <aside id="chat" class="chat" hidden role="complementary" aria-labelledby="chat-title">
+    <aside id="chat" class="chat" data-streamer-hide hidden role="complementary" aria-labelledby="chat-title">
       <header class="chat-head">
         <h2 id="chat-title">Chat</h2>
         <span id="chat-online" class="chat-online"></span>
@@ -203,6 +206,7 @@
         <button type="button" id="chat-signin" class="chat-signin">Sign in to chat</button>
       </div>
     </aside>
+    <p class="credit-short">Unofficial fan project, not affiliated with Formula 1. Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
     <p class="disclaimer">
       Unofficial fan project, not affiliated with Formula 1.
       Data: <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a> (CC BY-NC-SA 4.0). Standings: <a href="https://jolpi.ca" target="_blank" rel="noopener">Jolpica</a>.
@@ -214,6 +218,7 @@
   <script type="module" src="./app.js"></script>
   <script type="module" src="./auth.js"></script>
   <script type="module" src="./chat.js"></script>
+  <script type="module" src="./streamer.js"></script>
   <dialog id="playlist" class="playlist" aria-labelledby="playlist-title" closedby="any">
     <header class="pl-head">
       <h2 id="playlist-title">Race Playlist</h2>
