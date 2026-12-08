@@ -175,6 +175,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - - Valencia Street Circuit (map only): OSM circuit relation 280461 (5.33 km vs 5.419 km; three mapping gaps bridged, 18/61 m straight and 156 m along the road), no turn numbers. pack_scenery icproads now copes with no raceways in the box. (v141)
 - - Adelaide (map only): today's 3.26 km Adelaide 500 layout from the OSM circuit relation 3121459 (F1 raced the 3.78 km layout, noted under the map), no turn numbers. (v142)
 - - Long Beach (map only): today's 3.25 km Grand Prix of Long Beach course from the OSM route relation 18052024 (F1's 1976-83 layouts differed, noted under the map), no turn numbers. (v143)
+- - AVUS (map only): the 1959 8.3 km lap stitched from OSM (scripts/avus_lap.json, via build_trackmap --outline-latlon): north curve = the 'AVUS Nordkurve' service ring on the old banking site, both A115 carriageways, south hairpin just north of the Hüttenweg exit as a straight crossover (8.19 km); no turn numbers. build_trackmap road_route now respects one-way streets and '>' jump waypoints. (v144)
 <!-- /track-only -->
 - Skipped:
   - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
@@ -187,4 +188,4 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - reims (Reims-Gueux, 1950-66): public roads; the 1954-66 lap used two bypass roads and the Muizon hairpin, which no longer exist, and today's D27/N31/Gueux-Muizon roads give 10.7 km against 8.3 km, so the layout can't be reproduced. Only the pits/stands remain.
   - zeltweg (1964): airfield circuit, no OSM raceway.
   - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), pescara (1957), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
-  - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads. avus (Berlin 1959): banking demolished, rest is autobahn.
+  - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads.

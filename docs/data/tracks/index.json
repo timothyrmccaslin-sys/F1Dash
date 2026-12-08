@@ -1683,6 +1683,27 @@
    "layout": "today's 2.4 km club circuit (F1 raced the 4.8 km Grand National course)"
   },
   {
+   "id": "track_avus",
+   "kind": "map",
+   "jolpica": "avus",
+   "name": "AVUS",
+   "place": "Berlin",
+   "country": "Germany",
+   "gp": "German Grand Prix",
+   "first": 1959,
+   "last": 1959,
+   "seasons": 1,
+   "slug": "avus",
+   "circuitKey": null,
+   "track": "./data/tracks/avus_track.json",
+   "scenery": "./data/avus_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap public roads of the old circuit",
+   "alignRmsM": 1.25,
+   "lapM": 8191,
+   "layout": "1959 lap on today's A115 carriageways and the old north-curve site (banking demolished 1967)"
+  },
+  {
    "id": "track_sebring",
    "kind": "map",
    "jolpica": "sebring",

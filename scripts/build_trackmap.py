@@ -74,7 +74,7 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
     elif roads:
         rx = re.compile(roads, re.I)
         race = PS.overpass(f'[out:json][timeout:120];way["highway"]({s},{w},{n},{e});out geom;', f"{slug}_roads.json")
-        race = {"elements": [el for el in race["elements"] if el.get("tags", {}).get("highway") not in ("footway", "path", "cycleway", "steps", "track", "service", "pedestrian")
+        race = {"elements": [el for el in race["elements"] if el.get("tags", {}).get("highway") not in ("footway", "path", "cycleway", "steps", "track", "pedestrian")
                              and rx.search(el.get("tags", {}).get("name", "") + " | " + el.get("tags", {}).get("ref", "") + f" | id:{el['id']} |")]}
     else:
         race = PS.overpass(f'[out:json][timeout:60];way["highway"="raceway"]({s},{w},{n},{e});out geom;', f"{slug}_raceways.json")
@@ -232,7 +232,7 @@ def road_route(bbox, slug, waypoints, prefer=None):
     proj = PS.LocalProj((s + n) / 2, (w + e) / 2)
     rx = re.compile(prefer, re.I) if prefer else None
     bad = ("footway", "path", "cycleway", "steps", "track", "pedestrian", "bridleway", "construction", "proposed", "platform", "corridor")
-    G = nx.Graph()
+    G = nx.DiGraph()  # one-way streets and motorway carriageways are driven in their own direction only
     xy = {}
     pref_nodes = set()
     for el in data["elements"]:
@@ -245,13 +245,20 @@ def road_route(bbox, slug, waypoints, prefer=None):
             xy[nd] = proj(g["lat"], g["lon"])
             if hit:
                 pref_nodes.add(nd)
+        ow = t.get("oneway", "")
+        fwd = ow != "-1"
+        back = not (ow in ("yes", "1", "true", "-1") or (t.get("highway") in ("motorway", "motorway_link") and ow != "no") or t.get("junction") == "roundabout")
         for a, b in zip(el["nodes"], el["nodes"][1:]):
             L = math.dist(xy[a], xy[b])
-            if not G.has_edge(a, b) or G[a][b]["w"] > L * k:
-                G.add_edge(a, b, w=L * k, L=L, way=el["id"])
+            for u, v, ok in ((a, b, fwd), (b, a, back or ow == "-1")):
+                if ok and (not G.has_edge(u, v) or G[u][v]["w"] > L * k):
+                    G.add_edge(u, v, w=L * k, L=L, way=el["id"])
     cand = list(pref_nodes) if pref_nodes else list(G.nodes)
-    snaps = []
+    snaps, jump = [], set()
     for wp in waypoints.split(";"):
+        if wp.startswith(">"):  # ">lat,lon": straight on from the previous waypoint (a hairpin across a central reservation)
+            jump.add(len(snaps))
+            wp = wp[1:]
         la, lo = map(float, wp.split(","))
         p = proj(la, lo)
         nd = min(cand, key=lambda q: math.dist(xy[q], p))
@@ -259,8 +266,8 @@ def road_route(bbox, slug, waypoints, prefer=None):
             raise SystemExit(f"waypoint {wp} is {math.dist(xy[nd], p):.0f} m from the circuit roads")
         snaps.append(nd)
     route = []
-    for a, b in zip(snaps, snaps[1:] + snaps[:1]):
-        path = nx.shortest_path(G, a, b, weight="w")
+    for i, (a, b) in enumerate(zip(snaps, snaps[1:] + snaps[:1])):
+        path = [a, b] if (i + 1) % len(snaps) in jump else nx.shortest_path(G, a, b, weight="w")
         route.extend(path if not route else path[1:])
     if route[0] == route[-1]:
         route = route[:-1]
@@ -297,7 +304,8 @@ def main():
     ap.add_argument("--osm-tol", type=float, default=0.06, help="max loop-length mismatch vs the GP lap (layout changed since)")
     ap.add_argument("--osm-rel", default=None, help="OSM route relation id whose member ways form the lap")
     ap.add_argument("--osm-roads", default=None, help="regex on road \"name | ref | id:<way> |\": the lap is a loop of those public roads")
-    ap.add_argument("--osm-route", default=None, help='waypoints "lat,lon;lat,lon;..." in driving order: shortest road route (prefers --osm-roads)')
+    ap.add_argument("--osm-route", default=None, help='waypoints "lat,lon;lat,lon;..." in driving order: shortest road route (prefers --osm-roads); ">lat,lon" jumps straight there')
+    ap.add_argument("--outline-latlon", default=None, help="JSON file [[lat,lon],...] (a lap stitched from OSM ways by hand)")
     ap.add_argument("--osm-ways", default=None, help="explicit OSM way ids for the loop (id:1,id:2)")
     ap.add_argument("--width", type=float, default=7.0, help="half track width, m")
     ap.add_argument("--gp-ways", default="auto")
@@ -326,13 +334,18 @@ def main():
         raw, corners = mv_outline(a.mv_key, a.mv_year, a.slug)
         source = f"MultiViewer circuit {a.mv_key} outline"
     else:
-        if a.osm_route:
+        if a.outline_latlon:
+            proj = PS.LocalProj((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+            raw = [proj(la, lo) for la, lo in json.loads(Path(a.outline_latlon).read_text())]
+            _L = sum(math.dist(raw[i], raw[(i + 1) % len(raw)]) for i in range(len(raw)))
+            print(f"stitched outline: {_L:.0f} m", flush=True)
+        elif a.osm_route:
             raw, _L = road_route(bbox, a.slug, a.osm_route, a.osm_roads)
             if a.osm_km and abs(_L - a.osm_km * 1000) > a.osm_tol * a.osm_km * 1000:
                 raise SystemExit(f"road route {_L:.0f} m is too far from the GP lap {a.osm_km * 1000:.0f} m")
         else:
             raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol, a.osm_rel, a.osm_roads)
-        if a.osm_rel or a.osm_roads or a.osm_route:
+        if a.osm_rel or a.osm_roads or a.osm_route or a.outline_latlon:
             source = "OpenStreetMap " + ("circuit route relation" if a.osm_rel else "public roads of the old circuit")
             if a.gp_ways == "auto":  # same frame as the outline (identity seed), refined against raceways + roads
                 a.gp_ways = "icproads:tf=1;0;0;0"
