@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="./chat.css" />
   <link rel="stylesheet" href="./music.css" />
   <link rel="stylesheet" href="./streamer.css" />
+  <link rel="stylesheet" href="./game.css" />
 </head>
 <body>
   <div id="app">
@@ -215,10 +216,22 @@
       Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (SRTM et al.). Weather: OpenF1 (radar cells are stylized). Live mode: unofficial use of F1's live timing feed via a personal relay; circuit outlines for non-replay tracks from <a href="https://api.multiviewer.app" target="_blank" rel="noopener">MultiViewer</a>. Driver photos &copy; Formula 1, used for this unofficial non-commercial fan project (via OpenF1). Fonts: Saira and Saira Condensed (OFL). Music: streamed from <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>; each track links to its artist. <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a>.
     </p>
   </div>
+  <template id="helmet-tpl">
+    <svg class="spot-helmet" viewBox="0 0 240 180" role="img" aria-label="Racing helmet">
+      <ellipse class="h-shadow" cx="122" cy="168" rx="92" ry="7"/>
+      <path class="h-shell" d="M26 118C20 66 58 24 118 22c58-2 96 32 102 76l2 26c0 12-8 18-18 18h-44c-10 0-14 8-26 12H72c-28 0-44-14-46-36z"/>
+      <path class="h-stripe" d="M40 88C58 48 100 32 146 36v14c-42-2-76 12-94 48z"/>
+      <path class="h-visor" d="M148 58c38-4 66 12 73 38v16c-26-4-54-6-79-4-6-18-4-42 6-50z"/>
+      <path class="h-shine" d="M156 68c22-2 40 6 50 18"/>
+      <path class="h-vent" d="M150 126h30M150 132h26"/>
+      <text class="h-letters" x="88" y="132" text-anchor="middle"></text>
+    </svg>
+  </template>
   <script type="module" src="./app.js"></script>
   <script type="module" src="./auth.js"></script>
   <script type="module" src="./chat.js"></script>
   <script type="module" src="./streamer.js"></script>
+  <script type="module" src="./game.js"></script>
   <dialog id="playlist" class="playlist" aria-labelledby="playlist-title" closedby="any">
     <header class="pl-head">
       <h2 id="playlist-title">Race Playlist</h2>

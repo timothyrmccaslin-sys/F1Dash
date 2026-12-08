@@ -1,0 +1,418 @@
+// Chat Race: a client-side race simulation. Pure logic (no DOM) so it can be unit tested with a seeded RNG.
+// Everything is in race time (seconds of the simulated race). The game engine runs it at SIM_SPEED x real time,
+// so pit loss, mistake losses, weather timing and the gaps shown on the leaderboard all stay realistic race time.
+
+export const SIM_SPEED = 16;          // race seconds per real second
+export const MAX_ENTRANTS = 20;
+export const TARGET_SCREEN_S = 240;   // default race length: about 4 minutes on screen
+export const MIN_LAPS = 3;
+export const MAX_LAPS = 80;
+export const WEATHER_WARN_LAPS = 3;   // the forecast appears this many leader laps ahead (never fewer than WEATHER_MIN_WARN)
+export const WEATHER_MIN_WARN = 2;    // hard minimum: two full leader laps between the first notice and the change
+export const WEATHER_STATES = ["dry", "damp", "wet"];
+
+// Tyres. Viewers never choose: a pit stop fits the best tyre for the weather at that moment.
+export const TYRES = ["MEDIUM", "INTERMEDIATE", "WET"]; // MEDIUM is the one dry slick
+export const TYRE_LABEL = { MEDIUM: "slicks", INTERMEDIATE: "inters", WET: "wets" };
+export const bestTyre = (weather) => (weather === "wet" ? "WET" : weather === "damp" ? "INTERMEDIATE" : "MEDIUM");
+// Lap time multiplier (lower is faster), by tyre then weather [dry, damp, wet].
+const PACE = { MEDIUM: [1.0, 1.05, 1.14], INTERMEDIATE: [1.05, 1.0, 1.04], WET: [1.1, 1.03, 1.0] };
+// Mistake risk multiplier for a tyre/weather mismatch.
+const RISK = { MEDIUM: [1, 2.2, 4.5], INTERMEDIATE: [1.6, 1, 1.6], WET: [2.2, 1.3, 1] };
+// Wear-rate multiplier: inters and wets melt on a dry track.
+const WEAR = { MEDIUM: [1, 1.3, 1.3], INTERMEDIATE: [2.4, 1, 1.2], WET: [3.2, 1.5, 1] };
+const wi = (w) => Math.max(0, WEATHER_STATES.indexOf(w));
+export const tyrePace = (tyre, weather) => PACE[tyre][wi(weather)];
+export const tyreRisk = (tyre, weather) => RISK[tyre][wi(weather)];
+export const tyreWearRate = (tyre, weather) => WEAR[tyre][wi(weather)];
+
+// Driving modes: !push steps up, !save steps down: save <-> normal <-> push. A pit stop resets to normal.
+export const MODES = { save: { pace: 1.01, wear: 0.55, risk: 0.5 }, normal: { pace: 1, wear: 1, risk: 1 }, push: { pace: 0.992, wear: 1.7, risk: 1.8 } };
+const MODE_ORDER = ["save", "normal", "push"];
+
+export const BASE_MISTAKE_PER_S = 0.00018; // per car per race second at normal pace on the right tyre
+export const WET_TRACK_RISK = [1, 1.2, 1.5];
+export const wearRiskFactor = (wear) => 1 + 12 * Math.max(0, wear - 0.7); // x4.6 at 100% worn
+export const gripPenalty = (wear) => 1 + 0.14 * Math.pow(Math.min(1.2, wear), 1.6); // lap time multiplier from worn grip
+
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Typical race lap for a circuit from its length: average speed 160-225 km/h, so a 5 km lap is about 90 s. */
+export function typicalLapTime(lapM) {
+  const km = lapM / 1000;
+  const kmh = Math.min(225, Math.max(160, 150 + 12 * km));
+  return lapM / (kmh / 3.6);
+}
+
+/** Default lap count: about TARGET_SCREEN_S seconds on screen at SIM_SPEED. */
+export function defaultLaps(lapTimeS) {
+  return Math.max(MIN_LAPS, Math.min(MAX_LAPS, Math.round((TARGET_SCREEN_S * SIM_SPEED) / lapTimeS)));
+}
+
+/** On-screen length of an `laps`-lap race, seconds. */
+export const screenSeconds = (laps, lapTimeS) => (laps * lapTimeS) / SIM_SPEED;
+
+/**
+ * Weather plan: leader-lap numbers at which the track changes. Each change moves one step (dry<->damp<->wet),
+ * is announced at least WEATHER_MIN_WARN full leader laps ahead, and is never scheduled too near the start or finish.
+ * Returns { start, changes: [{ lap, to, announceLap }] }.
+ */
+export function planWeather(rng, laps) {
+  const first = WEATHER_WARN_LAPS + 2;  // earliest change lap (the forecast is up by lap 2, never on the grid)
+  const last = laps - 2;                // and at least two laps from the flag
+  const r = rng();
+  let state = r < 0.62 ? 0 : r < 0.88 ? 1 : 2;
+  const plan = { start: WEATHER_STATES[state], changes: [] };
+  if (last < first) return plan;
+  let lap = first + Math.floor(rng() * Math.max(1, Math.floor((last - first) / 2) + 1));
+  const want = rng() < 0.75 ? (rng() < 0.45 ? 2 : 1) : 0; // most races see some change
+  while (plan.changes.length < want && lap <= last) {
+    let to;
+    if (state === 0) to = 1;
+    else if (state === 2) to = 1;
+    else to = rng() < 0.55 ? 2 : 0;
+    plan.changes.push({ lap, to: WEATHER_STATES[to], announceLap: lap - WEATHER_WARN_LAPS });
+    state = to;
+    lap += 4 + Math.floor(rng() * 5); // leave room for the next forecast
+  }
+  return plan;
+}
+
+/** "Rain in 3 laps" / "Rain next lap" style text for a forecast `lapsAhead` leader laps before the change. */
+export function forecastText(from, to, lapsAhead) {
+  const what = to === "wet" ? "Heavy rain" : to === "damp" ? (from === "wet" ? "Track easing" : "Rain") : "Track drying";
+  return lapsAhead <= 1 ? `${what} next lap` : `${what} in ${lapsAhead} laps`;
+}
+
+const PALETTE = ["e10600", "ff8700", "ffd800", "39d353", "00d2be", "27a7ff", "3671c6", "9146ff", "ff4fa3", "b6ff3b", "ff5c33", "7ee8fa", "c084fc", "f5f5f5", "ff9ec4", "00a67d", "d4a017", "5a8dee", "e63946", "8ecae6"];
+const fixedName = (s) => String(s || "").toUpperCase();
+
+export function circleLetters(name) {
+  return fixedName(name).replace(/\s+/g, "").slice(0, 3);
+}
+
+/** Pick a car colour and a unique number (1-99) for a new entrant. */
+export function assignCar(rng, taken) {
+  const usedN = new Set(taken.map((t) => t.n));
+  const usedC = new Set(taken.map((t) => t.color));
+  let n;
+  do n = 1 + Math.floor(rng() * 99); while (usedN.has(n));
+  const free = PALETTE.filter((c) => !usedC.has(c));
+  const pool = free.length ? free : PALETTE;
+  const color = pool[Math.floor(rng() * pool.length)];
+  return { n, color };
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export class RaceSim {
+  /**
+   * @param {object} o { entrants:[{id,name,n,color}], lapM, laps, seed, lapTime? }
+   * Cars start on a staggered grid behind the line (distance < 0). The line is distance 0 / lapM.
+   */
+  constructor({ entrants, lapM, laps, seed = 1, lapTime }) {
+    this.rng = mulberry32(seed);
+    this.lapM = lapM;
+    this.laps = clamp(Math.round(laps), 1, 200);
+    this.lapTime = lapTime || typicalLapTime(lapM);
+    this.t = 0;
+    this.events = [];       // { t, kind, id?, text, leaderLap }
+    this.weatherPlan = planWeather(this.rng, this.laps);
+    this.weather = this.weatherPlan.start;
+    this.nextChange = 0;    // index into weatherPlan.changes
+    this.announced = new Set();
+    this.leaderLap = 1;
+    this.finishOrder = [];
+    this.over = false;
+    this.overAt = 0;
+    const order = entrants.map((e, i) => ({ e, k: this.rng() + i * 1e-9 })).sort((a, b) => a.k - b.k).map((x) => x.e);
+    this.cars = order.map((e, i) => {
+      const skill = 1 + (this.rng() - 0.5) * 0.024;
+      return {
+        id: e.id, name: e.name, n: e.n, color: e.color, bot: !!e.bot,
+        d: -(8 + i * 8),            // metres; grid slots 8 m apart
+        v: 0,                       // current speed m/s
+        skill, lapNoise: 1, lapStart: 0, lap: 1, lastLapT: 0, bestLapT: 0, lapTimes: [],
+        tyre: bestTyre(this.weatherPlan.start), wear: 0.02 * this.rng(), wearLife: 0.85 + this.rng() * 0.2, // fraction of the race a set lasts
+        mode: "normal", pits: 0, pitReq: false, pit: null, // pit = { phase, left, stop }
+        penalty: null,              // { left, mult }
+        out: false, finished: false, finishT: 0, pos: i + 1,
+        mistakes: 0, lastMistake: "",
+      };
+    });
+    this.byId = new Map(this.cars.map((c) => [c.id, c]));
+    this.pitLoss = { lane: 22, laneSpeed: 0.35, stopMin: 2.2, stopMax: 4.2 }; // ~17-21 s lost per stop
+    this.grid = 3; // seconds of race time held at the start before lights out
+    this.rank();
+  }
+
+  emit(kind, text, id) {
+    const ev = { t: this.t, kind, text, id: id || "", leaderLap: this.leaderLap };
+    this.events.push(ev);
+    return ev;
+  }
+
+  car(id) { return this.byId.get(id) || null; }
+
+  /** Chat command from a joined driver. Returns a short status string (for logs/tests). */
+  command(id, cmd) {
+    const c = this.car(id);
+    if (!c || c.out || c.finished || this.over) return "ignored";
+    if (cmd === "push" || cmd === "save") {
+      const i = MODE_ORDER.indexOf(c.mode) + (cmd === "push" ? 1 : -1);
+      c.mode = MODE_ORDER[clamp(i, 0, 2)];
+      return c.mode;
+    }
+    if (cmd === "pit") {
+      if (c.pitReq || c.pit) return "already";
+      c.pitReq = true;
+      this.emit("pitcall", `${c.name} is boxing`, id);
+      return "pit";
+    }
+    return "ignored";
+  }
+
+  setWeather(w) {
+    if (w === this.weather) return;
+    this.weather = w;
+    this.emit("weather", w === "wet" ? "It's raining hard, the track is wet" : w === "damp" ? "The track is damp" : "The track is dry", "");
+  }
+
+  /** Cars ranked: finishers by finish order, then the rest by distance; retired cars last. */
+  rank() {
+    const live = this.cars.filter((c) => !c.out);
+    live.sort((a, b) => b.d - a.d || (a.finished ? a.finishT : Infinity) - (b.finished ? b.finishT : Infinity) || a.n - b.n);
+    const out = this.cars.filter((c) => c.out).sort((a, b) => b.d - a.d);
+    [...live, ...out].forEach((c, i) => { c.pos = i + 1; });
+    this.order = [...live, ...out];
+    const lead = this.order.find((c) => !c.out);
+    return lead || null;
+  }
+
+  lapTimeOf(c) {
+    const pace = tyrePace(c.tyre, this.weather) * gripPenalty(c.wear) * MODES[c.mode].pace * c.skill * c.lapNoise;
+    return this.lapTime * pace;
+  }
+
+  mistakeRate(c) {
+    const m = BASE_MISTAKE_PER_S * MODES[c.mode].risk * wearRiskFactor(c.wear) * tyreRisk(c.tyre, this.weather) * WET_TRACK_RISK[wi(this.weather)];
+    return m;
+  }
+
+  /** Advance the race by `dt` race seconds (any size; split into steps of at most 0.5 s). */
+  step(dt) {
+    let left = dt;
+    while (left > 1e-9) {
+      const h = Math.min(0.5, left);
+      this.sub(h);
+      left -= h;
+    }
+  }
+
+  sub(h) {
+    this.t += h;
+    if (this.t < this.grid) return; // lights out after the grid hold
+    const rng = this.rng;
+    const racing = this.cars.filter((c) => !c.out);
+    for (const c of racing) {
+      // wear (per race second): a set lasts wearLife of the race at normal pace on the right tyre
+      if (!c.finished) {
+        const perS = 1 / (c.wearLife * this.laps * this.lapTime);
+        c.wear = Math.min(1.25, c.wear + perS * h * MODES[c.mode].wear * tyreWearRate(c.tyre, this.weather) * (c.pit ? 0 : 1));
+      }
+      // mistakes
+      if (!c.finished && !c.pit && !c.penalty && c.d > 20 && rng() < this.mistakeRate(c) * h) this.mistake(c);
+      // pit stop phases
+      let mult = 1;
+      if (c.pit) {
+        const p = c.pit;
+        p.left -= h;
+        if (p.phase === "in") { mult = this.pitLoss.laneSpeed; if (p.left <= 0) { p.phase = "stop"; p.left = p.stop; } }
+        else if (p.phase === "stop") { mult = 0; if (p.left <= 0) this.finishPit(c); }
+      } else if (c.penalty) {
+        c.penalty.left -= h;
+        mult = c.penalty.mult;
+        if (c.penalty.left <= 0) c.penalty = null;
+      }
+      // target speed: nominal lap speed for this lap's effective pace
+      const target = (this.lapM / this.lapTimeOf(c)) * mult;
+      // ease toward the target (cars launch from the grid and recover after a spin)
+      c.v += (target - c.v) * Math.min(1, h * 1.2);
+      c._target = target;
+    }
+    // overtaking: a car catching one ahead either gets by (probability by speed advantage) or follows
+    const ranked = this.order.filter((c) => !c.out && !c.finished);
+    for (let i = ranked.length - 1; i >= 1; i--) {
+      const me = ranked[i], ahead = ranked[i - 1];
+      const gap = ahead.d - me.d;
+      if (gap < 18 && gap > -2 && me.v > ahead.v && !me.pit && !ahead.pit) {
+        const edge = (me.v - ahead.v) / Math.max(1, ahead.v);
+        if (rng() < Math.min(0.9, 4 + edge * 120) * h * 0.25) { me.d = ahead.d + 1.5; continue; } // gets through
+        me.v = Math.min(me.v, ahead.v * 0.999);
+      }
+    }
+    for (const c of racing) {
+      if (c.pit && c.pit.phase === "stop") continue;
+      const wasLap = Math.floor(c.d / this.lapM);
+      if (c.finished) continue;
+      c.d += c.v * h;
+      const nowLap = Math.floor(c.d / this.lapM);
+      if (nowLap > wasLap && nowLap >= 1) {
+        this.crossLine(c, Math.min(nowLap, this.laps));
+        // the flag falls on the winner; everyone else finishes as they next cross the line
+        if (nowLap >= this.laps || this.finishOrder.length) this.finish(c, Math.min(nowLap, this.laps));
+      }
+    }
+    const lead = this.rank();
+    this.updateLeaderLap(lead);
+    // race ends when every running car has finished (or 120 s of race time after the winner, then the rest are classified)
+    if (!this.over && this.finishOrder.length) {
+      const running = this.cars.filter((c) => !c.out && !c.finished);
+      if (!running.length || this.t - this.cars.find((c) => c.id === this.finishOrder[0]).finishT > 120) {
+        this.over = true;
+        this.overAt = this.t;
+        this.emit("end", "Chequered flag", "");
+      }
+    }
+    if (!racing.length && !this.over) { this.over = true; this.overAt = this.t; }
+  }
+
+  crossLine(c, lapsDone) {
+    c.lapTimes.push({ lap: lapsDone, t: this.t, dur: this.t - c.lapStart });
+    const dur = this.t - c.lapStart;
+    if (!c.bestLapT || dur < c.bestLapT) c.bestLapT = dur;
+    c.lastLapT = dur;
+    c.lapStart = this.t;
+    c.lap = lapsDone + 1;
+    c.lapNoise = 1 + (this.rng() - 0.5) * 0.008; // per-lap variance, +-0.4%
+    if (c.bot && !c.finished) this.autopilot(c);
+    if (c.pitReq && !c.finished) this.enterPit(c);
+  }
+
+  /** Bots (added with the Add bots button) drive themselves: pit for worn or wrong tyres, push or save now and then. */
+  autopilot(c) {
+    const best = bestTyre(this.weather);
+    const remaining = this.laps - c.lap + 1;
+    if (!c.pitReq && remaining > 2 && (c.tyre !== best || c.wear > 0.8)) { this.command(c.id, "pit"); return; }
+    const r = this.rng();
+    if (r < 0.12) this.command(c.id, "push");
+    else if (r < 0.24) this.command(c.id, "save");
+  }
+
+  enterPit(c) {
+    c.pitReq = false;
+    const tyre = bestTyre(this.weather); // chosen when the car boxes
+    c.pit = { phase: "in", left: this.pitLoss.lane, stop: this.pitLoss.stopMin + this.rng() * (this.pitLoss.stopMax - this.pitLoss.stopMin) + (this.rng() < 0.05 ? 4 : 0), tyre };
+    this.emit("pit", `${c.name} pits for ${TYRE_LABEL[tyre]}`, c.id);
+  }
+
+  finishPit(c) {
+    c.tyre = c.pit.tyre;
+    c.wear = 0.01 * this.rng();
+    c.wearLife = 0.85 + this.rng() * 0.2;
+    c.mode = "normal";
+    c.pits += 1;
+    c.pit = null;
+  }
+
+  mistake(c) {
+    const r = this.rng();
+    c.mistakes += 1;
+    const wet = this.weather !== "dry";
+    const spin = 0.15 + (wet ? 0.07 : 0) + (c.wear > 0.9 ? 0.1 : 0);
+    if (r < spin) {
+      // spin: heavy loss, small chance to be out (marginally more in the wet or on dead tyres)
+      if (this.rng() < 0.05 + (wet ? 0.03 : 0) + (c.wear > 1 ? 0.04 : 0)) {
+        c.out = true; c.v = 0; c.mode = "normal";
+        this.emit("dnf", `${c.name} is out of the race!`, c.id);
+        c.lastMistake = "out";
+        return;
+      }
+      c.penalty = { left: 8 / 0.9, mult: 0.1 };
+      c.lastMistake = "spin";
+      this.emit("spin", `${c.name} spins!`, c.id);
+    } else if (r < 0.52) {
+      c.penalty = { left: 3 / 0.4, mult: 0.6 };
+      c.lastMistake = "wide";
+      this.emit("wide", `${c.name} runs wide`, c.id);
+    } else {
+      c.penalty = { left: 1.2 / 0.2, mult: 0.8 };
+      c.wear = Math.min(1.25, c.wear + 0.04); // flat-spotted
+      c.lastMistake = "lockup";
+      this.emit("lockup", `${c.name} locks up`, c.id);
+    }
+  }
+
+  finish(c, lapsDone) {
+    c.finished = true;
+    c.finishT = this.t;
+    c.lapsDone = lapsDone;
+    c.d = lapsDone * this.lapM; // frozen at the line
+    this.finishOrder.push(c.id);
+    c.mode = "normal";
+    c.pitReq = false;
+    if (this.finishOrder.length === 1) this.emit("winner", `${c.name} wins!`, c.id);
+  }
+
+  updateLeaderLap(lead) {
+    if (!lead) return;
+    const lap = Math.min(this.laps, Math.floor(Math.max(0, lead.d) / this.lapM) + 1);
+    if (lap === this.leaderLap && this.t > this.grid) { this.maybeForecast(); return; }
+    if (lap > this.leaderLap) {
+      this.leaderLap = lap;
+      this.maybeForecast();
+      // the change itself happens as the leader starts the planned lap
+      const ch = this.weatherPlan.changes[this.nextChange];
+      if (ch && lap >= ch.lap) { this.nextChange++; this.setWeather(ch.to); }
+    }
+  }
+
+  /** Forecast callouts on leader-lap boundaries: "Rain in 3 laps", "in 2 laps", "next lap". */
+  maybeForecast() {
+    const ch = this.weatherPlan.changes[this.nextChange];
+    if (!ch) return;
+    const ahead = ch.lap - this.leaderLap;
+    if (ahead >= 1 && ahead <= WEATHER_WARN_LAPS) {
+      const key = `${this.nextChange}:${ahead}`;
+      if (!this.announced.has(key)) {
+        this.announced.add(key);
+        this.emit("forecast", forecastText(this.weather, ch.to, ahead), "");
+      }
+    }
+  }
+
+  /** The pending forecast, for the weather indicator: { to, laps } or null. */
+  forecast() {
+    const ch = this.weatherPlan.changes[this.nextChange];
+    if (!ch) return null;
+    const laps = ch.lap - this.leaderLap;
+    return laps >= 1 && laps <= WEATHER_WARN_LAPS ? { to: ch.to, laps } : null;
+  }
+
+  /** Gap to the leader and interval to the car ahead in race seconds, laps down. */
+  standings() {
+    const lead = this.order.find((c) => !c.out);
+    const nominal = this.lapM / this.lapTime;
+    return this.order.map((c, i) => {
+      const ahead = i > 0 ? this.order[i - 1] : null;
+      const lapsDown = lead && !c.out ? Math.max(0, Math.floor((lead.d - c.d) / this.lapM + 1e-9)) : 0;
+      const sameLaps = (a, b) => a.finished && b.finished && a.lapsDone === b.lapsDone;
+      const gapS = !lead || c === lead ? 0 : sameLaps(c, lead) ? Math.max(0, c.finishT - lead.finishT) : Math.max(0, ((lead.d - c.d) % this.lapM) / nominal);
+      const intS = !ahead || c === lead ? 0 : sameLaps(c, ahead) ? Math.max(0, c.finishT - ahead.finishT) : Math.max(0, (ahead.d - c.d) / nominal);
+      return { car: c, pos: i + 1, gapS, intS, down: lapsDown };
+    });
+  }
+
+  results() {
+    return this.order.map((c, i) => ({ id: c.id, name: c.name, n: c.n, color: c.color, pos: i + 1, out: c.out, finished: c.finished, time: c.finished ? c.finishT - this.grid : null, laps: c.finished ? c.lapsDone : Math.min(this.laps, Math.floor(Math.max(0, c.d) / this.lapM)), pits: c.pits, best: c.bestLapT || null }));
+  }
+}

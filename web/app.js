@@ -1,6 +1,7 @@
 import init, { Engine } from "./wasm/f1dash_core.js";
 import { TrackView } from "./trackview.js";
 import { Doppler, lapPace } from "./doppler.js";
+import { bridge } from "./bridge.js";
 import { LiveFeed, LiveEngine, Geo, trackFromOutline, merge as mergeState, SIM, RELAY } from "./live.js";
 import { timingKind, boardFromTiming, boardFromLaps, raceGapsFromTiming, fmtLapTime, parseLapStr } from "./timingboard.js";
 import { primeStandings, champState, champFor, sessionKind, hasFastestLapPoint, fmtPts } from "./standings.js";
@@ -352,6 +353,11 @@ function photoUrl(d) {
 function initials(d) {
   return ((d.first?.[0] || "") + (d.last?.[0] || "")).toUpperCase() || d.tla.slice(0, 2);
 }
+/** Text colour that reads on a car-coloured fill (CSS contrast-color() upgrades this where supported). */
+function onCarColor(hex) {
+  const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 ? "#0b0c0e" : "#ffffff";
+}
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
@@ -366,6 +372,8 @@ function ensureCards() {
     li.className = "card";
     li.dataset.n = String(d.n);
     li.style.setProperty("--car", `#${d.color}`);
+    li.style.setProperty("--on-car", onCarColor(d.color));
+    if (d.game) li.classList.add("is-game");
     const src = photoUrl(d);
     li.innerHTML = `<div class="c-strip">
         <span class="tla">${esc(d.tla)}</span>
@@ -380,8 +388,10 @@ function ensureCards() {
           <span class="intv">—</span>
           <span class="c-sub"><span class="c-sublbl">To leader</span> <span class="gap">—</span></span>
         </div>
-        <div class="c-photo"><span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" src="${esc(src)}">` : ""}</div>
-        <div class="c-id"><span class="num">${d.n}</span><span class="team">${esc(d.team || "")}</span></div>
+        <div class="c-photo">${d.game
+          ? `<span class="c-ini gm-circle" aria-hidden="true">${esc(d.letters)}</span>`
+          : `<span class="c-ini">${esc(initials(d))}</span>${src ? `<img alt="" decoding="async" loading="lazy" src="${esc(src)}">` : ""}`}</div>
+        <div class="c-id"><span class="num">${d.n}</span>${d.game ? '<span class="gm-line"></span>' : `<span class="team">${esc(d.team || "")}</span>`}</div>
       </div>`;
     const img = li.querySelector("img");
     if (img) img.addEventListener("error", () => img.remove());
@@ -415,6 +425,24 @@ function setText(el, s) {
   if (el && el.textContent !== s) el.textContent = s;
 }
 
+const GM_MODE = { push: "PUSH", save: "SAVE" };
+/** One-line game status for a leaderboard row: push/save, tyre wear, pit stops. Only touches the DOM when it changes. */
+function gameLineHtml(g) {
+  if (!g) return "";
+  if (g.out) return '<span class="gm-mode m-out">OUT</span>';
+  const bits = [];
+  if (g.pitting) bits.push('<span class="gm-mode m-pit">IN PIT</span>');
+  else if (g.pitReq) bits.push('<span class="gm-mode m-pit">BOX</span>');
+  else if (GM_MODE[g.mode]) bits.push(`<span class="gm-mode m-${g.mode}">${GM_MODE[g.mode]}</span>`);
+  bits.push(`<span class="gm-wear w-${g.wear >= 80 ? "hi" : g.wear >= 55 ? "mid" : "lo"}" title="Tyre wear">${g.wear}%</span>`);
+  bits.push(`<span class="gm-pits" title="Pit stops">${g.pits} PIT</span>`);
+  return bits.join("");
+}
+function updateGameLine(el, g) {
+  if (!el) return;
+  const html = gameLineHtml(g);
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+}
 function updateCardContent(c) {
   const rec = tower.cards.get(c.n);
   if (!rec) return;
@@ -435,6 +463,7 @@ function updateCardContent(c) {
       tyreEl.hidden = true;
     }
   }
+  if (d?.game) updateGameLine(el.querySelector(".gm-line"), state.engine.info?.(c.n));
   const badge = el.querySelector(".badge");
   const kind0 = state.lastScene?.kind || displayKind(state.lastScene);
   const down = (kind0 === "practice" || kind0 === "quali") ? 0 : (c.sdown ?? c.down);
@@ -808,6 +837,7 @@ function ensureSpot() {
     <div class="spot-hero">
       <span class="spot-ini"></span>
       <img class="spot-img" alt="" decoding="async" hidden>
+      <span class="spot-helm-slot"></span>
       <span class="spot-pos"></span>
       <span class="spot-num"></span>
     </div>
@@ -864,21 +894,34 @@ function renderSpot(scene) {
     spot.n = n;
     spot.q = {};
     el.style.setProperty("--car", `#${d.color}`);
-    const r = parseInt(d.color.slice(0, 2), 16), g = parseInt(d.color.slice(2, 4), 16), b = parseInt(d.color.slice(4, 6), 16);
-    el.style.setProperty("--on-car", (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 ? "#0b0c0e" : "#ffffff");
-    el.querySelector(".spot-ini").textContent = initials(d);
+    el.style.setProperty("--on-car", onCarColor(d.color));
+    el.classList.toggle("is-game", !!d.game);
+    el.querySelector(".spot-ini").textContent = d.game ? "" : initials(d);
     const img = el.querySelector(".spot-img");
-    const src = photoUrl(d);
+    const src = d.game ? "" : photoUrl(d);
     img.hidden = true;
     if (src) img.src = src; else img.removeAttribute("src");
+    // Chat Race drivers get a racing helmet in their colour instead of a portrait.
+    const slot = el.querySelector(".spot-helm-slot");
+    slot.replaceChildren();
+    if (d.game) {
+      const helm = document.getElementById("helmet-tpl")?.content.firstElementChild.cloneNode(true);
+      if (helm) {
+        helm.style.setProperty("--helmet", `#${d.color}`);
+        helm.style.setProperty("--helmet-ink", onCarColor(d.color));
+        helm.querySelector(".h-letters").textContent = d.letters;
+        slot.append(helm);
+      }
+    }
     el.querySelector(".spot-num").textContent = d.n;
     el.querySelector(".s-first").textContent = (d.first || d.name.split(" ")[0] || "").toUpperCase();
     el.querySelector(".s-last-name").textContent = (d.last || d.name.split(" ").slice(1).join(" ")).toUpperCase();
     el.querySelector(".s-emblem").textContent = TEAM_SHORT[d.team] || (d.team || "").slice(0, 3).toUpperCase();
     el.querySelector(".s-teamname").textContent = d.team || "";
     const ct = countryOf(d.cc);
-    el.querySelector(".s-flag").textContent = ct.flag;
-    el.querySelector(".s-cname").textContent = ct.name;
+    el.querySelector(".s-flag").textContent = d.game ? "" : ct.flag;
+    el.querySelector(".s-cname").textContent = d.game ? "" : ct.name;
+    if (d.game) el.querySelector(".s-emblem").textContent = d.letters;
     el.classList.add("open");
     el.setAttribute("aria-hidden", "false");
   }
@@ -914,6 +957,11 @@ function renderSpot(scene) {
       set("ms", ".s-ms", ms);
       set("intv", ".s-intv", fmtGap(c.intS, 0, false));
     }
+  }
+  if (d.game) {
+    const g = state.engine.info?.(n);
+    const line = g ? `${g.out ? "OUT" : g.pitting ? "IN PIT" : g.mode === "normal" ? "STEADY" : g.mode.toUpperCase()} · TYRES ${g.tyre === "MEDIUM" ? "SLICK" : g.tyre === "INTERMEDIATE" ? "INTER" : "WET"} ${g.wear}% · ${g.pits} PIT${g.pits === 1 ? "" : "S"}` : "";
+    set("gm", ".s-cname", line);
   }
   const ll = lastLapOf(n, scene.t);
   set("last", ".s-last", ll ? fmtLapTime(ll[2]) + (ll[3] ? " · PIT" : "") : "—");
@@ -968,6 +1016,7 @@ function renderChamp(el, d, scene) {
   const box = el.querySelector(".spot-champ");
   const ctorEl = el.querySelector(".s-ctor");
   if (!box || !ctorEl) return;
+  if (d?.game) { box.hidden = true; ctorEl.hidden = true; return; } // no championship for chat drivers
   const inc = champState().incoming;
   if (!inc || !d) {
     box.hidden = true;
@@ -1785,6 +1834,7 @@ function swapIn(b) {
   $("session-title").textContent = b.title;
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
   document.body.classList.toggle("track-only", !!b.pack?.trackOnly);
+  document.body.classList.toggle("game-on", !!b.game);
   const tm = $("tm-note");
   if (tm) tm.textContent = b.pack?.trackOnly ? [`Track map · ${b.pack.years || ""}`, b.pack.layout, b.pack.kind === "race" ? "races in the Race Playlist" : "no race data"].filter(Boolean).join(" · ") : "";
   if (b.isReplay) { $("scrub").max = String(Math.floor(b.engine.duration_ms())); $("lap").max = String(b.engine.max_lap()); }
@@ -2355,6 +2405,34 @@ async function showTrackMap(t) {
   liveUi();
   pqTransport();
 }
+/** Hooks for the Chat Race (game.js): it shows a map, then runs its own engine on the same renderer. */
+bridge.showTrack = showTrackMap;
+bridge.loadTracks = tkLoad;
+bridge.current = () => ({ track: state.track, scenery: live.replay?.scenery || state.scenery, trackOnly: !!live.replay?.pack?.trackOnly, id: live.replay?.pack?.id || "" });
+bridge.active = (engine) => state.engine === engine;
+bridge.start = (engine, title) => {
+  const base = live.replay;
+  if (!base?.track) return false;
+  cancelReplayLoop();
+  live.wantLive = false;
+  if (live.mode === "live") { dismissAutoLive(); exitLive(); }
+  if (live.offair) live.offair.active = false;
+  pq.active = false;
+  if (state.view !== "track") setView("track");
+  swapIn({
+    engine, drivers: engine.drivers(), track: base.track, scenery: base.scenery || state.scenery, laps: new Map(), weather: null, game: true,
+    session: { key: 0, year: 0, name: title, session: "Race", location: "", circuit: title, country: "" }, title, dopNote: "", pack: { id: "chat-race" }, isReplay: false,
+  });
+  liveUi();
+  pqTransport();
+  return true;
+};
+/** Leave the race and put the lobby's map back (if the game still owns the screen). */
+bridge.stop = (engine) => {
+  if (state.engine !== engine || !live.replay?.engine) return;
+  live.replay.engine.set_playing(false);
+  swapIn(live.replay);
+};
 function setLibraryTab(which, focus) {
   const tabs = [$("tab-races"), $("tab-tracks")];
   for (const t of tabs) {

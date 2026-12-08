@@ -1,0 +1,301 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  RaceSim, mulberry32, planWeather, forecastText, typicalLapTime, defaultLaps, screenSeconds, bestTyre, tyrePace, tyreRisk, tyreWearRate,
+  wearRiskFactor, gripPenalty, assignCar, circleLetters, MODES, SIM_SPEED, WEATHER_MIN_WARN, WEATHER_WARN_LAPS, TARGET_SCREEN_S, MAX_ENTRANTS,
+} from "./race-sim.js";
+
+const ents = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `u${i}`, name: `User${i}`, n: i + 1, color: "ff0000", ...extra }));
+const mk = (o = {}) => new RaceSim({ entrants: ents(o.n || 8), lapM: 5000, laps: o.laps || 12, seed: o.seed || 1, lapTime: o.lapTime });
+const run = (sim, secs, h = 1) => { for (let t = 0; t < secs; t += h) sim.step(h); };
+
+test("seeded RNG is deterministic", () => {
+  const a = mulberry32(42), b = mulberry32(42);
+  assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
+  assert.notEqual(mulberry32(1)(), mulberry32(2)());
+});
+
+test("realistic lap time from circuit length, and a 3-5 minute default race on screen", () => {
+  for (const lapM of [1600, 3300, 5000, 7000, 13000]) {
+    const t = typicalLapTime(lapM);
+    const kmh = (lapM / t) * 3.6;
+    assert.ok(kmh >= 159.9 && kmh <= 225.1, `${lapM}: ${kmh}`);
+    const laps = defaultLaps(t);
+    const screen = screenSeconds(laps, t);
+    if (laps > 3 && laps < 80) assert.ok(screen >= 180 && screen <= 300, `${lapM}: ${screen}s on screen for ${laps} laps`);
+  }
+  assert.ok(Math.abs(typicalLapTime(5000) - 5000 / (210 / 3.6)) < 1e-6);
+  assert.equal(defaultLaps(90), Math.round((TARGET_SCREEN_S * SIM_SPEED) / 90));
+  assert.ok(Math.abs(screenSeconds(1, 90) - 5.625) < 1e-9);
+});
+
+test("a car's lap time matches the realistic pace at the nominal setup", () => {
+  const sim = mk({ lapTime: 90 });
+  const c = sim.cars[0];
+  c.skill = 1; c.lapNoise = 1; c.wear = 0; c.tyre = bestTyre(sim.weather);
+  sim.weather = "dry"; c.tyre = "MEDIUM";
+  assert.ok(Math.abs(sim.lapTimeOf(c) - 90) < 1e-9);
+});
+
+test("commands: !push and !save step the driving mode; only joined, running cars respond", () => {
+  const sim = mk();
+  assert.equal(sim.command("u0", "push"), "push");
+  assert.equal(sim.command("u0", "push"), "push"); // already at the top
+  assert.equal(sim.command("u0", "save"), "normal");
+  assert.equal(sim.command("u0", "save"), "save");
+  assert.equal(sim.command("u0", "save"), "save");
+  assert.equal(sim.command("nobody", "push"), "ignored");
+  assert.equal(sim.command("u1", "boost"), "ignored");
+  sim.cars[2].out = true;
+  assert.equal(sim.command(sim.cars[2].id, "pit"), "ignored");
+});
+
+test("push is faster but wears tyres faster and risks more; save is the reverse", () => {
+  assert.ok(MODES.push.pace < MODES.normal.pace && MODES.normal.pace < MODES.save.pace);
+  assert.ok(MODES.push.wear > 1 && MODES.save.wear < 1);
+  assert.ok(MODES.push.risk > 1 && MODES.save.risk < 1);
+  const wearAfter = (cmd) => {
+    const sim = mk({ n: 1, laps: 20 });
+    const c = sim.cars[0];
+    c.wear = 0; c.wearLife = 1;
+    if (cmd) sim.command("u0", cmd);
+    sim.weather = "dry"; c.tyre = "MEDIUM";
+    sim.t = 10;
+    const w0 = c.wear;
+    for (let i = 0; i < 100; i++) sim.step(1);
+    return c.wear - w0;
+  };
+  const [push, normal, save] = [wearAfter("push"), wearAfter(null), wearAfter("save")];
+  assert.ok(push > normal * 1.5 && normal > save * 1.5, `${push} ${normal} ${save}`);
+  const sim = mk();
+  const c = sim.cars[0];
+  sim.weather = "dry"; c.tyre = "MEDIUM"; c.wear = 0.3;
+  const base = sim.mistakeRate(c);
+  c.mode = "push"; assert.ok(sim.mistakeRate(c) > base * 1.7);
+  c.mode = "save"; assert.ok(sim.mistakeRate(c) < base * 0.6);
+});
+
+test("tyre wear: grip falls off with wear and very worn tyres raise mistakes a lot", () => {
+  assert.ok(gripPenalty(0) < gripPenalty(0.5) && gripPenalty(0.5) < gripPenalty(1));
+  assert.ok(gripPenalty(1) > 1.1);
+  assert.equal(wearRiskFactor(0.5), 1);
+  assert.equal(wearRiskFactor(0.7), 1);
+  assert.ok(wearRiskFactor(1) > 4);
+  assert.ok(wearRiskFactor(0.95) > wearRiskFactor(0.8));
+  const sim = mk({ lapTime: 90 });
+  const c = sim.cars[0];
+  sim.weather = "dry"; c.tyre = "MEDIUM"; c.skill = 1; c.lapNoise = 1;
+  c.wear = 0; const fresh = sim.lapTimeOf(c);
+  c.wear = 1; assert.ok(sim.lapTimeOf(c) > fresh * 1.1);
+});
+
+test("weather and tyre mismatch: best tyre per weather, big pace penalty and more risk for the wrong one", () => {
+  assert.deepEqual(["dry", "damp", "wet"].map(bestTyre), ["MEDIUM", "INTERMEDIATE", "WET"]);
+  for (const w of ["dry", "damp", "wet"]) {
+    const best = bestTyre(w);
+    for (const t of ["MEDIUM", "INTERMEDIATE", "WET"]) {
+      assert.ok(tyrePace(t, w) >= tyrePace(best, w), `${t} in ${w}`);
+      assert.ok(tyreRisk(t, w) >= tyreRisk(best, w));
+    }
+  }
+  assert.ok(tyrePace("MEDIUM", "wet") > 1.1);   // slicks in the wet
+  assert.ok(tyrePace("WET", "dry") > 1.08);     // wets in the dry
+  assert.equal(tyrePace("INTERMEDIATE", "damp"), 1); // inters are best when damp
+  assert.ok(tyreWearRate("WET", "dry") > 2 && tyreWearRate("INTERMEDIATE", "dry") > 2);
+  assert.ok(tyreRisk("MEDIUM", "wet") > 3);
+  const sim = mk();
+  const c = sim.cars[0];
+  c.wear = 0; c.mode = "normal";
+  sim.weather = "dry"; c.tyre = "MEDIUM"; const right = sim.mistakeRate(c);
+  c.tyre = "WET"; assert.ok(sim.mistakeRate(c) > right * 2);
+  sim.weather = "wet"; c.tyre = "WET"; const wetRight = sim.mistakeRate(c);
+  c.tyre = "MEDIUM"; assert.ok(sim.mistakeRate(c) > wetRight * 4);
+});
+
+test("!pit: the car boxes at the line, loses realistic time, and gets the best tyre for the weather then", () => {
+  const sim = mk({ laps: 30, lapTime: 80, seed: 5 });
+  sim.weather = "dry"; sim.weatherPlan.changes = [];
+  const c = sim.car("u0");
+  c.tyre = "MEDIUM"; c.wear = 0.7;
+  sim.command("u0", "pit");
+  assert.equal(sim.command("u0", "pit"), "already");
+  sim.weather = "wet"; // the weather turns before the car gets to the line: the tyre is picked as it boxes
+  c.mistakes = 0;
+  let guard = 0;
+  while (!c.pit && guard++ < 400) { c.penalty = null; sim.step(1); }
+  assert.ok(c.pit, "car entered the pit lane");
+  assert.equal(c.pit.tyre, "WET");
+  const ev = sim.events.find((e) => e.kind === "pit" && e.id === "u0");
+  assert.equal(ev.text, "User0 pits for wets");
+  guard = 0;
+  while (c.pit && guard++ < 200) sim.step(0.5);
+  assert.equal(c.tyre, "WET");
+  assert.equal(c.pits, 1);
+  assert.ok(c.wear < 0.05);
+  assert.equal(c.mode, "normal");
+});
+
+test("a pit stop costs about 17-22 s of race time", () => {
+  const lose = (pit) => {
+    const sim = new RaceSim({ entrants: ents(1), lapM: 5000, laps: 6, seed: 9, lapTime: 80 });
+    sim.weatherPlan.changes = []; sim.weather = "dry";
+    const c = sim.cars[0];
+    c.tyre = "MEDIUM"; c.skill = 1; c.wear = 0; c.wearLife = 99;
+    sim.mistakeRate = () => 0;
+    const fp = sim.finishPit.bind(sim);
+    sim.finishPit = (x) => { fp(x); x.wearLife = 99; x.wear = 0; }; // isolate the stop itself from tyre wear
+    if (pit) sim.command(c.id, "pit");
+    let g = 0;
+    while (!c.finished && g++ < 5000) sim.step(0.5);
+    return c.finishT;
+  };
+  const loss = lose(true) - lose(false);
+  assert.ok(loss > 14 && loss < 26, `pit loss ${loss}s`);
+});
+
+test("mistakes: lockups, run-wides and spins cost time; a rare DNF is possible; the rate scales with risk", () => {
+  const kinds = new Set();
+  let dnf = 0, total = 0;
+  for (let seed = 1; seed <= 80; seed++) {
+    const sim = mk({ seed, n: 10, laps: 14, lapTime: 60 });
+    sim.weatherPlan.changes = [];
+    for (const c of sim.cars) { c.wear = 0.95; c.mode = "push"; }
+    run(sim, 400, 1);
+    for (const e of sim.events) { if (["lockup", "wide", "spin", "dnf"].includes(e.kind)) { kinds.add(e.kind); total++; } if (e.kind === "dnf") dnf++; }
+  }
+  assert.deepEqual([...kinds].toSorted(), ["dnf", "lockup", "spin", "wide"]);
+  assert.ok(dnf > 0 && dnf < total * 0.2, `dnf ${dnf} of ${total}`);
+  const c = mk().cars[0];
+  const sim = mk(); sim.mistake(sim.cars[0]);
+  assert.ok(sim.cars[0].penalty || sim.cars[0].out);
+  void c;
+  const count = (mode, wear, tyre, weather) => {
+    let n = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = mk({ seed, n: 6, laps: 20, lapTime: 60 });
+      s.weatherPlan.changes = []; s.weather = weather;
+      for (const x of s.cars) { x.mode = mode; x.wear = wear; x.tyre = tyre; x.wearLife = 99; }
+      run(s, 300, 1);
+      n += s.events.filter((e) => ["lockup", "wide", "spin", "dnf"].includes(e.kind)).length;
+    }
+    return n;
+  };
+  const base = count("normal", 0.2, "MEDIUM", "dry");
+  assert.ok(count("push", 0.2, "MEDIUM", "dry") > base);
+  assert.ok(count("save", 0.2, "MEDIUM", "dry") < base);
+  assert.ok(count("normal", 1, "MEDIUM", "dry") > base * 2);
+  assert.ok(count("normal", 0.2, "MEDIUM", "wet") > base * 2);
+});
+
+test("weather plan: every change is announced at least 2 full leader laps ahead and never too close to the start or finish", () => {
+  assert.ok(WEATHER_MIN_WARN >= 2 && WEATHER_WARN_LAPS >= WEATHER_MIN_WARN);
+  let changes = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    for (const laps of [3, 5, 8, 12, 20, 43, 60]) {
+      const plan = planWeather(mulberry32(seed), laps);
+      let prev = 0;
+      for (const ch of plan.changes) {
+        changes++;
+        assert.ok(ch.lap - ch.announceLap >= WEATHER_MIN_WARN, `seed ${seed} laps ${laps}: warned ${ch.lap - ch.announceLap}`);
+        assert.ok(ch.announceLap >= 2, "forecast never on the opening lap");
+        assert.ok(ch.lap <= laps - 2, "never right before the flag");
+        assert.ok(ch.lap > prev, "changes in order");
+        prev = ch.lap;
+      }
+      if (laps < 7) assert.equal(plan.changes.length, 0, "short races stay settled");
+    }
+  }
+  assert.ok(changes > 100);
+});
+
+test("weather plan follows one step at a time: dry <-> damp <-> wet", () => {
+  const idx = { dry: 0, damp: 1, wet: 2 };
+  for (let seed = 1; seed <= 300; seed++) {
+    const plan = planWeather(mulberry32(seed), 40);
+    let cur = plan.start;
+    for (const ch of plan.changes) { assert.equal(Math.abs(idx[ch.to] - idx[cur]), 1); cur = ch.to; }
+  }
+});
+
+test("in a real run the forecast callouts come laps ahead and the change lands on the planned leader lap", () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 25; seed++) {
+    const sim = new RaceSim({ entrants: ents(8, { bot: true }), lapM: 4000, laps: 24, seed, lapTime: 70 });
+    let g = 0;
+    while (!sim.over && g++ < 20000) sim.step(2);
+    const plan = sim.weatherPlan.changes;
+    for (const ch of plan) {
+      const w = sim.events.find((e) => e.kind === "weather" && e.leaderLap >= ch.lap);
+      assert.ok(w, `change to ${ch.to} happened`);
+      assert.equal(w.leaderLap, ch.lap);
+      const first = sim.events.find((e) => e.kind === "forecast" && e.t < w.t);
+      assert.ok(first, "a forecast was shown");
+      assert.ok(w.leaderLap - first.leaderLap >= WEATHER_MIN_WARN, `forecast at lap ${first.leaderLap}, change at lap ${w.leaderLap}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 5);
+});
+
+test("forecast text: 'Rain in 3 laps', 'Rain next lap', heavier rain and drying", () => {
+  assert.equal(forecastText("dry", "damp", 3), "Rain in 3 laps");
+  assert.equal(forecastText("dry", "damp", 2), "Rain in 2 laps");
+  assert.equal(forecastText("dry", "damp", 1), "Rain next lap");
+  assert.equal(forecastText("damp", "wet", 2), "Heavy rain in 2 laps");
+  assert.equal(forecastText("damp", "dry", 1), "Track drying next lap");
+  assert.equal(forecastText("wet", "damp", 3), "Track easing in 3 laps");
+});
+
+test("the indicator forecast only shows inside the warning window", () => {
+  const sim = mk({ laps: 30 });
+  sim.weatherPlan.changes = [{ lap: 10, to: "damp", announceLap: 7 }];
+  sim.nextChange = 0;
+  sim.leaderLap = 5; assert.equal(sim.forecast(), null);
+  sim.leaderLap = 7; assert.deepEqual(sim.forecast(), { to: "damp", laps: 3 });
+  sim.leaderLap = 9; assert.deepEqual(sim.forecast(), { to: "damp", laps: 1 });
+});
+
+test("a race finishes: laps counted, winner first, lapped cars finish when they next cross the line, cars sorted", () => {
+  const sim = new RaceSim({ entrants: ents(10), lapM: 4000, laps: 6, seed: 11, lapTime: 60 });
+  sim.weatherPlan.changes = [];
+  let g = 0;
+  while (!sim.over && g++ < 5000) sim.step(1);
+  assert.ok(sim.over);
+  const r = sim.results();
+  assert.equal(r.length, 10);
+  assert.equal(r[0].laps, 6);
+  assert.ok(sim.events.some((e) => e.kind === "winner"));
+  for (let i = 1; i < r.length; i++) assert.ok(r[i - 1].laps >= r[i].laps || r[i - 1].out === false);
+  assert.ok(r.filter((x) => x.finished).length >= 5);
+  const st = sim.standings();
+  assert.equal(st[0].gapS, 0);
+  assert.ok(st.every((x, i) => i === 0 || x.gapS >= 0));
+});
+
+test("same seed, same race; different seeds differ", () => {
+  const go = (seed) => { const s = mk({ seed, laps: 6, lapTime: 60 }); run(s, 500, 1); return s.results().map((r) => r.id).join(); };
+  assert.equal(go(3), go(3));
+  assert.notEqual(go(3), go(4));
+});
+
+test("entrants: unique numbers and colours, name circle letters, cap constant", () => {
+  const rng = mulberry32(1);
+  const taken = [];
+  for (let i = 0; i < MAX_ENTRANTS; i++) taken.push(assignCar(rng, taken));
+  assert.equal(new Set(taken.map((t) => t.n)).size, MAX_ENTRANTS);
+  assert.equal(new Set(taken.map((t) => t.color)).size, MAX_ENTRANTS);
+  assert.ok(taken.every((t) => t.n >= 1 && t.n <= 99 && /^[0-9a-f]{6}$/.test(t.color)));
+  assert.equal(MAX_ENTRANTS, 20);
+  assert.equal(circleLetters("StreamFan"), "STR");
+  assert.equal(circleLetters("Al"), "AL");
+  assert.equal(circleLetters("x"), "X");
+  assert.equal(circleLetters(""), "");
+});
+
+test("running at 16x: pit loss, mistakes and gaps stay in realistic race seconds", () => {
+  const sim = new RaceSim({ entrants: ents(3), lapM: 5000, laps: 5, seed: 2, lapTime: 90 });
+  sim.step(16 * 5); // five real seconds at 16x = 80 s of race
+  assert.ok(Math.abs(sim.t - 80) < 1e-6);
+  for (const x of sim.standings()) assert.ok(x.gapS < 600);
+  assert.equal(sim.pitLoss.lane, 22); // seconds of race time, not screen time
+});
