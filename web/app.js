@@ -1786,7 +1786,7 @@ function swapIn(b) {
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
   document.body.classList.toggle("track-only", !!b.pack?.trackOnly);
   const tm = $("tm-note");
-  if (tm) tm.textContent = b.pack?.trackOnly ? `Track map · ${b.pack.years || ""}${b.pack.kind === "race" ? " · races in the Race Playlist" : " · no race data"}` : "";
+  if (tm) tm.textContent = b.pack?.trackOnly ? [`Track map · ${b.pack.years || ""}`, b.pack.layout, b.pack.kind === "race" ? "races in the Race Playlist" : "no race data"].filter(Boolean).join(" · ") : "";
   if (b.isReplay) { $("scrub").max = String(Math.floor(b.engine.duration_ms())); $("lap").max = String(b.engine.max_lap()); }
   refreshStandings();
 }
@@ -2343,6 +2343,7 @@ async function showTrackMap(t) {
   const pack = trackPack(t, circuitReg);
   if (!pack) return;
   pack.kind = t.kind;
+  pack.layout = t.layout || "";
   pack.years = t.first ? `F1 ${t.first === t.last ? t.first : `${t.first}–${t.last}`}` : "";
   cancelReplayLoop();
   live.wantLive = false;

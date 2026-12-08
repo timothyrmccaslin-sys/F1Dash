@@ -179,6 +179,7 @@ def main():
     ap.add_argument("--smooth", default="3")
     ap.add_argument("--clear", default="20", help="drop buildings within this many metres of the track (pack_scenery --clear)")
     ap.add_argument("--note", default="")
+    ap.add_argument("--layout", default="", help="short layout note shown under the map, e.g. 'post-2002 layout'")
     a = ap.parse_args()
     f1 = TI.F1[a.circuit]
     a.slug = a.slug or a.circuit
@@ -254,6 +255,7 @@ def main():
         "id": f"track_{a.slug}", "kind": "map", **TI.f1_fields(a.circuit), "slug": a.slug,
         "circuitKey": a.mv_key or None, "track": f"./data/tracks/{a.slug}_track.json", "scenery": f"./data/{a.slug}_scenery.json",
         "corners": corners, "source": source + (f"; {a.note}" if a.note else ""), "alignRmsM": rms, "lapM": round(lap_m),
+        **({"layout": a.layout} if a.layout else {}),
     })
     print(f"done track_{a.slug}: {len(corners)} turns, scenery rms {rms} m", flush=True)
 

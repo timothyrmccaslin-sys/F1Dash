@@ -156,6 +156,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - jerez (last F1 1997): OSM loop 4418 m (target 4428), no turn numbers, scenery 1.37 m (v122)
 - estoril (last F1 1996): OSM loop 4353 m (target 4360, the 1994-96 layout), no turn numbers, scenery 1.22 m (v123)
 - okayama (TI Aida, last F1 1995): OSM loop 3684 m (target 3703), no turn numbers, scenery 1.24 m (v124)
+- kyalami (last F1 1993): OSM loop 4515 m = today's post-2015 layout (F1 1992-93 was 4261 m), no turn numbers, scenery 1.27 m; maps now show a layout note (Hockenheim, Nürburgring, Fuji, Indianapolis, Kyalami) (v125)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.

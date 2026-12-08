@@ -1003,7 +1003,8 @@
    ],
    "source": "MultiViewer circuit 72 outline",
    "alignRmsM": 3.02,
-   "lapM": 5082
+   "lapM": 5082,
+   "layout": "GP-Strecke (Nordschleife not drawn)"
   },
   {
    "id": "track_hockenheimring",
@@ -1126,7 +1127,8 @@
    ],
    "source": "MultiViewer circuit 34 outline",
    "alignRmsM": 1.54,
-   "lapM": 4564
+   "lapM": 4564,
+   "layout": "post-2002 layout"
   },
   {
    "id": "track_buddh",
@@ -1206,7 +1208,8 @@
    "corners": [],
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.28,
-   "lapM": 4537
+   "lapM": 4537,
+   "layout": "post-2005 layout"
   },
   {
    "id": "track_indianapolis",
@@ -1226,7 +1229,8 @@
    "corners": [],
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.41,
-   "lapM": 4189
+   "lapM": 4189,
+   "layout": "road course"
   },
   {
    "id": "track_galvez",
@@ -1307,6 +1311,27 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.24,
    "lapM": 3680
+  },
+  {
+   "id": "track_kyalami",
+   "kind": "map",
+   "jolpica": "kyalami",
+   "name": "Kyalami",
+   "place": "Midrand",
+   "country": "South Africa",
+   "gp": "South African Grand Prix",
+   "first": 1967,
+   "last": 1993,
+   "seasons": 20,
+   "slug": "kyalami",
+   "circuitKey": null,
+   "track": "./data/tracks/kyalami_track.json",
+   "scenery": "./data/kyalami_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.27,
+   "lapM": 4509,
+   "layout": "today's layout (F1 raced the 1992 version)"
   }
  ]
 }
