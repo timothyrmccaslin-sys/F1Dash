@@ -157,7 +157,11 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - estoril (last F1 1996): OSM loop 4353 m (target 4360, the 1994-96 layout), no turn numbers, scenery 1.22 m (v123)
 - okayama (TI Aida, last F1 1995): OSM loop 3684 m (target 3703), no turn numbers, scenery 1.24 m (v124)
 - kyalami (last F1 1993): OSM loop 4515 m = today's post-2015 layout (F1 1992-93 was 4261 m), no turn numbers, scenery 1.27 m; maps now show a layout note (Hockenheim, Nürburgring, Fuji, Indianapolis, Kyalami) (v125)
+- donington (last F1 1993): OSM GP loop with Melbourne hairpin 3994 m (target 4023), no turn numbers, scenery 1.24 m (v126)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
   - adelaide (1985-95 street circuit): no OSM raceway; today's Adelaide 500 street layout is shorter than the F1 one.
+  - phoenix (1989-91 street circuit): no OSM raceway or MultiViewer outline.
+  - jacarepagua (Rio, 1978-89): demolished in 2012 for the Olympic Park.
+  - detroit (1982-88 street circuit): no OSM raceway; today's Belle Isle/downtown courses are different layouts.

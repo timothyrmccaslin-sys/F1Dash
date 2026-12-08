@@ -1313,6 +1313,26 @@
    "lapM": 3680
   },
   {
+   "id": "track_donington",
+   "kind": "map",
+   "jolpica": "donington",
+   "name": "Donington Park",
+   "place": "Castle Donington",
+   "country": "UK",
+   "gp": "European Grand Prix",
+   "first": 1993,
+   "last": 1993,
+   "seasons": 1,
+   "slug": "donington",
+   "circuitKey": null,
+   "track": "./data/tracks/donington_track.json",
+   "scenery": "./data/donington_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.24,
+   "lapM": 3991
+  },
+  {
    "id": "track_kyalami",
    "kind": "map",
    "jolpica": "kyalami",
