@@ -1207,6 +1207,26 @@
    "source": "OpenStreetMap raceway loop",
    "alignRmsM": 1.28,
    "lapM": 4537
+  },
+  {
+   "id": "track_indianapolis",
+   "kind": "map",
+   "jolpica": "indianapolis",
+   "name": "Indianapolis Motor Speedway",
+   "place": "Indianapolis",
+   "country": "USA",
+   "gp": "United States Grand Prix",
+   "first": 1950,
+   "last": 2007,
+   "seasons": 19,
+   "slug": "indianapolis",
+   "circuitKey": null,
+   "track": "./data/tracks/indianapolis_track.json",
+   "scenery": "./data/indianapolis_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap raceway loop",
+   "alignRmsM": 1.41,
+   "lapM": 4189
   }
  ]
 }
