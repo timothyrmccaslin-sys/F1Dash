@@ -181,6 +181,7 @@
         <input id="lap" type="number" min="1" max="1" value="1" aria-label="Jump to lap" />
       </label>
       <div class="speeds" id="speeds"></div>
+      <span id="tm-note" class="tm-note"></span>
     </footer>
 
 
@@ -218,16 +219,31 @@
       <h2 id="playlist-title">Race Playlist</h2>
       <form method="dialog"><button class="pl-close" aria-label="Close">×</button></form>
     </header>
-    <section class="pq" aria-labelledby="pq-title">
-      <div class="pq-head">
-        <h3 id="pq-title">Up next <span id="pq-count" class="pq-count"></span></h3>
-        <button type="button" id="pq-clear" class="pq-clear">Clear</button>
+    <div class="pl-tabs" role="tablist" aria-label="Library">
+      <button type="button" role="tab" id="tab-races" aria-controls="panel-races" aria-selected="true" tabindex="0">Races</button>
+      <button type="button" role="tab" id="tab-tracks" aria-controls="panel-tracks" aria-selected="false" tabindex="-1">Tracks</button>
+    </div>
+    <div role="tabpanel" id="panel-races" class="pl-panel" aria-labelledby="tab-races">
+      <section class="pq" aria-labelledby="pq-title">
+        <div class="pq-head">
+          <h3 id="pq-title">Up next <span id="pq-count" class="pq-count"></span></h3>
+          <button type="button" id="pq-clear" class="pq-clear">Clear</button>
+        </div>
+        <p id="pq-empty" class="pq-empty">Tap a race below to add it to the queue.</p>
+        <ol id="pq-list" class="pq-list" aria-label="Queue"></ol>
+      </section>
+      <h3 class="pl-lib">All races</h3>
+      <ul id="playlist-list" class="pl-list"></ul>
+    </div>
+    <div role="tabpanel" id="panel-tracks" class="pl-panel" aria-labelledby="tab-tracks" hidden>
+      <div class="tk-search">
+        <label for="tk-q" class="visually-hidden">Search circuits</label>
+        <input type="search" id="tk-q" placeholder="Search circuit, country or year" autocomplete="off" enterkeyhint="search" spellcheck="false" />
+        <span id="tk-count" class="tk-count" aria-live="polite"></span>
       </div>
-      <p id="pq-empty" class="pq-empty">Tap a race below to add it to the queue.</p>
-      <ol id="pq-list" class="pq-list" aria-label="Queue"></ol>
-    </section>
-    <h3 class="pl-lib">All races</h3>
-    <ul id="playlist-list" class="pl-list"></ul>
+      <ul id="tracks-list" class="pl-list tk-list" aria-label="Circuits, most recent first"></ul>
+      <p id="tk-empty" class="pq-empty" hidden>No circuit matches.</p>
+    </div>
     <p id="pq-status" class="pq-sr" role="status" aria-live="polite"></p>
   </dialog>
 </body>

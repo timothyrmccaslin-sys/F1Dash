@@ -1,0 +1,2204 @@
+{
+ "note": "F1 World Championship circuits 1950-2026 (from Jolpica / Ergast race schedules). Used by tracks_index.py and build_trackmap.py.",
+ "circuits": {
+  "silverstone": {
+   "name": "Silverstone Circuit",
+   "place": "Silverstone",
+   "country": "UK",
+   "lat": 52.0786,
+   "lon": -1.01694,
+   "years": [
+    1950,
+    1951,
+    1952,
+    1953,
+    1954,
+    1956,
+    1958,
+    1960,
+    1963,
+    1965,
+    1967,
+    1969,
+    1971,
+    1973,
+    1975,
+    1977,
+    1979,
+    1981,
+    1983,
+    1985,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "British Grand Prix",
+   "gps": [
+    "British Grand Prix",
+    "70th Anniversary Grand Prix"
+   ]
+  },
+  "monaco": {
+   "name": "Circuit de Monaco",
+   "place": "Monte Carlo",
+   "country": "Monaco",
+   "lat": 43.7347,
+   "lon": 7.42056,
+   "years": [
+    1950,
+    1955,
+    1956,
+    1957,
+    1958,
+    1959,
+    1960,
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1970,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Monaco Grand Prix",
+   "gps": [
+    "Monaco Grand Prix"
+   ]
+  },
+  "indianapolis": {
+   "name": "Indianapolis Motor Speedway",
+   "place": "Indianapolis",
+   "country": "USA",
+   "lat": 39.795,
+   "lon": -86.2347,
+   "years": [
+    1950,
+    1951,
+    1952,
+    1953,
+    1954,
+    1955,
+    1956,
+    1957,
+    1958,
+    1959,
+    1960,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "Indianapolis 500",
+    "United States Grand Prix"
+   ]
+  },
+  "bremgarten": {
+   "name": "Circuit Bremgarten",
+   "place": "Bern",
+   "country": "Switzerland",
+   "lat": 46.9589,
+   "lon": 7.40194,
+   "years": [
+    1950,
+    1951,
+    1952,
+    1953,
+    1954
+   ],
+   "gp": "Swiss Grand Prix",
+   "gps": [
+    "Swiss Grand Prix"
+   ]
+  },
+  "spa": {
+   "name": "Circuit de Spa-Francorchamps",
+   "place": "Spa",
+   "country": "Belgium",
+   "lat": 50.4372,
+   "lon": 5.97139,
+   "years": [
+    1950,
+    1951,
+    1952,
+    1953,
+    1954,
+    1955,
+    1956,
+    1958,
+    1960,
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1970,
+    1983,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2004,
+    2005,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Belgian Grand Prix",
+   "gps": [
+    "Belgian Grand Prix"
+   ]
+  },
+  "reims": {
+   "name": "Reims-Gueux",
+   "place": "Reims",
+   "country": "France",
+   "lat": 49.2542,
+   "lon": 3.93083,
+   "years": [
+    1950,
+    1951,
+    1953,
+    1954,
+    1956,
+    1958,
+    1959,
+    1960,
+    1961,
+    1963,
+    1966
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "monza": {
+   "name": "Autodromo Nazionale di Monza",
+   "place": "Monza",
+   "country": "Italy",
+   "lat": 45.6156,
+   "lon": 9.28111,
+   "years": [
+    1950,
+    1951,
+    1952,
+    1953,
+    1954,
+    1955,
+    1956,
+    1957,
+    1958,
+    1959,
+    1960,
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1970,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Italian Grand Prix",
+   "gps": [
+    "Italian Grand Prix"
+   ]
+  },
+  "nurburgring": {
+   "name": "Nürburgring",
+   "place": "Nürburg",
+   "country": "Germany",
+   "lat": 50.3356,
+   "lon": 6.9475,
+   "years": [
+    1951,
+    1952,
+    1953,
+    1954,
+    1956,
+    1957,
+    1958,
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1984,
+    1985,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2009,
+    2011,
+    2013,
+    2020
+   ],
+   "gp": "Eifel Grand Prix",
+   "gps": [
+    "German Grand Prix",
+    "European Grand Prix",
+    "Luxembourg Grand Prix",
+    "Eifel Grand Prix"
+   ]
+  },
+  "pedralbes": {
+   "name": "Circuit de Pedralbes",
+   "place": "Barcelona",
+   "country": "Spain",
+   "lat": 41.3903,
+   "lon": 2.11667,
+   "years": [
+    1951,
+    1954
+   ],
+   "gp": "Spanish Grand Prix",
+   "gps": [
+    "Spanish Grand Prix"
+   ]
+  },
+  "essarts": {
+   "name": "Rouen-Les-Essarts",
+   "place": "Rouen",
+   "country": "France",
+   "lat": 49.3306,
+   "lon": 1.00458,
+   "years": [
+    1952,
+    1957,
+    1962,
+    1964,
+    1968
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "zandvoort": {
+   "name": "Circuit Park Zandvoort",
+   "place": "Zandvoort",
+   "country": "Netherlands",
+   "lat": 52.3888,
+   "lon": 4.54092,
+   "years": [
+    1952,
+    1953,
+    1955,
+    1958,
+    1959,
+    1960,
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1970,
+    1971,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Dutch Grand Prix",
+   "gps": [
+    "Dutch Grand Prix"
+   ]
+  },
+  "galvez": {
+   "name": "Autódromo Juan y Oscar Gálvez",
+   "place": "Buenos Aires",
+   "country": "Argentina",
+   "lat": -34.6943,
+   "lon": -58.4593,
+   "years": [
+    1953,
+    1954,
+    1955,
+    1956,
+    1957,
+    1958,
+    1960,
+    1972,
+    1973,
+    1974,
+    1975,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1995,
+    1996,
+    1997,
+    1998
+   ],
+   "gp": "Argentine Grand Prix",
+   "gps": [
+    "Argentine Grand Prix"
+   ]
+  },
+  "aintree": {
+   "name": "Aintree",
+   "place": "Liverpool",
+   "country": "UK",
+   "lat": 53.4769,
+   "lon": -2.94056,
+   "years": [
+    1955,
+    1957,
+    1959,
+    1961,
+    1962
+   ],
+   "gp": "British Grand Prix",
+   "gps": [
+    "British Grand Prix"
+   ]
+  },
+  "pescara": {
+   "name": "Pescara Circuit",
+   "place": "Pescara",
+   "country": "Italy",
+   "lat": 42.475,
+   "lon": 14.1508,
+   "years": [
+    1957
+   ],
+   "gp": "Pescara Grand Prix",
+   "gps": [
+    "Pescara Grand Prix"
+   ]
+  },
+  "boavista": {
+   "name": "Circuito da Boavista",
+   "place": "Oporto",
+   "country": "Portugal",
+   "lat": 41.1705,
+   "lon": -8.67325,
+   "years": [
+    1958,
+    1960
+   ],
+   "gp": "Portuguese Grand Prix",
+   "gps": [
+    "Portuguese Grand Prix"
+   ]
+  },
+  "ain-diab": {
+   "name": "Ain Diab",
+   "place": "Casablanca",
+   "country": "Morocco",
+   "lat": 33.5786,
+   "lon": -7.6875,
+   "years": [
+    1958
+   ],
+   "gp": "Moroccan Grand Prix",
+   "gps": [
+    "Moroccan Grand Prix"
+   ]
+  },
+  "avus": {
+   "name": "AVUS",
+   "place": "Berlin",
+   "country": "Germany",
+   "lat": 52.4806,
+   "lon": 13.2514,
+   "years": [
+    1959
+   ],
+   "gp": "German Grand Prix",
+   "gps": [
+    "German Grand Prix"
+   ]
+  },
+  "monsanto": {
+   "name": "Monsanto Park Circuit",
+   "place": "Lisbon",
+   "country": "Portugal",
+   "lat": 38.7197,
+   "lon": -9.20306,
+   "years": [
+    1959
+   ],
+   "gp": "Portuguese Grand Prix",
+   "gps": [
+    "Portuguese Grand Prix"
+   ]
+  },
+  "sebring": {
+   "name": "Sebring International Raceway",
+   "place": "Florida",
+   "country": "USA",
+   "lat": 27.4547,
+   "lon": -81.3483,
+   "years": [
+    1959
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "United States Grand Prix"
+   ]
+  },
+  "riverside": {
+   "name": "Riverside International Raceway",
+   "place": "California",
+   "country": "USA",
+   "lat": 33.937,
+   "lon": -117.273,
+   "years": [
+    1960
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "United States Grand Prix"
+   ]
+  },
+  "watkins_glen": {
+   "name": "Watkins Glen",
+   "place": "New York State",
+   "country": "USA",
+   "lat": 42.3369,
+   "lon": -76.9272,
+   "years": [
+    1961,
+    1962,
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1970,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "United States Grand Prix"
+   ]
+  },
+  "george": {
+   "name": "Prince George Circuit",
+   "place": "Eastern Cape Province",
+   "country": "South Africa",
+   "lat": -33.0486,
+   "lon": 27.8736,
+   "years": [
+    1962,
+    1963,
+    1965
+   ],
+   "gp": "South African Grand Prix",
+   "gps": [
+    "South African Grand Prix"
+   ]
+  },
+  "rodriguez": {
+   "name": "Autódromo Hermanos Rodríguez",
+   "place": "Mexico City",
+   "country": "Mexico",
+   "lat": 19.4042,
+   "lon": -99.0907,
+   "years": [
+    1963,
+    1964,
+    1965,
+    1966,
+    1967,
+    1968,
+    1969,
+    1970,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Mexico City Grand Prix",
+   "gps": [
+    "Mexican Grand Prix",
+    "Mexico City Grand Prix"
+   ]
+  },
+  "brands_hatch": {
+   "name": "Brands Hatch",
+   "place": "Kent",
+   "country": "UK",
+   "lat": 51.3569,
+   "lon": 0.263056,
+   "years": [
+    1964,
+    1966,
+    1968,
+    1970,
+    1972,
+    1974,
+    1976,
+    1978,
+    1980,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986
+   ],
+   "gp": "British Grand Prix",
+   "gps": [
+    "British Grand Prix",
+    "European Grand Prix"
+   ]
+  },
+  "zeltweg": {
+   "name": "Zeltweg",
+   "place": "Styria",
+   "country": "Austria",
+   "lat": 47.2039,
+   "lon": 14.7478,
+   "years": [
+    1964
+   ],
+   "gp": "Austrian Grand Prix",
+   "gps": [
+    "Austrian Grand Prix"
+   ]
+  },
+  "charade": {
+   "name": "Charade Circuit",
+   "place": "Clermont-Ferrand",
+   "country": "France",
+   "lat": 45.7472,
+   "lon": 3.03889,
+   "years": [
+    1965,
+    1969,
+    1970,
+    1972
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "kyalami": {
+   "name": "Kyalami",
+   "place": "Midrand",
+   "country": "South Africa",
+   "lat": -25.9894,
+   "lon": 28.0767,
+   "years": [
+    1967,
+    1968,
+    1969,
+    1970,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1982,
+    1983,
+    1984,
+    1985,
+    1992,
+    1993
+   ],
+   "gp": "South African Grand Prix",
+   "gps": [
+    "South African Grand Prix"
+   ]
+  },
+  "lemans": {
+   "name": "Le Mans",
+   "place": "Le Mans",
+   "country": "France",
+   "lat": 47.95,
+   "lon": 0.224231,
+   "years": [
+    1967
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "mosport": {
+   "name": "Mosport International Raceway",
+   "place": "Ontario",
+   "country": "Canada",
+   "lat": 44.0481,
+   "lon": -78.6756,
+   "years": [
+    1967,
+    1969,
+    1971,
+    1972,
+    1973,
+    1974,
+    1976,
+    1977
+   ],
+   "gp": "Canadian Grand Prix",
+   "gps": [
+    "Canadian Grand Prix"
+   ]
+  },
+  "jarama": {
+   "name": "Jarama",
+   "place": "Madrid",
+   "country": "Spain",
+   "lat": 40.6171,
+   "lon": -3.58558,
+   "years": [
+    1968,
+    1970,
+    1972,
+    1974,
+    1976,
+    1977,
+    1978,
+    1979,
+    1981
+   ],
+   "gp": "Spanish Grand Prix",
+   "gps": [
+    "Spanish Grand Prix"
+   ]
+  },
+  "tremblant": {
+   "name": "Circuit Mont-Tremblant",
+   "place": "Quebec",
+   "country": "Canada",
+   "lat": 46.1877,
+   "lon": -74.6099,
+   "years": [
+    1968,
+    1970
+   ],
+   "gp": "Canadian Grand Prix",
+   "gps": [
+    "Canadian Grand Prix"
+   ]
+  },
+  "montjuic": {
+   "name": "Montjuïc",
+   "place": "Barcelona",
+   "country": "Spain",
+   "lat": 41.3664,
+   "lon": 2.15167,
+   "years": [
+    1969,
+    1971,
+    1973,
+    1975
+   ],
+   "gp": "Spanish Grand Prix",
+   "gps": [
+    "Spanish Grand Prix"
+   ]
+  },
+  "hockenheimring": {
+   "name": "Hockenheimring",
+   "place": "Hockenheim",
+   "country": "Germany",
+   "lat": 49.3278,
+   "lon": 8.56583,
+   "years": [
+    1970,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2008,
+    2010,
+    2012,
+    2014,
+    2016,
+    2018,
+    2019
+   ],
+   "gp": "German Grand Prix",
+   "gps": [
+    "German Grand Prix"
+   ]
+  },
+  "red_bull_ring": {
+   "name": "Red Bull Ring",
+   "place": "Spielberg",
+   "country": "Austria",
+   "lat": 47.2197,
+   "lon": 14.7647,
+   "years": [
+    1970,
+    1971,
+    1972,
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Austrian Grand Prix",
+   "gps": [
+    "Austrian Grand Prix",
+    "Styrian Grand Prix"
+   ]
+  },
+  "ricard": {
+   "name": "Circuit Paul Ricard",
+   "place": "Le Castellet",
+   "country": "France",
+   "lat": 43.2506,
+   "lon": 5.79167,
+   "years": [
+    1971,
+    1973,
+    1975,
+    1976,
+    1978,
+    1980,
+    1982,
+    1983,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    2018,
+    2019,
+    2021,
+    2022
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "nivelles": {
+   "name": "Nivelles-Baulers",
+   "place": "Brussels",
+   "country": "Belgium",
+   "lat": 50.6211,
+   "lon": 4.32694,
+   "years": [
+    1972,
+    1974
+   ],
+   "gp": "Belgian Grand Prix",
+   "gps": [
+    "Belgian Grand Prix"
+   ]
+  },
+  "interlagos": {
+   "name": "Autódromo José Carlos Pace",
+   "place": "São Paulo",
+   "country": "Brazil",
+   "lat": -23.7036,
+   "lon": -46.6997,
+   "years": [
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1979,
+    1980,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Brazilian Grand Prix",
+   "gps": [
+    "Brazilian Grand Prix",
+    "São Paulo Grand Prix"
+   ]
+  },
+  "zolder": {
+   "name": "Zolder",
+   "place": "Heusden-Zolder",
+   "country": "Belgium",
+   "lat": 50.9894,
+   "lon": 5.25694,
+   "years": [
+    1973,
+    1975,
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1984
+   ],
+   "gp": "Belgian Grand Prix",
+   "gps": [
+    "Belgian Grand Prix"
+   ]
+  },
+  "anderstorp": {
+   "name": "Scandinavian Raceway",
+   "place": "Anderstorp",
+   "country": "Sweden",
+   "lat": 57.2653,
+   "lon": 13.6042,
+   "years": [
+    1973,
+    1974,
+    1975,
+    1976,
+    1977,
+    1978
+   ],
+   "gp": "Swedish Grand Prix",
+   "gps": [
+    "Swedish Grand Prix"
+   ]
+  },
+  "dijon": {
+   "name": "Dijon-Prenois",
+   "place": "Dijon",
+   "country": "France",
+   "lat": 47.3625,
+   "lon": 4.89913,
+   "years": [
+    1974,
+    1977,
+    1979,
+    1981,
+    1982,
+    1984
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix",
+    "Swiss Grand Prix"
+   ]
+  },
+  "long_beach": {
+   "name": "Long Beach",
+   "place": "California",
+   "country": "USA",
+   "lat": 33.7651,
+   "lon": -118.189,
+   "years": [
+    1976,
+    1977,
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983
+   ],
+   "gp": "United States Grand Prix West",
+   "gps": [
+    "United States Grand Prix West"
+   ]
+  },
+  "fuji": {
+   "name": "Fuji Speedway",
+   "place": "Oyama",
+   "country": "Japan",
+   "lat": 35.3717,
+   "lon": 138.927,
+   "years": [
+    1976,
+    1977,
+    2007,
+    2008
+   ],
+   "gp": "Japanese Grand Prix",
+   "gps": [
+    "Japanese Grand Prix"
+   ]
+  },
+  "jacarepagua": {
+   "name": "Autódromo Internacional Nelson Piquet",
+   "place": "Rio de Janeiro",
+   "country": "Brazil",
+   "lat": -22.9756,
+   "lon": -43.395,
+   "years": [
+    1978,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989
+   ],
+   "gp": "Brazilian Grand Prix",
+   "gps": [
+    "Brazilian Grand Prix"
+   ]
+  },
+  "villeneuve": {
+   "name": "Circuit Gilles Villeneuve",
+   "place": "Montreal",
+   "country": "Canada",
+   "lat": 45.5,
+   "lon": -73.5228,
+   "years": [
+    1978,
+    1979,
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Canadian Grand Prix",
+   "gps": [
+    "Canadian Grand Prix"
+   ]
+  },
+  "imola": {
+   "name": "Autodromo Enzo e Dino Ferrari",
+   "place": "Imola",
+   "country": "Italy",
+   "lat": 44.3439,
+   "lon": 11.7167,
+   "years": [
+    1980,
+    1981,
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2020,
+    2021,
+    2022,
+    2024,
+    2025
+   ],
+   "gp": "Emilia Romagna Grand Prix",
+   "gps": [
+    "Italian Grand Prix",
+    "San Marino Grand Prix",
+    "Emilia Romagna Grand Prix"
+   ]
+  },
+  "las_vegas": {
+   "name": "Las Vegas Street Circuit",
+   "place": "Nevada",
+   "country": "USA",
+   "lat": 36.1162,
+   "lon": -115.174,
+   "years": [
+    1981,
+    1982
+   ],
+   "gp": "Caesars Palace Grand Prix",
+   "gps": [
+    "Caesars Palace Grand Prix"
+   ]
+  },
+  "detroit": {
+   "name": "Detroit Street Circuit",
+   "place": "Detroit",
+   "country": "USA",
+   "lat": 42.3298,
+   "lon": -83.0401,
+   "years": [
+    1982,
+    1983,
+    1984,
+    1985,
+    1986,
+    1987,
+    1988
+   ],
+   "gp": "Detroit Grand Prix",
+   "gps": [
+    "Detroit Grand Prix"
+   ]
+  },
+  "dallas": {
+   "name": "Fair Park",
+   "place": "Dallas",
+   "country": "USA",
+   "lat": 32.7774,
+   "lon": -96.7587,
+   "years": [
+    1984
+   ],
+   "gp": "Dallas Grand Prix",
+   "gps": [
+    "Dallas Grand Prix"
+   ]
+  },
+  "estoril": {
+   "name": "Autódromo do Estoril",
+   "place": "Estoril",
+   "country": "Portugal",
+   "lat": 38.7506,
+   "lon": -9.39417,
+   "years": [
+    1984,
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996
+   ],
+   "gp": "Portuguese Grand Prix",
+   "gps": [
+    "Portuguese Grand Prix"
+   ]
+  },
+  "adelaide": {
+   "name": "Adelaide Street Circuit",
+   "place": "Adelaide",
+   "country": "Australia",
+   "lat": -34.9272,
+   "lon": 138.617,
+   "years": [
+    1985,
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995
+   ],
+   "gp": "Australian Grand Prix",
+   "gps": [
+    "Australian Grand Prix"
+   ]
+  },
+  "jerez": {
+   "name": "Circuito de Jerez",
+   "place": "Jerez de la Frontera",
+   "country": "Spain",
+   "lat": 36.7083,
+   "lon": -6.03417,
+   "years": [
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1994,
+    1997
+   ],
+   "gp": "European Grand Prix",
+   "gps": [
+    "Spanish Grand Prix",
+    "European Grand Prix"
+   ]
+  },
+  "hungaroring": {
+   "name": "Hungaroring",
+   "place": "Budapest",
+   "country": "Hungary",
+   "lat": 47.5789,
+   "lon": 19.2486,
+   "years": [
+    1986,
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Hungarian Grand Prix",
+   "gps": [
+    "Hungarian Grand Prix"
+   ]
+  },
+  "suzuka": {
+   "name": "Suzuka Circuit",
+   "place": "Suzuka",
+   "country": "Japan",
+   "lat": 34.8431,
+   "lon": 136.541,
+   "years": [
+    1987,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Japanese Grand Prix",
+   "gps": [
+    "Japanese Grand Prix"
+   ]
+  },
+  "phoenix": {
+   "name": "Phoenix street circuit",
+   "place": "Phoenix",
+   "country": "USA",
+   "lat": 33.4479,
+   "lon": -112.075,
+   "years": [
+    1989,
+    1990,
+    1991
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "United States Grand Prix"
+   ]
+  },
+  "magny_cours": {
+   "name": "Circuit de Nevers Magny-Cours",
+   "place": "Magny Cours",
+   "country": "France",
+   "lat": 46.8642,
+   "lon": 3.16361,
+   "years": [
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008
+   ],
+   "gp": "French Grand Prix",
+   "gps": [
+    "French Grand Prix"
+   ]
+  },
+  "catalunya": {
+   "name": "Circuit de Barcelona-Catalunya",
+   "place": "Barcelona",
+   "country": "Spain",
+   "lat": 41.57,
+   "lon": 2.26111,
+   "years": [
+    1991,
+    1992,
+    1993,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Barcelona Grand Prix",
+   "gps": [
+    "Spanish Grand Prix",
+    "Barcelona Grand Prix"
+   ]
+  },
+  "donington": {
+   "name": "Donington Park",
+   "place": "Castle Donington",
+   "country": "UK",
+   "lat": 52.8306,
+   "lon": -1.37528,
+   "years": [
+    1993
+   ],
+   "gp": "European Grand Prix",
+   "gps": [
+    "European Grand Prix"
+   ]
+  },
+  "okayama": {
+   "name": "Okayama International Circuit",
+   "place": "Okayama",
+   "country": "Japan",
+   "lat": 34.915,
+   "lon": 134.221,
+   "years": [
+    1994,
+    1995
+   ],
+   "gp": "Pacific Grand Prix",
+   "gps": [
+    "Pacific Grand Prix"
+   ]
+  },
+  "albert_park": {
+   "name": "Albert Park Grand Prix Circuit",
+   "place": "Melbourne",
+   "country": "Australia",
+   "lat": -37.8497,
+   "lon": 144.968,
+   "years": [
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Australian Grand Prix",
+   "gps": [
+    "Australian Grand Prix"
+   ]
+  },
+  "sepang": {
+   "name": "Sepang International Circuit",
+   "place": "Kuala Lumpur",
+   "country": "Malaysia",
+   "lat": 2.76083,
+   "lon": 101.738,
+   "years": [
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2026
+   ],
+   "gp": "Bahrain Grand Prix in Malaysia",
+   "gps": [
+    "Malaysian Grand Prix",
+    "Bahrain Grand Prix in Malaysia"
+   ]
+  },
+  "bahrain": {
+   "name": "Bahrain International Circuit",
+   "place": "Sakhir",
+   "country": "Bahrain",
+   "lat": 26.0325,
+   "lon": 50.5106,
+   "years": [
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "gp": "Bahrain Grand Prix",
+   "gps": [
+    "Bahrain Grand Prix",
+    "Sakhir Grand Prix"
+   ]
+  },
+  "shanghai": {
+   "name": "Shanghai International Circuit",
+   "place": "Shanghai",
+   "country": "China",
+   "lat": 31.3389,
+   "lon": 121.22,
+   "years": [
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Chinese Grand Prix",
+   "gps": [
+    "Chinese Grand Prix"
+   ]
+  },
+  "istanbul": {
+   "name": "Istanbul Park",
+   "place": "Istanbul",
+   "country": "Turkey",
+   "lat": 40.9517,
+   "lon": 29.405,
+   "years": [
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2020,
+    2021
+   ],
+   "gp": "Turkish Grand Prix",
+   "gps": [
+    "Turkish Grand Prix"
+   ]
+  },
+  "valencia": {
+   "name": "Valencia Street Circuit",
+   "place": "Valencia",
+   "country": "Spain",
+   "lat": 39.4589,
+   "lon": -0.331667,
+   "years": [
+    2008,
+    2009,
+    2010,
+    2011,
+    2012
+   ],
+   "gp": "European Grand Prix",
+   "gps": [
+    "European Grand Prix"
+   ]
+  },
+  "marina_bay": {
+   "name": "Marina Bay Street Circuit",
+   "place": "Marina Bay",
+   "country": "Singapore",
+   "lat": 1.2914,
+   "lon": 103.864,
+   "years": [
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Singapore Grand Prix",
+   "gps": [
+    "Singapore Grand Prix"
+   ]
+  },
+  "yas_marina": {
+   "name": "Yas Marina Circuit",
+   "place": "Abu Dhabi",
+   "country": "UAE",
+   "lat": 24.4672,
+   "lon": 54.6031,
+   "years": [
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Abu Dhabi Grand Prix",
+   "gps": [
+    "Abu Dhabi Grand Prix"
+   ]
+  },
+  "yeongam": {
+   "name": "Korean International Circuit",
+   "place": "Yeongam County",
+   "country": "Korea",
+   "lat": 34.7333,
+   "lon": 126.417,
+   "years": [
+    2010,
+    2011,
+    2012,
+    2013
+   ],
+   "gp": "Korean Grand Prix",
+   "gps": [
+    "Korean Grand Prix"
+   ]
+  },
+  "buddh": {
+   "name": "Buddh International Circuit",
+   "place": "Uttar Pradesh",
+   "country": "India",
+   "lat": 28.3487,
+   "lon": 77.5331,
+   "years": [
+    2011,
+    2012,
+    2013
+   ],
+   "gp": "Indian Grand Prix",
+   "gps": [
+    "Indian Grand Prix"
+   ]
+  },
+  "americas": {
+   "name": "Circuit of the Americas",
+   "place": "Austin",
+   "country": "USA",
+   "lat": 30.1328,
+   "lon": -97.6411,
+   "years": [
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "United States Grand Prix",
+   "gps": [
+    "United States Grand Prix"
+   ]
+  },
+  "sochi": {
+   "name": "Sochi Autodrom",
+   "place": "Sochi",
+   "country": "Russia",
+   "lat": 43.4057,
+   "lon": 39.9578,
+   "years": [
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021
+   ],
+   "gp": "Russian Grand Prix",
+   "gps": [
+    "Russian Grand Prix"
+   ]
+  },
+  "baku": {
+   "name": "Baku City Circuit",
+   "place": "Baku",
+   "country": "Azerbaijan",
+   "lat": 40.3725,
+   "lon": 49.8533,
+   "years": [
+    2016,
+    2017,
+    2018,
+    2019,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Azerbaijan Grand Prix",
+   "gps": [
+    "European Grand Prix",
+    "Azerbaijan Grand Prix"
+   ]
+  },
+  "mugello": {
+   "name": "Autodromo Internazionale del Mugello",
+   "place": "Mugello",
+   "country": "Italy",
+   "lat": 43.9975,
+   "lon": 11.3719,
+   "years": [
+    2020
+   ],
+   "gp": "Tuscan Grand Prix",
+   "gps": [
+    "Tuscan Grand Prix"
+   ]
+  },
+  "portimao": {
+   "name": "Autódromo Internacional do Algarve",
+   "place": "Portimão",
+   "country": "Portugal",
+   "lat": 37.227,
+   "lon": -8.6267,
+   "years": [
+    2020,
+    2021
+   ],
+   "gp": "Portuguese Grand Prix",
+   "gps": [
+    "Portuguese Grand Prix"
+   ]
+  },
+  "losail": {
+   "name": "Lusail International Circuit",
+   "place": "Lusail",
+   "country": "Qatar",
+   "lat": 25.49,
+   "lon": 51.4542,
+   "years": [
+    2021,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Qatar Grand Prix",
+   "gps": [
+    "Qatar Grand Prix"
+   ]
+  },
+  "jeddah": {
+   "name": "Jeddah Corniche Circuit",
+   "place": "Jeddah",
+   "country": "Saudi Arabia",
+   "lat": 21.6319,
+   "lon": 39.1044,
+   "years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "gp": "Saudi Arabian Grand Prix",
+   "gps": [
+    "Saudi Arabian Grand Prix"
+   ]
+  },
+  "miami": {
+   "name": "Miami International Autodrome",
+   "place": "Miami",
+   "country": "USA",
+   "lat": 25.9581,
+   "lon": -80.2389,
+   "years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Miami Grand Prix",
+   "gps": [
+    "Miami Grand Prix"
+   ]
+  },
+  "vegas": {
+   "name": "Las Vegas Strip Street Circuit",
+   "place": "Las Vegas",
+   "country": "USA",
+   "lat": 36.1147,
+   "lon": -115.173,
+   "years": [
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "gp": "Las Vegas Grand Prix",
+   "gps": [
+    "Las Vegas Grand Prix"
+   ]
+  },
+  "madring": {
+   "name": "Madring",
+   "place": "Madrid",
+   "country": "Spain",
+   "lat": 40.46528,
+   "lon": -3.61528,
+   "years": [
+    2026
+   ],
+   "gp": "Spanish Grand Prix",
+   "gps": [
+    "Spanish Grand Prix"
+   ]
+  }
+ }
+}

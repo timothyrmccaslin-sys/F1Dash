@@ -11,6 +11,7 @@ import { loadManifest, onAir, fetchSchedule, nextAfter, describe as describeOffa
 import { attachCorners, cornersFromMv, hideTurnLabels } from "./turns.js";
 import { PLAYLIST_URL, normalize as normalizePlaylist, packFromEntry, render as renderPlaylist } from "./playlist.js";
 import * as Q from "./queue.js";
+import { TRACKS_URL, normalize as normalizeTracks, filter as filterTracks, trackPack, render as renderTracks } from "./tracks.js";
 import { loadWireframe, wireframeOn, onWireframeChange, loadAutoLive, autoLiveOn, shouldAutoEnter } from "./prefs.js";
 
 const COMPACT_MQ = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -1783,6 +1784,9 @@ function swapIn(b) {
   if (doppler) { doppler.setTrack(b.track.outline); doppler.setWeather(b.weather); }
   $("session-title").textContent = b.title;
   const note = $("dop-note"); if (note) note.textContent = b.dopNote;
+  document.body.classList.toggle("track-only", !!b.pack?.trackOnly);
+  const tm = $("tm-note");
+  if (tm) tm.textContent = b.pack?.trackOnly ? `Track map · ${b.pack.years || ""}${b.pack.kind === "race" ? " · races in the Race Playlist" : " · no race data"}` : "";
   if (b.isReplay) { $("scrub").max = String(Math.floor(b.engine.duration_ms())); $("lap").max = String(b.engine.max_lap()); }
   refreshStandings();
 }
@@ -2057,16 +2061,19 @@ function offairPack(man) {
 /** Load `pack` into the replay engine and show it (not while live data is on screen). */
 async function showReplay(pack) {
   const tok = (live.replayTok = (live.replayTok || 0) + 1);
-  const res = await fetch(pack.url, { cache: "force-cache" });
-  if (!res.ok) throw new Error(`pack ${res.status}`);
-  const text = await res.text();
+  let text = pack.text;
+  if (text == null) {
+    const res = await fetch(pack.url, { cache: "force-cache" });
+    if (!res.ok) throw new Error(`pack ${res.status}`);
+    text = await res.text();
+  }
   if (tok !== live.replayTok) return false;
   const b = await prepareReplay(live.replay.engine, pack, text);
   if (tok !== live.replayTok || live.mode === "live") return false;
   b.dopNote = live.replay.dopNote;
   live.replay = b;
   swapIn(b);
-  b.engine.set_playing(true);
+  b.engine.set_playing(!pack.trackOnly); // a track map has no cars: nothing to play
   return true;
 }
 async function startOffair() {
@@ -2311,6 +2318,73 @@ function pqBindReorder(list) {
     }
   });
 }
+/** Tracks browser (Tracks tab of the library dialog): every circuit as a map only, from data/tracks/index.json.
+ *  Showing a map leaves Live / off-air like playing a race does, but never touches the Race Playlist queue. */
+const tk = { list: null, circuits: null, q: "" };
+async function tkLoad() {
+  if (tk.list) return tk.list;
+  try { tk.list = normalizeTracks(await fetch(TRACKS_URL, { cache: "no-cache" }).then((r) => r.json())); }
+  catch { tk.list = null; return []; }
+  return tk.list;
+}
+function tkRender() {
+  const el = $("tracks-list");
+  if (!el || !tk.list) return;
+  const shown = filterTracks(tk.list, tk.q);
+  renderTracks(el, shown, live.replay?.pack?.trackOnly ? live.replay.pack.id : null, showTrackMap);
+  $("tk-count").textContent = tk.q.trim() ? `${shown.length} of ${tk.list.length}` : `${tk.list.length} circuits`;
+  $("tk-empty").hidden = shown.length > 0;
+}
+async function showTrackMap(t) {
+  $("playlist").close();
+  if (t.kind === "race") {
+    try { circuitReg ||= await fetch("./data/circuits.json").then((r) => r.json()); } catch { return; }
+  }
+  const pack = trackPack(t, circuitReg);
+  if (!pack) return;
+  pack.kind = t.kind;
+  pack.years = t.first ? `F1 ${t.first === t.last ? t.first : `${t.first}–${t.last}`}` : "";
+  cancelReplayLoop();
+  live.wantLive = false;
+  if (live.mode === "live") { dismissAutoLive(); exitLive(); }
+  if (live.offair) live.offair.active = false;
+  pq.active = false; // the queue stays as it is; it just stops driving
+  if (state.view !== "track") setView("track");
+  try { await showReplay(pack); } catch { /* keep what's on screen */ }
+  liveUi();
+  pqTransport();
+}
+function setLibraryTab(which, focus) {
+  const tabs = [$("tab-races"), $("tab-tracks")];
+  for (const t of tabs) {
+    const on = t.id === `tab-${which}`;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) t.focus();
+  }
+  $("playlist-title").textContent = which === "tracks" ? "Tracks" : "Race Playlist";
+  if (which === "tracks") tkLoad().then(tkRender);
+}
+function bindLibraryTabs() {
+  const list = document.querySelector(".pl-tabs");
+  if (!list) return;
+  const order = ["races", "tracks"];
+  list.addEventListener("click", (e) => { const t = e.target.closest("[role=tab]"); if (t) setLibraryTab(t.id.slice(4)); });
+  list.addEventListener("keydown", (e) => {
+    const cur = order.indexOf(document.activeElement?.id?.slice(4));
+    if (cur < 0) return;
+    let to = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") to = (cur + 1) % order.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = (cur + order.length - 1) % order.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = order.length - 1;
+    if (to == null) return;
+    e.preventDefault();
+    setLibraryTab(order[to], true); // selection follows focus
+  });
+  $("tk-q").addEventListener("input", (e) => { tk.q = e.target.value; tkRender(); });
+}
 function bindPlaylist() {
   const btn = $("playlist-btn"), dlg = $("playlist");
   if (!btn || !dlg) return;
@@ -2318,9 +2392,11 @@ function bindPlaylist() {
     await pqLoadRaces();
     if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
     pqRender();
+    if (!$("panel-tracks").hidden) tkRender();
   });
   // closedby="any" fallback for browsers without it: tap the backdrop to close
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  bindLibraryTabs();
   $("pq-clear").addEventListener("click", () => { pq.q = Q.clear(pq.q); pq.active = false; pqSave(); pqRender(); pqAnnounce("Queue cleared"); });
   pqBindReorder($("pq-list"));
   $("q-loop").addEventListener("click", () => { pq.q = Q.cycleLoop(pq.q); pqSave(); pqTransport(); });
@@ -2367,8 +2443,8 @@ async function prepareReplay(engine, pack, text) {
     : Promise.resolve(null);
   $("session-title").textContent = `Parsing ${pack.label}…`;
   if (globalThis.scheduler?.yield) await scheduler.yield();
-  const weatherP = fetch(pack.weather).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const metaP = fetch(pack.meta).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const weatherP = pack.weather ? fetch(pack.weather).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null);
+  const metaP = pack.meta ? fetch(pack.meta).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null);
   engine.load_pack(text);
   engine.set_speed(4);
   engine.set_battle_zoom(new URLSearchParams(location.search).has("battle"));
@@ -2384,10 +2460,11 @@ async function prepareReplay(engine, pack, text) {
   for (const [n, arr] of Object.entries(meta?.laps || {})) laps.set(Number(n), arr);
   const b = {
     engine, pack, session, drivers, laps, isReplay: true, track: JSON.parse(engine.track_json()), scenery: null,
-    weather: await weatherP, title: `${session.year} ${session.name} · ${session.session}`, dopNote: "",
+    weather: await weatherP, title: pack.title || `${session.year} ${session.name} · ${session.session}`, dopNote: "",
   };
   const ck = pack.circuitKey;
-  if (ck) {
+  if (pack.corners?.length) b.track = attachCorners(b.track, pack.corners);
+  else if (ck) {
     try {
       circuitReg ||= await fetch("./data/circuits.json").then((r) => r.json());
       b.track = attachCorners(b.track, circuitReg.circuits?.[ck]?.corners);

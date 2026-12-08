@@ -126,3 +126,19 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - 2025 R7 Emilia Romagna GP: `python3 scripts/build_track.py --year 2025 --session-key 9987 --round 7 --gp "Emilia Romagna Grand Prix" --date 2025-05-18 --circuit-key 6 --circuit "Imola" --slug imola --lat 44.3439 --lon 11.7167 --tum-name none`
 - Older than 2023 (Portimao, Paul Ricard, Istanbul, Sochi, Hockenheim ...) has no OpenF1 location data: not buildable.
 - Ship: `YEAR=2025 ship.sh <stem> <slug> <shot> <name> "<note>" "<msg>"`.
+
+## Track-only maps (request 9:09 CT Dec 8: tracks without race data, kept out of the Race Playlist; 9:16: every circuit back to 1950)
+- Tracks browser = "Tracks" tab in the Races dialog (web/tracks.js, manifest web/data/tracks/index.json). Race circuits are
+  "race" entries built in JS from circuits.json; map-only circuits are "map" entries with web/data/tracks/<slug>_track.json.
+- Build: `python3 scripts/build_trackmap.py --circuit <jolpicaId> (--mv-key K --mv-year Y | --osm-km L [--osm-ways id:..]) [--relief 3 --smooth 3]`
+  (years/name/place from scripts/f1_circuits.json; re-seed race entries with `python3 scripts/tracks_index.py`).
+- Ship: `/workspace/F1Dash-season-notes/ship-track.sh <slug> <shot> "<note>" "<msg>"`; shot via
+  `node /workspace/F1Dash-season-notes/tracks-shot.mjs /tmp/tk-<slug> ipad "<query>" "<name>"` -> /tmp/tk-<slug>-map.png.
+- Order: most recent last F1 year first, working back; stop at ~48% weekly usage. Outline: MultiViewer key if it has one
+  (F1 frame, turn numbers), else OSM raceway loop (no turn numbers). Skipped list kept below.
+- Queue (last year): ricard 2022 MV28, istanbul 2021 MV59, sochi 2021 MV79, portimao 2021 MV147, nurburgring 2020 MV72,
+  mugello 2020 OSM, hockenheimring 2019 MV34, yeongam/buddh 2013, valencia 2012, fuji/magny_cours 2008, indianapolis 2007, ...
+- Shipped:
+- Tracks browser shipped: Races/Tracks tabs, 26 race circuits as map-only entries (v108)
+<!-- /track-only -->
+- Skipped:

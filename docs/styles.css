@@ -1228,3 +1228,36 @@ body.is-live .qbtn, body.is-live .q-now, body.is-live .scrub-wrap { display: non
 }
 
 .pl-list .pl-season { list-style: none; margin: 0.6rem 0.4rem 0.2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted, #8a8f9c); }
+
+/* --- Races / Tracks tabs in the library dialog (roving-tabindex tablist; selection is an underline, not colour alone) --- */
+.playlist[open] { height: min(80dvh, 40rem); max-height: min(80dvh, 40rem); }
+.pl-tabs { display: flex; gap: 0.25rem; padding: 0 0.6rem; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+.pl-tabs [role="tab"] {
+  position: relative; min-height: 44px; padding: 0 1rem; background: none; border: 0; color: var(--muted);
+  font: inherit; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer;
+}
+.pl-tabs [role="tab"][aria-selected="true"] { color: var(--text); }
+.pl-tabs [role="tab"][aria-selected="true"]::after {
+  content: ""; position: absolute; inset: auto 0.6rem -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent);
+}
+.pl-tabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
+.pl-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pl-panel[hidden] { display: none; }
+.tk-search { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.8rem 0.3rem; }
+.tk-search input {
+  flex: 1; min-width: 0; min-height: 40px; padding: 0 0.75rem; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg-2); color: var(--text); font: inherit; font-size: 16px; /* 16px: no zoom-on-focus on iOS */
+}
+.tk-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tk-count { flex: 0 0 auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.tk-yr { flex: 0 0 3rem; font-weight: 800; color: var(--accent); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.tk-kind { margin-inline-start: auto; flex: 0 0 auto; font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase;
+  padding: 0.15rem 0.45rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tk-kind[data-kind="race"] { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* --- Track map (Tracks browser): no cars, no timing board, no race transport --- */
+.tm-note { display: none; font-size: 0.8rem; color: var(--muted); letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.track-only .tower, body.track-only #spot, body.track-only #pit-legend, body.track-only #rc-toast { display: none; }
+body.track-only .transport > :not(.tm-note) { display: none; }
+body.track-only .transport .tm-note { display: block; }
+body.track-only .view-toggle { display: none; }
