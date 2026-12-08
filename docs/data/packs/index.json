@@ -185,6 +185,19 @@
    "scenery": "./data/silverstone_scenery.json"
   },
   {
+   "id": "2026_r08_red_bull_ring_race",
+   "year": 2026,
+   "round": 8,
+   "gp": "Austrian Grand Prix",
+   "date": "2026-06-28",
+   "circuit": "Spielberg",
+   "circuitKey": 19,
+   "pack": "./data/packs/2026_r08_red_bull_ring_race.json",
+   "meta": "./data/packs/2026_r08_red_bull_ring_meta.json",
+   "weather": "./data/packs/2026_r08_red_bull_ring_weather.json",
+   "scenery": "./data/red_bull_ring_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

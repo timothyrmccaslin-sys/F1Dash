@@ -39,6 +39,7 @@ free for feature requests).
   scenery cannot align (39 m). Revisit if OpenF1 reprocesses it, or build the outline from the TUM Budapest centreline.
 - 2026 R10 Belgian GP / Spa (11334). Auto raceway pick, 3.70 m RMS. Terrain needed `--relief 3 --smooth 3` (pack_scenery directly): with more relief the 8x-exaggerated hills hide Bus Stop to La Source. 19 MultiViewer turns. (v92)
 - 2026 R9 British GP / Silverstone (11326). Existing Silverstone scenery and circuit (circuit key 2) reused; 18 MultiViewer turns. pack_session.py now skips outline laps with no location data (2026 Monaco). (v93)
+- 2026 R8 Austrian GP / Red Bull Ring (11315). Auto pick failed (68 m at scale 0.90, MotoGP/kart ways); explicit GP ways in F1Dash-season-notes/red_bull_ring_gpways.txt give 4.14 m, mirror False. --relief 6. 10 MultiViewer turns. (v94)
 
 ## Remaining tracks (reverse order; rounds from Jolpica, sessions from OpenF1)
 Bahrain (11261) and Jeddah (11269) are in OpenF1 but not in the Jolpica calendar (not run), so skip them.
