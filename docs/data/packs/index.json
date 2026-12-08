@@ -250,6 +250,19 @@
    "scenery": "./data/suzuka_scenery.json"
   },
   {
+   "id": "2026_r02_shanghai_race",
+   "year": 2026,
+   "round": 2,
+   "gp": "Chinese Grand Prix",
+   "date": "2026-03-15",
+   "circuit": "Shanghai",
+   "circuitKey": 49,
+   "pack": "./data/packs/2026_r02_shanghai_race.json",
+   "meta": "./data/packs/2026_r02_shanghai_meta.json",
+   "weather": "./data/packs/2026_r02_shanghai_weather.json",
+   "scenery": "./data/shanghai_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,
