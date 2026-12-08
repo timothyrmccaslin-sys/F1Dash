@@ -149,6 +149,7 @@ def main():
     ap.add_argument("--streets", default=None)
     ap.add_argument("--relief", default="4", help="terrain clip, m (low keeps hills from hiding the track)")
     ap.add_argument("--smooth", default="3")
+    ap.add_argument("--clear", default="20", help="drop buildings within this many metres of the track (pack_scenery --clear)")
     ap.add_argument("--note", default="")
     a = ap.parse_args()
     f1 = TI.F1[a.circuit]
@@ -210,6 +211,7 @@ def main():
     if a.relief: cmd += ["--relief", a.relief]
     if a.smooth: cmd += ["--smooth", a.smooth]
     if a.streets: cmd += ["--streets", a.streets]
+    if a.clear: cmd += ["--clear", a.clear]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     sys.stdout.write("\n".join(l for l in r.stdout.splitlines() if re.search(r"align|rms|terrain|wrote|fallback|candidate", l)) + "\n")
     if r.returncode:

@@ -141,5 +141,6 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - Shipped:
 - Tracks browser shipped: Races/Tracks tabs, 26 race circuits as map-only entries (v108)
 - ricard (Circuit Paul Ricard, last F1 2022): MultiViewer 28/2022 outline, 15 turns, scenery 3.66 m (icp fit, 98% matched), relief 4 (v109)
+- istanbul (Istanbul Park, last F1 2021): MultiViewer 59/2021, 14 turns, scenery 3.86 m, clear 25 (v110)
 <!-- /track-only -->
 - Skipped:

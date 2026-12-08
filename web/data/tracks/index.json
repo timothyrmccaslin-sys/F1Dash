@@ -528,6 +528,111 @@
    "source": "MultiViewer circuit 28 outline",
    "alignRmsM": 3.66,
    "lapM": 5723
+  },
+  {
+   "id": "track_istanbul",
+   "kind": "map",
+   "jolpica": "istanbul",
+   "name": "Istanbul Park",
+   "place": "Istanbul",
+   "country": "Turkey",
+   "gp": "Turkish Grand Prix",
+   "first": 2005,
+   "last": 2021,
+   "seasons": 9,
+   "slug": "istanbul",
+   "circuitKey": 59,
+   "track": "./data/tracks/istanbul_track.json",
+   "scenery": "./data/istanbul_scenery.json",
+   "corners": [
+    {
+     "n": 1,
+     "x": 477.17,
+     "y": -31.16,
+     "a": -19.62
+    },
+    {
+     "n": 2,
+     "x": 586.01,
+     "y": 253.79,
+     "a": 119.32
+    },
+    {
+     "n": 3,
+     "x": 950.5,
+     "y": 338.64,
+     "a": -37.29
+    },
+    {
+     "n": 4,
+     "x": 964.59,
+     "y": 471.96,
+     "a": 165.65
+    },
+    {
+     "n": 5,
+     "x": 1103.98,
+     "y": 495.78,
+     "a": -43.85
+    },
+    {
+     "n": 6,
+     "x": 1098.08,
+     "y": 585.33,
+     "a": 32.33
+    },
+    {
+     "n": 7,
+     "x": 676.87,
+     "y": 844.59,
+     "a": 148.03
+    },
+    {
+     "n": 8,
+     "x": 1146.29,
+     "y": 1008.08,
+     "a": -158.3
+    },
+    {
+     "n": 9,
+     "x": 485.79,
+     "y": 935.35,
+     "a": 174.47
+    },
+    {
+     "n": 10,
+     "x": 503.38,
+     "y": 853.99,
+     "a": -0.35
+    },
+    {
+     "n": 11,
+     "x": 346.54,
+     "y": 353.27,
+     "a": -37.51
+    },
+    {
+     "n": 12,
+     "x": -284.67,
+     "y": -43.19,
+     "a": -175.44
+    },
+    {
+     "n": 13,
+     "x": -193.69,
+     "y": -90.51,
+     "a": 21.25
+    },
+    {
+     "n": 14,
+     "x": -199.55,
+     "y": -176.62,
+     "a": -162.57
+    }
+   ],
+   "source": "MultiViewer circuit 59 outline",
+   "alignRmsM": 3.86,
+   "lapM": 5261
   }
  ]
 }
