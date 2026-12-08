@@ -1497,6 +1497,27 @@
    "lapM": 3928
   },
   {
+   "id": "track_montjuic",
+   "kind": "map",
+   "jolpica": "montjuic",
+   "name": "Montjuïc",
+   "place": "Barcelona",
+   "country": "Spain",
+   "gp": "Spanish Grand Prix",
+   "first": 1969,
+   "last": 1975,
+   "seasons": 4,
+   "slug": "montjuic",
+   "circuitKey": null,
+   "track": "./data/tracks/montjuic_track.json",
+   "scenery": "./data/montjuic_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.4,
+   "lapM": 3775,
+   "layout": "park roads as mapped by the OSM circuit route"
+  },
+  {
    "id": "track_charade",
    "kind": "map",
    "jolpica": "charade",

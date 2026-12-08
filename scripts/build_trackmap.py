@@ -63,11 +63,21 @@ def mv_outline(key, year, slug):
     return pts, corners
 
 
-def osm_outline(bbox, slug, target_m, ids=None, tol=0.06):
-    """Closed raceway loop closest to the GP length, in the same LocalProj frame pack_scenery uses."""
+def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
+    """Closed raceway loop closest to the GP length, in the same LocalProj frame pack_scenery uses.
+    rel: an OSM route relation id (e.g. "Circuit de Montjuic"): the loop is searched over its member ways.
+    roads: a regex on road name/ref (public-road circuits): the loop is searched over the matching highway ways."""
     import networkx as nx
     s, w, n, e = bbox
-    race = PS.overpass(f'[out:json][timeout:60];way["highway"="raceway"]({s},{w},{n},{e});out geom;', f"{slug}_raceways.json")
+    if rel:
+        race = PS.overpass(f'[out:json][timeout:90];rel({rel});way(r);out geom;', f"{slug}_rel{rel}.json")
+    elif roads:
+        rx = re.compile(roads, re.I)
+        race = PS.overpass(f'[out:json][timeout:120];way["highway"]({s},{w},{n},{e});out geom;', f"{slug}_roads.json")
+        race = {"elements": [el for el in race["elements"] if el.get("tags", {}).get("highway") not in ("footway", "path", "cycleway", "steps", "track", "service", "pedestrian")
+                             and rx.search(el.get("tags", {}).get("name", "") + " | " + el.get("tags", {}).get("ref", ""))]}
+    else:
+        race = PS.overpass(f'[out:json][timeout:60];way["highway"="raceway"]({s},{w},{n},{e});out geom;', f"{slug}_raceways.json")
     proj = PS.LocalProj((s + n) / 2, (w + e) / 2)
     want = set(ids.split(",")) if ids else None
     ways = []
@@ -76,7 +86,7 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06):
         if want is not None:
             if f"id:{el['id']}" not in want:
                 continue
-        elif skip_way(t):
+        elif not (rel or roads) and skip_way(t):
             continue
         if len(el.get("nodes", [])) >= 2 and len(el.get("geometry", [])) == len(el["nodes"]):
             ways.append(el)
@@ -96,6 +106,16 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06):
             seg = nodes[a:b + 1]
             L = sum(math.dist(xy[seg[i]], xy[seg[i + 1]]) for i in range(len(seg) - 1))
             G.add_edge(nodes[a], nodes[b], seg=seg, L=L, way=el["id"])
+    if rel or roads:  # bridge small mapping gaps between dangling way ends (relation members that don't share a node)
+        ends = {}
+        for el in ways:
+            for nd in (el["nodes"][0], el["nodes"][-1]):
+                ends[nd] = ends.get(nd, 0) + 1
+        dang = [nd for nd, c in ends.items() if c == 1 and use[nd] == 1]
+        for i, u in enumerate(dang):
+            for v in dang[i + 1:]:
+                if math.dist(xy[u], xy[v]) < 40:
+                    G.add_edge(u, v, seg=[u, v], L=math.dist(xy[u], xy[v]), way=0)
     # parallel edges -> split with a midpoint node so simple_cycles on a Graph sees them
     H = nx.Graph()
     seen = set()
@@ -172,6 +192,8 @@ def main():
     ap.add_argument("--mv-year", type=int, default=2021)
     ap.add_argument("--osm-km", type=float, default=0.0, help="GP lap length for the OSM loop pick")
     ap.add_argument("--osm-tol", type=float, default=0.06, help="max loop-length mismatch vs the GP lap (layout changed since)")
+    ap.add_argument("--osm-rel", default=None, help="OSM route relation id whose member ways form the lap")
+    ap.add_argument("--osm-roads", default=None, help="regex on road name/ref: the lap is a loop of those public roads")
     ap.add_argument("--osm-ways", default=None, help="explicit OSM way ids for the loop (id:1,id:2)")
     ap.add_argument("--width", type=float, default=7.0, help="half track width, m")
     ap.add_argument("--gp-ways", default="auto")
@@ -200,8 +222,13 @@ def main():
         raw, corners = mv_outline(a.mv_key, a.mv_year, a.slug)
         source = f"MultiViewer circuit {a.mv_key} outline"
     else:
-        raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol)
-        source = "OpenStreetMap raceway loop"
+        raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol, a.osm_rel, a.osm_roads)
+        if a.osm_rel or a.osm_roads:
+            source = "OpenStreetMap " + ("circuit route relation" if a.osm_rel else "public roads of the old circuit")
+            if a.gp_ways == "auto":  # same frame as the outline (identity seed), refined against raceways + roads
+                a.gp_ways = "icproads:tf=1;0;0;0"
+        else:
+            source = "OpenStreetMap raceway loop"
         if a.gp_ways == "auto":  # same frame as the outline: fit on the loop's own ways
             a.gp_ways = "icp:" + ",".join(osm_outline.ways)
     outline = resample_closed(raw, 400)
