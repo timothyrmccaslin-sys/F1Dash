@@ -211,6 +211,19 @@
    "scenery": "./data/catalunya_scenery.json"
   },
   {
+   "id": "2026_r05_montreal_race",
+   "year": 2026,
+   "round": 5,
+   "gp": "Canadian Grand Prix",
+   "date": "2026-05-24",
+   "circuit": "Montreal",
+   "circuitKey": 23,
+   "pack": "./data/packs/2026_r05_montreal_race.json",
+   "meta": "./data/packs/2026_r05_montreal_meta.json",
+   "weather": "./data/packs/2026_r05_montreal_weather.json",
+   "scenery": "./data/montreal_scenery.json"
+  },
+  {
    "id": "yas_marina_2025_race",
    "year": 2025,
    "round": 24,

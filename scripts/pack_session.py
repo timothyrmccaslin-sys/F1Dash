@@ -429,6 +429,8 @@ def main():
             pick = (L, ll, g)
         if g < 450:  # ~45 m in decimetres: no dropout
             break
+    if pick is None:
+        sys.exit("no location data for any of the fastest clean laps (OpenF1 has no positions for this session)")
     best, loc_lap = pick[0], pick[1]
     best_drv = int(best["driver_number"])
     print(f"outline lap: #{best_drv} lap {best['lap_number']} {best['lap_duration']}s", flush=True)

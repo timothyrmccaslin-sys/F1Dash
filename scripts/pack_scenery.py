@@ -21,6 +21,7 @@ from PIL import Image
 
 UA = "F1Dash-scenery-packer/1.0 (+https://github.com/timothyrmccaslin-sys/F1Dash)"
 OVERPASS = [
+    "https://lz4.overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
