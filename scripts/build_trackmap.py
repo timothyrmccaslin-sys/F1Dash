@@ -75,7 +75,7 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
         rx = re.compile(roads, re.I)
         race = PS.overpass(f'[out:json][timeout:120];way["highway"]({s},{w},{n},{e});out geom;', f"{slug}_roads.json")
         race = {"elements": [el for el in race["elements"] if el.get("tags", {}).get("highway") not in ("footway", "path", "cycleway", "steps", "track", "service", "pedestrian")
-                             and rx.search(el.get("tags", {}).get("name", "") + " | " + el.get("tags", {}).get("ref", ""))]}
+                             and rx.search(el.get("tags", {}).get("name", "") + " | " + el.get("tags", {}).get("ref", "") + f" | id:{el['id']} |")]}
     else:
         race = PS.overpass(f'[out:json][timeout:60];way["highway"="raceway"]({s},{w},{n},{e});out geom;', f"{slug}_raceways.json")
     proj = PS.LocalProj((s + n) / 2, (w + e) / 2)
@@ -94,28 +94,35 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
     for el in ways:
         for nd in el["nodes"]:
             use[nd] = use.get(nd, 0) + 1
-    G = nx.MultiGraph()
     xy = {}
     for el in ways:
+        for nd, g in zip(el["nodes"], el["geometry"]):
+            xy[nd] = proj(g["lat"], g["lon"])
+    bridges = []
+    if rel or roads:  # bridge small mapping gaps: a dangling way end joins the nearest node of another way within 40 m
+        owner = {}
+        for el in ways:
+            for nd in el["nodes"]:
+                owner.setdefault(nd, set()).add(el["id"])
+        dang = [(el["id"], nd) for el in ways for nd in {el["nodes"][0], el["nodes"][-1]} if use[nd] == 1]
+        for wid, u in dang:
+            best_v = min(((math.dist(xy[u], xy[v]), v) for v in xy if wid not in owner[v]), default=(1e9, None))
+            if best_v[0] < 40:
+                v = best_v[1]
+                bridges.append((u, v))
+                use[v] += 1  # cut the other way there
+                use[u] += 1
+    G = nx.MultiGraph()
+    for el in ways:
         nodes = el["nodes"]
-        pts = [proj(g["lat"], g["lon"]) for g in el["geometry"]]
-        for nd, p in zip(nodes, pts):
-            xy[nd] = p
         cut = [0] + [i for i in range(1, len(nodes) - 1) if use[nodes[i]] > 1] + [len(nodes) - 1]
         for a, b in zip(cut, cut[1:]):
             seg = nodes[a:b + 1]
             L = sum(math.dist(xy[seg[i]], xy[seg[i + 1]]) for i in range(len(seg) - 1))
             G.add_edge(nodes[a], nodes[b], seg=seg, L=L, way=el["id"])
-    if rel or roads:  # bridge small mapping gaps between dangling way ends (relation members that don't share a node)
-        ends = {}
-        for el in ways:
-            for nd in (el["nodes"][0], el["nodes"][-1]):
-                ends[nd] = ends.get(nd, 0) + 1
-        dang = [nd for nd, c in ends.items() if c == 1 and use[nd] == 1]
-        for i, u in enumerate(dang):
-            for v in dang[i + 1:]:
-                if math.dist(xy[u], xy[v]) < 40:
-                    G.add_edge(u, v, seg=[u, v], L=math.dist(xy[u], xy[v]), way=0)
+    for u, v in bridges:
+        if not G.has_edge(u, v):
+            G.add_edge(u, v, seg=[u, v], L=math.dist(xy[u], xy[v]), way=0)
     # parallel edges -> split with a midpoint node so simple_cycles on a Graph sees them
     H = nx.Graph()
     seen = set()
@@ -176,6 +183,63 @@ def osm_outline(bbox, slug, target_m, ids=None, tol=0.06, rel=None, roads=None):
     return pts, L
 
 
+def road_route(bbox, slug, waypoints, prefer=None):
+    """Public-road circuit: shortest paths over the OSM road graph through waypoints "lat,lon;lat,lon;..." (the lap,
+    in driving order, closed back to the first). Roads matching the prefer regex ("name | ref | id:<way> |") cost a
+    quarter, so the route keeps to the circuit's roads. Same LocalProj frame as pack_scenery."""
+    import networkx as nx
+    s, w, n, e = bbox
+    data = PS.overpass(f'[out:json][timeout:120];way["highway"]({s},{w},{n},{e});out geom;', f"{slug}_roads.json")
+    proj = PS.LocalProj((s + n) / 2, (w + e) / 2)
+    rx = re.compile(prefer, re.I) if prefer else None
+    bad = ("footway", "path", "cycleway", "steps", "track", "pedestrian", "bridleway", "construction", "proposed", "platform", "corridor")
+    G = nx.Graph()
+    xy = {}
+    pref_nodes = set()
+    for el in data["elements"]:
+        t = el.get("tags", {})
+        if t.get("highway") in bad or t.get("area") == "yes" or len(el.get("geometry", [])) != len(el.get("nodes", [])):
+            continue
+        hit = bool(rx and rx.search(t.get("name", "") + " | " + t.get("ref", "") + f" | id:{el['id']} |"))
+        k = 0.25 if hit else 1.0
+        for nd, g in zip(el["nodes"], el["geometry"]):
+            xy[nd] = proj(g["lat"], g["lon"])
+            if hit:
+                pref_nodes.add(nd)
+        for a, b in zip(el["nodes"], el["nodes"][1:]):
+            L = math.dist(xy[a], xy[b])
+            if not G.has_edge(a, b) or G[a][b]["w"] > L * k:
+                G.add_edge(a, b, w=L * k, L=L, way=el["id"])
+    cand = list(pref_nodes) if pref_nodes else list(G.nodes)
+    snaps = []
+    for wp in waypoints.split(";"):
+        la, lo = map(float, wp.split(","))
+        p = proj(la, lo)
+        nd = min(cand, key=lambda q: math.dist(xy[q], p))
+        if math.dist(xy[nd], p) > 150:
+            raise SystemExit(f"waypoint {wp} is {math.dist(xy[nd], p):.0f} m from the circuit roads")
+        snaps.append(nd)
+    route = []
+    for a, b in zip(snaps, snaps[1:] + snaps[:1]):
+        path = nx.shortest_path(G, a, b, weight="w")
+        route.extend(path if not route else path[1:])
+    if route[0] == route[-1]:
+        route = route[:-1]
+    changed = True  # drop out-and-back spurs (a waypoint snapped beside the lap, or onto the other carriageway)
+    while changed and len(route) > 3:
+        changed = False
+        for i in range(len(route)):
+            if route[i - 1] == route[(i + 1) % len(route)]:
+                j = (i + 1) % len(route)
+                route = [nd for k, nd in enumerate(route) if k not in (i, j)]
+                changed = True
+                break
+    L = sum(math.dist(xy[route[i]], xy[route[(i + 1) % len(route)]]) for i in range(len(route)))
+    off = sum(math.dist(xy[route[i]], xy[route[i + 1]]) for i in range(len(route) - 1) if not (route[i] in pref_nodes and route[i + 1] in pref_nodes))
+    print(f"road route: {len(snaps)} waypoints, {L:.0f} m, {off:.0f} m off the preferred roads", flush=True)
+    return [xy[nd] for nd in route], L
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--circuit", required=True, help="Jolpica circuitId (scripts/f1_circuits.json): name, place, years, GP, lat/lon")
@@ -193,7 +257,8 @@ def main():
     ap.add_argument("--osm-km", type=float, default=0.0, help="GP lap length for the OSM loop pick")
     ap.add_argument("--osm-tol", type=float, default=0.06, help="max loop-length mismatch vs the GP lap (layout changed since)")
     ap.add_argument("--osm-rel", default=None, help="OSM route relation id whose member ways form the lap")
-    ap.add_argument("--osm-roads", default=None, help="regex on road name/ref: the lap is a loop of those public roads")
+    ap.add_argument("--osm-roads", default=None, help="regex on road \"name | ref | id:<way> |\": the lap is a loop of those public roads")
+    ap.add_argument("--osm-route", default=None, help='waypoints "lat,lon;lat,lon;..." in driving order: shortest road route (prefers --osm-roads)')
     ap.add_argument("--osm-ways", default=None, help="explicit OSM way ids for the loop (id:1,id:2)")
     ap.add_argument("--width", type=float, default=7.0, help="half track width, m")
     ap.add_argument("--gp-ways", default="auto")
@@ -222,8 +287,13 @@ def main():
         raw, corners = mv_outline(a.mv_key, a.mv_year, a.slug)
         source = f"MultiViewer circuit {a.mv_key} outline"
     else:
-        raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol, a.osm_rel, a.osm_roads)
-        if a.osm_rel or a.osm_roads:
+        if a.osm_route:
+            raw, _L = road_route(bbox, a.slug, a.osm_route, a.osm_roads)
+            if a.osm_km and abs(_L - a.osm_km * 1000) > a.osm_tol * a.osm_km * 1000:
+                raise SystemExit(f"road route {_L:.0f} m is too far from the GP lap {a.osm_km * 1000:.0f} m")
+        else:
+            raw, _L = osm_outline(bbox, a.slug, a.osm_km * 1000, a.osm_ways, a.osm_tol, a.osm_rel, a.osm_roads)
+        if a.osm_rel or a.osm_roads or a.osm_route:
             source = "OpenStreetMap " + ("circuit route relation" if a.osm_rel else "public roads of the old circuit")
             if a.gp_ways == "auto":  # same frame as the outline (identity seed), refined against raceways + roads
                 a.gp_ways = "icproads:tf=1;0;0;0"

@@ -1580,6 +1580,26 @@
    "layout": "today's Bugatti circuit (F1 raced the 4.4 km 1967 version)"
   },
   {
+   "id": "track_george",
+   "kind": "map",
+   "jolpica": "george",
+   "name": "Prince George Circuit",
+   "place": "Eastern Cape Province",
+   "country": "South Africa",
+   "gp": "South African Grand Prix",
+   "first": 1962,
+   "last": 1965,
+   "seasons": 3,
+   "slug": "george",
+   "circuitKey": null,
+   "track": "./data/tracks/george_track.json",
+   "scenery": "./data/george_scenery.json",
+   "corners": [],
+   "source": "OpenStreetMap circuit route relation",
+   "alignRmsM": 1.21,
+   "lapM": 3890
+  },
+  {
    "id": "track_aintree",
    "kind": "map",
    "jolpica": "aintree",

@@ -171,6 +171,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
 - sebring (F1 1959): OSM loop 5857 m = today's course (F1 1959 airfield course 8.4 km), layout note, scenery 1.28 m (v137)
 - - Aintree (map only): today's 2.4 km club circuit from the OSM raceway loop (F1 raced the 4.8 km Grand National course, 1955–62), no turn numbers, icp 1.26 m. pack_scenery icp skip list no longer drops names containing 'motor'. (v138)
 - - Montjuïc (map only): park roads from the OSM route relation 'Circuit de Montjuïc' (rel 1147249, 3.78 km, one 1 m mapping gap bridged), no turn numbers. build_trackmap gained --osm-rel (route relation) and --osm-roads (regex on road name/ref) for public-road circuits; both fit scenery with icproads:tf=1;0;0;0. (v139)
+- - Prince George Circuit (map only): lap from the OSM circuit relation 2579523 (3.89 km, the F1 3.92 km lap including the public-road straight), no turn numbers. build_trackmap --osm-route (road routing through waypoints) added; tried on Reims, which stays skipped. (v140)
 <!-- /track-only -->
 - Skipped:
   - valencia (2008-12 street circuit): no OSM raceway loop and no MultiViewer circuit.
@@ -183,8 +184,7 @@ Public OpenF1 only has race sessions from 2023, so the search covers 2023-2025. 
   - las_vegas (Caesars Palace 1981-82): car-park circuit, long demolished.
   - nivelles (1972-74): demolished.
   - essarts (Rouen-les-Essarts, 1952-68): public-road circuit, demolished.
-  - reims (Reims-Gueux, 1950-66): public roads; only the pit buildings remain.
+  - reims (Reims-Gueux, 1950-66): public roads; the 1954-66 lap used two bypass roads and the Muizon hairpin, which no longer exist, and today's D27/N31/Gueux-Muizon roads give 10.7 km against 8.3 km, so the layout can't be reproduced. Only the pits/stands remain.
   - zeltweg (1964): airfield circuit, no OSM raceway.
   - boavista (Porto 1958/60), monsanto (Lisbon 1959), pedralbes (Barcelona 1951/54), pescara (1957), ain-diab (Casablanca 1958): street/public-road circuits, no OSM raceway.
   - riverside (1960): demolished. bremgarten (Bern 1950-54): demolished/public roads. avus (Berlin 1959): banking demolished, rest is autobahn.
-  - george (Prince George, East London 1962-65): F1 lap partly on public roads; today's 2.5 km circuit isn't a closed loop in OSM.
