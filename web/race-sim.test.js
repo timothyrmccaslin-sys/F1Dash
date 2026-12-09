@@ -505,3 +505,17 @@ test("advancers: only drivers with a qualifying lap; reduced field OK; capped at
   assert.equal(advancersFromQuali(mk(1, 40)).length, 1);
   assert.equal(advancersFromQuali(mk(0, 40)).length, 0);
 });
+
+test("Add bots target: next multiple of 24 strictly above n, capped at 500", async () => {
+  const { botFillTarget } = await import("./race-sim.js");
+  assert.equal(botFillTarget(0), 24);
+  assert.equal(botFillTarget(10), 24);
+  assert.equal(botFillTarget(23), 24);
+  assert.equal(botFillTarget(24), 48);
+  assert.equal(botFillTarget(30), 48);
+  assert.equal(botFillTarget(48), 72);
+  assert.equal(botFillTarget(470), 480);
+  assert.equal(botFillTarget(480), 500);
+  assert.equal(botFillTarget(499), 500);
+  assert.equal(botFillTarget(500), 500);
+});

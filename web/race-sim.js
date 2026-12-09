@@ -542,3 +542,12 @@ export class RaceSim {
 export function advancersFromQuali(table, field = RACE_FIELD) {
   return table.filter((e) => e.ranked).slice(0, field);
 }
+
+/**
+ * "Add bots" target: the next multiple of 24 strictly above n (an exact multiple, including 0, gets a full extra 24),
+ * capped at the safety ceiling. 0 -> 24, 10 -> 24, 24 -> 48, 30 -> 48.
+ */
+export function botFillTarget(n, field = RACE_FIELD, ceiling = MAX_ENTRANTS) {
+  const next = (Math.floor(Math.max(0, n) / field) + 1) * field;
+  return Math.min(next, ceiling);
+}
