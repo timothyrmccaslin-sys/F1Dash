@@ -5,7 +5,7 @@
 export const SIM_SPEED = 8;           // race seconds per real second (was 16x; halved at the user's request)
 export const MAX_ENTRANTS = 500;   // safety ceiling only (memory / DOM size); there is no gameplay limit on joins
 export const RACE_FIELD = 24;      // more than this many joined: qualifying heats decide who races
-export const HEAT_LAPS = 10;
+export const HEAT_LAPS = 5;    // laps per qualifying heat
 export const TARGET_SCREEN_S = 240;   // default race length: about 4 minutes on screen
 export const MIN_LAPS = 3;
 export const MAX_LAPS = 80;

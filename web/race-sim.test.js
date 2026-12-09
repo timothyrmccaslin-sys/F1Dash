@@ -455,8 +455,10 @@ test("qualifying order: best single lap ranks; no complete lap is unranked and l
 
 test("qualifying heat: all push, dry, no commands, no pits, 8x", async () => {
   const ents = Array.from({ length: 6 }, (_, i) => ({ id: `q${i}`, name: `Q${i}`, n: i + 1, color: "ffffff" }));
-  const sim = new RaceSim({ entrants: ents, lapM: 5000, laps: 10, seed: 3, lapTime: 90, qualifying: true });
-  assert.equal(sim.laps, 10);
+  const { HEAT_LAPS } = await import("./race-sim.js");
+  assert.equal(HEAT_LAPS, 5);
+  const sim = new RaceSim({ entrants: ents, lapM: 5000, laps: HEAT_LAPS, seed: 3, lapTime: 90, qualifying: true });
+  assert.equal(sim.laps, 5);
   assert.equal(sim.weather, "dry");
   assert.ok(sim.cars.every((c) => c.mode === "push"));
   for (const cmd of ["push", "save", "pit", "boost", "overtake"]) assert.equal(sim.command("q0", cmd), "locked");
@@ -467,6 +469,7 @@ test("qualifying heat: all push, dry, no commands, no pits, 8x", async () => {
   assert.equal(sim.weather, "dry");
   assert.ok(sim.cars.every((c) => c.pits === 0 && !c.pit));
   assert.ok(sim.cars.some((c) => c.bestLapT > 0));
+  assert.ok(sim.cars.every((c) => c.out || c.lapsDone === 5), JSON.stringify(sim.cars.map((c) => c.lapsDone)));
 });
 
 test("main race grid follows the given order when gridOrder is set", () => {
