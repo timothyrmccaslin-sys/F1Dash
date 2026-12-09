@@ -2,7 +2,7 @@
 // Everything is in race time (seconds of the simulated race). The game engine runs it at SIM_SPEED x real time,
 // so pit loss, mistake losses, weather timing and the gaps shown on the leaderboard all stay realistic race time.
 
-export const SIM_SPEED = 16;          // race seconds per real second
+export const SIM_SPEED = 8;           // race seconds per real second (was 16x; halved at the user's request)
 export const MAX_ENTRANTS = 20;
 export const TARGET_SCREEN_S = 240;   // default race length: about 4 minutes on screen
 export const MIN_LAPS = 3;

@@ -36,7 +36,7 @@ const G = {
   phase: "idle",         // idle | lobby | race | results
   panelOpen: false,
   tracks: null, entry: null, laps: 0, lapsManual: false, lapM: 0, lapTime: 0,
-  countdown: Number(store.get(K_COUNTDOWN, COUNTDOWN_DEFAULT)) || COUNTDOWN_DEFAULT, endsAt: 0,
+  countdown: Number(store.get(K_COUNTDOWN, COUNTDOWN_DEFAULT)) || COUNTDOWN_DEFAULT, endsAt: 0, cdRunning: false,
   entrants: new Map(), // login -> { id, name, n, color, bot }
   sim: null, engine: null, evIdx: 0, timers: [], chatStatus: { state: "idle", text: "Not connected" },
   limiter: new RateLimiter(), chat: null, busy: false, notice: "",
@@ -69,7 +69,8 @@ function build() {
       <dt>!push</dt><dd>Faster, but tyres wear quicker and mistakes are likelier. Stays on until !save or a pit stop</dd>
       <dt>!save</dt><dd>Slower, saves tyres, fewer mistakes. From push it goes back to steady</dd>
       <dt>!pit</dt><dd>Box at the line for fresh tyres, chosen for the weather. Costs about 20 s</dd>
-    </dl>`;
+    </dl>
+    <p class="gm-fine">The lobby never starts a countdown by itself. The streamer presses Start countdown (then the race starts when it ends, with at least 2 drivers) or Start race.</p>`;
   results = document.createElement("div");
   results.id = "game-results"; results.className = "game-results"; results.hidden = true;
   results.setAttribute("role", "dialog"); results.setAttribute("aria-modal", "false"); results.setAttribute("aria-labelledby", "gr-title");
@@ -124,10 +125,12 @@ function renderPanel() {
       <div class="gm-step"><span class="gm-lbl" id="gm-lbl-laps">Laps</span><div class="gm-stepper" role="group" aria-labelledby="gm-lbl-laps"><button type="button" data-act="laps-" aria-label="Fewer laps">−</button><output id="gm-laps">${G.laps}</output><button type="button" data-act="laps+" aria-label="More laps">+</button></div><span class="gm-fine" id="gm-len">about ${mmss(screenSeconds(G.laps, G.lapTime || 90))} on screen</span></div>
       <div class="gm-step"><span class="gm-lbl" id="gm-lbl-cd">Countdown</span><div class="gm-stepper" role="group" aria-labelledby="gm-lbl-cd"><button type="button" data-act="cd-" aria-label="Shorter countdown">−</button><output id="gm-cd-set">${G.countdown}s</output><button type="button" data-act="cd+" aria-label="Longer countdown">+</button></div><span class="gm-fine">default ${COUNTDOWN_DEFAULT}s</span></div>
     </div>`;
-    h += `<div class="gm-row gm-count"><span class="gm-lbl">Race starts in</span><strong class="gm-clock" id="gm-clock">${mmss(secs)}</strong></div>`;
+    h += G.cdRunning
+      ? `<div class="gm-row gm-count"><span class="gm-lbl">Race starts in</span><strong class="gm-clock" id="gm-clock">${mmss(secs)}</strong></div>`
+      : `<div class="gm-row gm-count"><span class="gm-lbl">Countdown</span><strong class="gm-clock gm-clock-idle" id="gm-clock">Not started</strong></div>`;
     h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}/${MAX_ENTRANTS}</span></span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
     if (G.notice) h += `<p class="gm-notice" role="status">${esc(G.notice)}</p>`;
-    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button><button type="button" class="gm-btn" data-act="bots">Add bots</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
+    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots">Add bots</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
   }
   panel.innerHTML = h;
   if (keepFocus) { const el = document.getElementById(keepFocus); if (el) { el.focus({ preventScroll: true }); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }
@@ -135,7 +138,7 @@ function renderPanel() {
 
 // light updates without rebuilding the panel (keeps focus and caret)
 function tickLobby() {
-  if (G.phase !== "lobby") return;
+  if (G.phase !== "lobby" || !G.cdRunning) return;
   const secs = Math.max(0, Math.ceil((G.endsAt - Date.now()) / 1000));
   const c = $("gm-clock"); if (c) c.textContent = mmss(secs);
   if (secs <= 0) countdownDone();
@@ -250,7 +253,8 @@ function openLobby() {
   G.phase = "lobby";
   G.entrants.clear();
   G.notice = "";
-  G.endsAt = Date.now() + G.countdown * 1000;
+  G.cdRunning = false; // manual: viewers can !join as long as the streamer likes
+  G.endsAt = 0;
   G.limiter.reset();
   results.hidden = true;
   if (!G.chat || G.chatStatus.state === "idle" || G.chatStatus.state === "error") connect();
@@ -258,9 +262,23 @@ function openLobby() {
   renderAll();
   showTrack();
 }
+function startCountdown() {
+  if (G.phase !== "lobby" || G.cdRunning) return;
+  G.cdRunning = true;
+  G.endsAt = Date.now() + G.countdown * 1000;
+  G.notice = "";
+  renderPanel();
+}
+function cancelCountdown() {
+  if (!G.cdRunning) return;
+  G.cdRunning = false;
+  G.endsAt = 0;
+  G.notice = "Countdown cancelled. Viewers can keep joining.";
+  renderPanel();
+}
 function countdownDone() {
   if (G.entrants.size >= 2) startRace();
-  else { G.endsAt = Date.now() + G.countdown * 1000; G.notice = "Need at least 2 drivers. The countdown restarted."; renderPanel(); }
+  else { G.cdRunning = false; G.endsAt = 0; G.notice = "Countdown ended, but fewer than 2 drivers joined. The lobby stays open."; renderPanel(); }
 }
 function startRace() {
   if (G.phase !== "lobby" || G.entrants.size < 2 || !G.entry || !G.lapM) return;
@@ -332,10 +350,11 @@ function onPanelClick(ev) {
   else if (a === "cd-" || a === "cd+") {
     G.countdown = Math.max(COUNTDOWN_MIN, Math.min(COUNTDOWN_MAX, G.countdown + (a === "cd+" ? 15 : -15)));
     store.set(K_COUNTDOWN, G.countdown);
-    G.endsAt = Date.now() + G.countdown * 1000;
     renderPanel();
   }
   else if (a === "start") startRace();
+  else if (a === "cdstart") startCountdown();
+  else if (a === "cdcancel") cancelCountdown();
   else if (a === "bots") { for (const n of BOT_NAMES) { if (G.entrants.size >= Math.min(MAX_ENTRANTS, 8) ) break; join(`bot-${n.toLowerCase()}`, `Bot${n}`, true); } renderPanel(); }
   else if (a === "cancel") endGame();
 }

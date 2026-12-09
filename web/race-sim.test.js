@@ -26,7 +26,7 @@ test("realistic lap time from circuit length, and a 3-5 minute default race on s
   }
   assert.ok(Math.abs(typicalLapTime(5000) - 5000 / (210 / 3.6)) < 1e-6);
   assert.equal(defaultLaps(90), Math.round((TARGET_SCREEN_S * SIM_SPEED) / 90));
-  assert.ok(Math.abs(screenSeconds(1, 90) - 5.625) < 1e-9);
+  assert.ok(Math.abs(screenSeconds(1, 90) - 11.25) < 1e-9);
 });
 
 test("a car's lap time matches the realistic pace at the nominal setup", () => {
@@ -292,10 +292,18 @@ test("entrants: unique numbers and colours, name circle letters, cap constant", 
   assert.equal(circleLetters(""), "");
 });
 
-test("running at 16x: pit loss, mistakes and gaps stay in realistic race seconds", () => {
+test("running at 8x: pit loss, mistakes and gaps stay in realistic race seconds", () => {
   const sim = new RaceSim({ entrants: ents(3), lapM: 5000, laps: 5, seed: 2, lapTime: 90 });
-  sim.step(16 * 5); // five real seconds at 16x = 80 s of race
-  assert.ok(Math.abs(sim.t - 80) < 1e-6);
+  sim.step(SIM_SPEED * 5); // five real seconds at 8x = 40 s of race
+  assert.ok(Math.abs(sim.t - 40) < 1e-6);
   for (const x of sim.standings()) assert.ok(x.gapS < 600);
   assert.equal(sim.pitLoss.lane, 22); // seconds of race time, not screen time
+});
+
+test("speed is 8x real time, and the default lap count is halved so a default race is still about 4 minutes on screen", () => {
+  assert.equal(SIM_SPEED, 8);
+  const at16 = Math.round((TARGET_SCREEN_S * 16) / 90);
+  const at8 = defaultLaps(90);
+  assert.ok(Math.abs(at8 - at16 / 2) <= 1, `${at8} vs half of ${at16}`);
+  assert.ok(Math.abs(screenSeconds(at8, 90) - TARGET_SCREEN_S) < 15);
 });

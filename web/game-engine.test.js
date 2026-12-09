@@ -24,7 +24,7 @@ test("engine adapter exposes the replay engine surface and a well-formed scene",
   assert.match(eng.drivers()[0].letters, /^[A-Z0-9]{1,3}$/);
 });
 
-test("the sim runs at 16x real time and the clock shows race time", () => {
+test("the sim runs at 8x real time and the clock shows race time", () => {
   const { eng } = mk();
   eng.tick(1000); // one real second
   assert.ok(Math.abs(eng.playhead() - SIM_SPEED * 1000) < 600, `playhead ${eng.playhead()}`);
@@ -34,9 +34,9 @@ test("the sim runs at 16x real time and the clock shows race time", () => {
   assert.equal(eng.playhead(), t);
 });
 
-test("a 90 s lap takes about 5.6 s on screen", () => {
+test("a 90 s lap takes about 11.25 s on screen", () => {
   const sim = new RaceSim({ entrants: [{ id: "a", name: "A", n: 1, color: "fff" }], lapM: 5000, laps: 3, seed: 3, lapTime: 90 });
   const screenLap = 90 / SIM_SPEED;
-  assert.ok(Math.abs(screenLap - 5.625) < 1e-9);
+  assert.ok(Math.abs(screenLap - 11.25) < 1e-9);
   assert.ok(sim.lapTime === 90);
 });
