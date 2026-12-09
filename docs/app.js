@@ -722,7 +722,7 @@ function displayKind(scene) {
 
 function enrichScene(scene) {
   if (!scene) return scene;
-  const kind = displayKind(scene);
+  const kind = scene.gameQuali ? "quali" : displayKind(scene); // Chat Race qualifying heats use the quali-style board
   scene.kind = kind;
   if (kind !== "practice" && kind !== "quali") {
     for (const c of scene.cars || []) {
@@ -744,6 +744,11 @@ function enrichScene(scene) {
         if (Number.isFinite(b.intS)) c.intS = b.intS;
       }
     }
+    return scene;
+  }
+  if (scene.gameQuali) {
+    // best lap and gap to the fastest are already on each car (set by GameEngine)
+    for (const c of scene.cars || []) { c.spos = c.pos; c.sdown = 0; c.qOut = ""; c.qLabel = "Best"; }
     return scene;
   }
   let board;

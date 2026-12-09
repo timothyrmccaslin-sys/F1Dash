@@ -77,17 +77,26 @@ export class GameEngine {
 
   scene() {
     const sim = this.sim;
-    const st = sim.standings();
-    const cars = st.map(({ car: c, pos, gapS, intS, down }) => {
+    let st = sim.standings();
+    const quali = !!sim.qualifying;
+    if (quali) {
+      // Qualifying: the leaderboard is ordered by best lap (no time yet = last, in track order).
+      const timed = st.filter((r) => r.car.bestLapT > 0).sort((a, b) => a.car.bestLapT - b.car.bestLapT);
+      st = [...timed, ...st.filter((r) => !(r.car.bestLapT > 0))];
+    }
+    const pole = quali && st.length && st[0].car.bestLapT > 0 ? st[0].car.bestLapT : 0;
+    const cars = st.map(({ car: c, pos, gapS, intS, down }, i) => {
       const p = this.at(c.d);
+      const q = quali ? { bestS: c.bestLapT > 0 ? c.bestLapT : NaN, dispGapS: c.bestLapT > 0 && pole ? c.bestLapT - pole : NaN, qPos: i + 1 } : {};
       return {
-        n: c.n, x: p.x, y: p.y, hdg: p.hdg, pos, gapCs: Math.round(gapS * 100), intCs: Math.round(intS * 100), gapS, intS, down,
+        n: c.n, x: p.x, y: p.y, hdg: p.hdg, pos: quali ? i + 1 : pos, gapCs: Math.round(gapS * 100), intCs: Math.round(intS * 100), gapS, intS, down, ...q,
         lap: Math.min(sim.laps, Math.max(1, c.lap)), pit: !!c.pit || c.out, tThru: (p.s / this.len) * sim.lapTime, s: p.s, spos: pos, sdown: down, fall: 0, out: c.out,
       };
     });
     return {
       t: sim.t * 1000, lap: sim.leaderLap, status: "GREEN", msg: "", cam: { ...this.cam }, cars, ticks: [], race: true,
       circle: { win0: 0, win1: 0, sc: 0, vsc: 0, inWindow: [] },
+      ...(quali ? { kind: "quali", gameQuali: true } : {}),
     };
   }
   scene_json() { return JSON.stringify(this.scene()); }

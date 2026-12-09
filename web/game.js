@@ -7,9 +7,9 @@
 import { auth } from "./auth.js";
 import { bridge } from "./bridge.js";
 import { streamerOn, onStreamerChange, streamerActive } from "./prefs.js";
-import { normalizeChannel, parseCommand, RateLimiter } from "./twitch.js";
+import { normalizeChannel, parseAnyCommand, RateLimiter } from "./twitch.js";
 import { sharedChat, refreshChannel, onTwitchStatus, onTwitchMessage } from "./twitch-hub.js";
-import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
+import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, assignHeats, qualiOrder, heatSizes, RACE_FIELD, HEAT_LAPS, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
 import { GameEngine } from "./game-engine.js";
 
 export const DEFAULT_CHANNEL = "thir13n";
@@ -18,6 +18,8 @@ const K_COUNTDOWN = "f1dash-game-countdown";
 const K_LAPS = "f1dash-game-laps";
 const COUNTDOWN_DEFAULT = 60, COUNTDOWN_MIN = 15, COUNTDOWN_MAX = 300;
 const BOT_NAMES = ["Ada", "Bolt", "Cruz", "Dash", "Echo", "Flux", "Gale", "Hawk"];
+// Bot names: the eight names above, then Bot9, Bot10 ... so "Add bots" can fill a lobby of up to 50.
+const botName = (i) => (i < BOT_NAMES.length ? BOT_NAMES[i] : String(i + 1));
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -36,7 +38,7 @@ const G = {
   phase: "idle",         // idle | lobby | race | results
   panelOpen: false,
   tracks: null, entry: null, laps: 0, lapsManual: false, lapM: 0, lapTime: 0,
-  countdown: Number(store.get(K_COUNTDOWN, COUNTDOWN_DEFAULT)) || COUNTDOWN_DEFAULT, endsAt: 0, cdRunning: false,
+  countdown: Number(store.get(K_COUNTDOWN, COUNTDOWN_DEFAULT)) || COUNTDOWN_DEFAULT, endsAt: 0, cdRunning: false, stage: "race", heats: [], heatIdx: 0, qualiBest: new Map(), heatTimer: 0, heatLeft: 0,
   entrants: new Map(), // login -> { id, name, n, color, bot }
   sim: null, engine: null, evIdx: 0, timers: [], chatStatus: { state: "idle", text: "Not connected" },
   limiter: new RateLimiter(), chat: null, busy: false, notice: "",
@@ -83,6 +85,7 @@ function build() {
     const a = ev.target.closest("[data-act]")?.dataset.act;
     if (a === "again") newLobby();
     else if (a === "close") endGame();
+    else if (a === "heatnext") nextFromHeatCard();
   });
 }
 
@@ -92,7 +95,7 @@ function renderAll() {
   btn.setAttribute("aria-pressed", String(G.phase !== "idle"));
   renderPanel();
   renderHud();
-  help.hidden = !show || G.phase === "idle" || G.phase === "results";
+  help.hidden = !show || G.phase === "idle" || G.phase === "results" || G.phase === "heatcard";
 }
 
 function chatBlock() {
@@ -128,7 +131,7 @@ function renderPanel() {
     h += G.cdRunning
       ? `<div class="gm-row gm-count"><span class="gm-lbl">Race starts in</span><strong class="gm-clock" id="gm-clock">${mmss(secs)}</strong></div>`
       : `<div class="gm-row gm-count"><span class="gm-lbl">Countdown</span><strong class="gm-clock gm-clock-idle" id="gm-clock">Not started</strong></div>`;
-    h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}/${MAX_ENTRANTS}</span></span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
+    h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}</span>${n > RACE_FIELD ? ` · ${heatSizes(n).length} qualifying heats, top ${RACE_FIELD} race` : ""}</span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
     if (G.notice) h += `<p class="gm-notice" role="status">${esc(G.notice)}</p>`;
     h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots">Add bots</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
   }
@@ -152,19 +155,20 @@ function renderHud() {
   const fc = s.forecast();
   const wx = s.weather;
   const fcTxt = fc ? `${fc.to === "dry" ? "Drying" : fc.to === "wet" ? "Heavy rain" : wx === "wet" ? "Easing" : "Rain"} ${fc.laps <= 1 ? "next lap" : `in ${fc.laps} laps`}` : "";
-  const key = `${s.leaderLap}|${wx}|${fcTxt}`;
+  const stage = G.stage === "quali" ? `Qualifying Heat ${G.heatIdx + 1} of ${G.heats.length}` : (G.heats.length > 1 ? "Race" : "");
+  const key = `${s.leaderLap}|${wx}|${fcTxt}|${stage}`;
   const tEl = hud.querySelector(".gh-time");
   if (tEl) tEl.textContent = raceClock(s.t);
   if (hud._key === key) return;
   hud._key = key;
-  hud.innerHTML = `<div class="gh-lap"><span class="gh-k">LAP</span><strong>${Math.min(s.leaderLap, s.laps)}</strong><span class="gh-of">/ ${s.laps}</span></div>
+  hud.innerHTML = `${stage ? `<div class="gh-stage${G.stage === "quali" ? " is-quali" : ""}">${esc(stage)}${G.stage === "quali" ? '<small>Commands off</small>' : ""}</div>` : ""}<div class="gh-lap"><span class="gh-k">LAP</span><strong>${Math.min(s.leaderLap, s.laps)}</strong><span class="gh-of">/ ${s.laps}</span></div>
     <div class="gh-track">${esc(G.entry?.name || "")}</div>
     <div class="gh-wx wx-${wx}" role="img" aria-label="Track is ${wx}${fcTxt ? `. Forecast: ${esc(fcTxt)}` : ""}"><span class="gh-wxi" aria-hidden="true"></span><span class="gh-wxn">${wx.toUpperCase()}</span>${fc ? `<span class="gh-fc fc-${fc.to}"><span aria-hidden="true">→</span> ${fc.to.toUpperCase()} · ${fc.laps <= 1 ? "NEXT LAP" : `${fc.laps} LAPS`}</span>` : ""}</div>
     <div class="gh-time">${raceClock(s.t)}</div>
     <button type="button" class="gm-btn gm-small gh-end" data-act="endrace">End race</button>`;
 }
 
-const CALL_KINDS = new Set(["spin", "dnf", "wide", "lockup", "pit", "forecast", "weather", "winner"]);
+const CALL_KINDS = new Set(["spin", "dnf", "wide", "lockup", "pit", "forecast", "weather", "winner", "boost", "overtake", "passed", "stage"]);
 function callout(ev) {
   if (!CALL_KINDS.has(ev.kind)) return;
   const li = document.createElement("p");
@@ -172,7 +176,7 @@ function callout(ev) {
   li.textContent = ev.text;
   calls.append(li);
   while (calls.children.length > 4) calls.firstElementChild.remove();
-  const life = ev.kind === "forecast" || ev.kind === "weather" || ev.kind === "winner" ? 6500 : 3600;
+  const life = ev.kind === "forecast" || ev.kind === "weather" || ev.kind === "winner" ? 6500 : ev.kind === "stage" ? 8000 : 3600;
   setTimeout(() => li.remove(), life);
 }
 
@@ -189,7 +193,7 @@ function showResults() {
     <h2 id="gr-title" class="gr-title">${winner ? "Winner" : "Race over"}</h2>
     ${winner ? `<div class="gr-win" style="--car:#${winner.color};--on-car:${onCar(winner.color)}"><span class="gr-circle" aria-hidden="true">${esc(circleLetters(winner.name))}</span><strong class="gr-name">${esc(winner.name)}</strong><span class="gr-time">${fmt(winner)}</span></div>` : ""}
     <ol class="gr-podium" aria-label="Podium">${order.map((x) => `<li class="p${x.pos}" style="--car:#${x.color};--on-car:${onCar(x.color)}"><span class="gr-circle sm" aria-hidden="true">${esc(circleLetters(x.name))}</span><span class="gr-pn">${esc(x.name)}</span><span class="gr-block"><b>${x.pos}</b></span></li>`).join("")}</ol>
-    <ol class="gr-rest" aria-label="Rest of the field">${r.slice(3, 13).map((x) => `<li><span class="gr-n">${x.pos}</span><span class="gr-who">${esc(x.name)}</span><span class="gr-t">${fmt(x)}</span></li>`).join("")}</ol>
+    <ol class="gr-rest" aria-label="Rest of the field">${r.slice(3).map((x) => `<li><span class="gr-n">${x.pos}</span><span class="gr-who">${esc(x.name)}</span><span class="gr-t">${fmt(x)}</span></li>`).join("")}</ol>
     <div class="gr-actions"><button type="button" class="gm-btn gm-primary" data-act="again">New lobby</button><button type="button" class="gm-btn" data-act="close">Close</button></div>
   </div>`;
   results.hidden = false;
@@ -198,14 +202,23 @@ function showResults() {
 
 // ---- chat ------------------------------------------------------------------
 function onChat(m) {
-  const cmd = parseCommand(m.text);
+  const cmd = parseAnyCommand(m.text);
   if (!cmd) return;
+  if (cmd === "boost" || cmd === "overtake") {
+    // Hidden commands: only during a race, only for joined drivers. The boost cooldown (once a minute) is only
+    // spent when the boost actually fires.
+    if (G.phase !== "race" || !G.sim) return;
+    if (cmd === "boost" && !G.limiter.ready(m.login, "boost", Date.now())) return;
+    const r = G.sim.command(m.login, cmd);
+    if (cmd === "boost" && r === "boost") G.limiter.allow(m.login, "boost", Date.now());
+    return;
+  }
   if (!G.limiter.allow(m.login, cmd, Date.now())) return;
   if (cmd === "join") return join(m.login, m.name);
   if (G.phase === "race" && G.sim) G.sim.command(m.login, cmd);
 }
 function join(login, name, bot = false) {
-  if (G.phase !== "lobby" || G.entrants.has(login) || G.entrants.size >= MAX_ENTRANTS) return false;
+  if (G.phase !== "lobby" || G.entrants.has(login) || G.entrants.size >= MAX_ENTRANTS) return false; // safety ceiling only
   const taken = [...G.entrants.values()];
   const car = assignCar(Math.random, taken);
   G.entrants.set(login, { id: login, name: name || login, n: car.n, color: car.color, bot });
@@ -286,6 +299,8 @@ function startRace() {
   if (!cur.track?.outline || cur.id !== G.entry.id) { G.notice = "The map changed. Pick the track again."; G.entry = null; showTrack(); return; }
   clearInterval(G.tick);
   const entrants = [...G.entrants.values()];
+  if (entrants.length > RACE_FIELD) { startQualifying(entrants); return; }
+  G.stage = "race";
   const seed = (Math.random() * 2 ** 32) >>> 0;
   G.sim = new RaceSim({ entrants, lapM: G.lapM, laps: G.laps, seed, lapTime: G.lapTime });
   G.engine = new GameEngine({ sim: G.sim, track: cur.track });
@@ -296,6 +311,110 @@ function startRace() {
   G.tick = setInterval(raceTick, 200);
   renderAll();
 }
+// ---- qualifying heats (more than 24 joined) ---------------------------------
+const HEAT_CARD_S = 10; // auto-advance between heats
+
+function launchSim(entrants, { laps, qualifying = false, gridOrder = false }) {
+  const cur = bridge.current();
+  const seed = (Math.random() * 2 ** 32) >>> 0;
+  G.sim = new RaceSim({ entrants, lapM: G.lapM, laps, seed, lapTime: G.lapTime, qualifying, gridOrder });
+  G.engine = new GameEngine({ sim: G.sim, track: cur.track });
+  if (!bridge.start(G.engine, G.entry.name)) { G.sim = G.engine = null; return false; }
+  G.engine.set_playing(true);
+  G.evIdx = 0;
+  G.overSeen = 0;
+  clearInterval(G.tick);
+  G.tick = setInterval(raceTick, 200);
+  return true;
+}
+
+function startQualifying(entrants) {
+  G.heats = assignHeats(entrants, Math.random);
+  G.heatIdx = 0;
+  G.qualiBest = new Map();
+  G.stage = "quali";
+  startHeat();
+}
+
+function startHeat() {
+  results.hidden = true;
+  clearInterval(G.heatTimer);
+  G.stage = "quali";
+  if (G.engine) bridge.stop(G.engine);
+  if (!launchSim(G.heats[G.heatIdx], { laps: HEAT_LAPS, qualifying: true })) return;
+  G.phase = "race"; G.panelOpen = false; G.notice = "";
+  hud._key = "";
+  renderAll();
+  callout({ kind: "stage", text: `Qualifying Heat ${G.heatIdx + 1} of ${G.heats.length} · chat commands are off` });
+}
+
+function recordHeat() {
+  for (const c of G.sim.cars) {
+    const prev = G.qualiBest.get(c.id);
+    const best = c.bestLapT > 0 && c.lapTimes.length ? c.bestLapT : null;
+    if (best && (!prev || best < prev)) G.qualiBest.set(c.id, best);
+    else if (!G.qualiBest.has(c.id)) G.qualiBest.set(c.id, null);
+  }
+}
+
+/** Provisional / final overall qualifying table: [{ id, name, color, letters, best, ranked, pos }]. */
+function qualiTable() {
+  const all = [...G.entrants.values()].map((e) => ({ id: e.id, name: e.name, color: e.color, best: G.qualiBest.has(e.id) ? G.qualiBest.get(e.id) : null, ran: G.qualiBest.has(e.id) }));
+  const done = all.filter((e) => e.ran);
+  const pending = all.filter((e) => !e.ran);
+  return [...qualiOrder(done), ...pending.map((e) => ({ ...e, ranked: false, pending: true }))].map((e, i) => ({ ...e, pos: i + 1 }));
+}
+
+function fmtLap(s) {
+  if (!Number.isFinite(s) || s <= 0) return "—";
+  const m = Math.floor(s / 60);
+  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0")}`;
+}
+
+function showHeatCard() {
+  const last = G.heatIdx >= G.heats.length - 1;
+  const table = qualiTable().filter((e) => e.ran);
+  const rows = table.slice(0, RACE_FIELD + 6);
+  G.heatLeft = HEAT_CARD_S;
+  results.innerHTML = `<div class="gr-card gq-card">
+    <p class="gr-kicker">${esc(G.entry?.name || "")} · Qualifying</p>
+    <h2 id="gr-title" class="gq-title">${last ? `Top ${RACE_FIELD} advance!` : `Heat ${G.heatIdx + 1} of ${G.heats.length} complete`}</h2>
+    <p class="gq-sub">${last ? "The main race grid is in qualifying order." : `Provisional top ${RACE_FIELD} overall (best lap)`}</p>
+    <ol class="gq-list" aria-label="Qualifying order">${rows.map((e) => `<li class="${e.pos <= RACE_FIELD ? "adv" : "out"}${e.pos === RACE_FIELD ? " cut" : ""}" style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gr-n">${e.pos}</span><span class="gq-dot" aria-hidden="true">${esc(circleLetters(e.name))}</span><span class="gr-who">${esc(e.name)}</span><span class="gr-t">${e.ranked ? fmtLap(e.best) : "No time"}</span></li>`).join("")}</ol>
+    <div class="gr-actions"><button type="button" class="gm-btn gm-primary" data-act="heatnext">${last ? "Start race" : "Next heat"} <span id="gq-count">(${HEAT_CARD_S})</span></button></div>
+  </div>`;
+  results.hidden = false;
+  clearInterval(G.heatTimer);
+  G.heatTimer = setInterval(() => {
+    G.heatLeft -= 1;
+    const c = document.getElementById("gq-count");
+    if (c) c.textContent = `(${Math.max(0, G.heatLeft)})`;
+    if (G.heatLeft <= 0) nextFromHeatCard();
+  }, 1000);
+}
+
+function nextFromHeatCard() {
+  clearInterval(G.heatTimer);
+  results.hidden = true;
+  if (G.heatIdx < G.heats.length - 1) { G.heatIdx += 1; startHeat(); return; }
+  startMainRace();
+}
+
+function startMainRace() {
+  const table = qualiTable();
+  const advancers = table.filter((e) => e.ranked).slice(0, RACE_FIELD);
+  // fewer than 24 with a time? fill from the unranked in join order so the grid still has up to 24
+  if (advancers.length < RACE_FIELD) for (const e of table) { if (advancers.length >= RACE_FIELD) break; if (!advancers.includes(e)) advancers.push(e); }
+  const entrants = advancers.map((e) => G.entrants.get(e.id)).filter(Boolean);
+  if (G.engine) bridge.stop(G.engine);
+  G.stage = "race";
+  if (!launchSim(entrants, { laps: G.laps, gridOrder: true })) return;
+  G.phase = "race"; G.panelOpen = false;
+  hud._key = "";
+  renderAll();
+  callout({ kind: "stage", text: `Top ${entrants.length} advance! The race is on` });
+}
+
 function raceTick() {
   if (G.phase !== "race" || !G.sim) return;
   if (!bridge.active(G.engine)) { endGame(true); return; } // something else (Live, the Playlist, Tracks) took the screen
@@ -306,6 +425,16 @@ function raceTick() {
   }
   if (G.overSeen && performance.now() - G.overSeen > 2500) {
     G.overSeen = 0;
+    if (G.stage === "quali") {
+      recordHeat();
+      clearInterval(G.tick);
+      G.engine.set_playing(false);
+      hud.hidden = true;
+      G.phase = "heatcard";
+      renderAll();
+      showHeatCard();
+      return;
+    }
     G.phase = "results";
     clearInterval(G.tick);
     G.engine.set_playing(false);
@@ -315,6 +444,7 @@ function raceTick() {
   }
 }
 function newLobby() {
+  clearInterval(G.heatTimer);
   if (G.engine) bridge.stop(G.engine);
   G.sim = G.engine = null;
   G.phase = "idle";
@@ -324,6 +454,7 @@ function newLobby() {
 }
 function endGame(external = false) {
   clearInterval(G.tick);
+  clearInterval(G.heatTimer);
   if (G.engine && !external) bridge.stop(G.engine);
   G.sim = G.engine = null; G.entry = null; G.overSeen = 0;
   G.phase = "idle"; G.panelOpen = false; G.notice = "";
@@ -355,7 +486,7 @@ function onPanelClick(ev) {
   else if (a === "start") startRace();
   else if (a === "cdstart") startCountdown();
   else if (a === "cdcancel") cancelCountdown();
-  else if (a === "bots") { for (const n of BOT_NAMES) { if (G.entrants.size >= Math.min(MAX_ENTRANTS, 8) ) break; join(`bot-${n.toLowerCase()}`, `Bot${n}`, true); } renderPanel(); }
+  else if (a === "bots") { for (let i = 0; G.entrants.size < MAX_ENTRANTS && i < 500; i++) { const n = botName(i); if (![...G.entrants.keys()].includes(`bot-${n.toLowerCase()}`)) join(`bot-${n.toLowerCase()}`, `Bot${n}`, true); } renderPanel(); }
   else if (a === "cancel") endGame();
 }
 function onPanelChange(ev) {
@@ -380,7 +511,7 @@ sync();
 if (new URLSearchParams(location.search).has("gametest")) {
   globalThis.__f1game = {
     say: (login, text, name) => onChat({ login, name: name || login, text }),
-    state: () => ({ phase: G.phase, entrants: [...G.entrants.keys()], laps: G.laps, track: G.entry?.name, chat: G.chatStatus }),
+    state: () => ({ phase: G.phase, stage: G.stage, heatIdx: G.heatIdx, heats: G.heats.map((h) => h.length), entrants: [...G.entrants.keys()], laps: G.laps, track: G.entry?.name, chat: G.chatStatus, cars: G.sim ? G.sim.cars.length : 0, grid: G.sim ? G.sim.cars.map((c) => c.id) : [] }),
     sim: () => G.sim, engine: () => G.engine, G,
     setSpeed: (v) => G.engine?.set_speed(v),
     startNow: () => startRace(),

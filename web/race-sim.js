@@ -3,13 +3,23 @@
 // so pit loss, mistake losses, weather timing and the gaps shown on the leaderboard all stay realistic race time.
 
 export const SIM_SPEED = 8;           // race seconds per real second (was 16x; halved at the user's request)
-export const MAX_ENTRANTS = 20;
+export const MAX_ENTRANTS = 500;   // safety ceiling only (memory / DOM size); there is no gameplay limit on joins
+export const RACE_FIELD = 24;      // more than this many joined: qualifying heats decide who races
+export const HEAT_LAPS = 10;
 export const TARGET_SCREEN_S = 240;   // default race length: about 4 minutes on screen
 export const MIN_LAPS = 3;
 export const MAX_LAPS = 80;
 export const WEATHER_WARN_LAPS = 3;   // the forecast appears this many leader laps ahead (never fewer than WEATHER_MIN_WARN)
 export const WEATHER_MIN_WARN = 2;    // hard minimum: two full leader laps between the first notice and the change
 export const WEATHER_STATES = ["dry", "damp", "wet"];
+
+// Hidden commands.
+export const BOOST_SPEED = 1.5;          // pace multiplier while boosting
+export const BOOST_REAL_S = 2;           // boost lasts this many seconds on screen ...
+export const BOOST_RACE_S = BOOST_REAL_S * SIM_SPEED; // ... = 16 race seconds at 8x
+export const OVERTAKE_SPEED = 1.3;       // pace multiplier while going for the overtake
+export const HIDDEN_WEAR = 1.3;          // slightly higher tyre wear while a boost or overtake is active
+export const HIDDEN_RISK = 1.2;          // slightly higher mistake risk while one is active
 
 // Tyres. Viewers never choose: a pit stop fits the best tyre for the weather at that moment.
 export const TYRES = ["MEDIUM", "INTERMEDIATE", "WET"]; // MEDIUM is the one dry slick
@@ -93,7 +103,11 @@ export function forecastText(from, to, lapsAhead) {
   return lapsAhead <= 1 ? `${what} next lap` : `${what} in ${lapsAhead} laps`;
 }
 
-const PALETTE = ["e10600", "ff8700", "ffd800", "39d353", "00d2be", "27a7ff", "3671c6", "9146ff", "ff4fa3", "b6ff3b", "ff5c33", "7ee8fa", "c084fc", "f5f5f5", "ff9ec4", "00a67d", "d4a017", "5a8dee", "e63946", "8ecae6"];
+// 50 distinct car colours: the original 20, then 30 more picked to be as far as possible from every colour already chosen,
+// keeping at least 3.3:1 contrast against the dark map.
+const PALETTE = ["e10600", "ff8700", "ffd800", "39d353", "00d2be", "27a7ff", "3671c6", "9146ff", "ff4fa3", "b6ff3b", "ff5c33", "7ee8fa", "c084fc", "f5f5f5", "ff9ec4", "00a67d", "d4a017", "5a8dee", "e63946", "8ecae6",
+  "ff05ff", "6b7029", "009900", "ffff8f", "05ff05", "80ff91", "72d600", "c70092", "ccaf75", "24ffff", "9e49ab", "b24b06", "5bb9a6", "85b450", "207944",
+  "0558ff", "05ff7a", "b307df", "ff52f3", "c1ffbd", "b47150", "ffff42", "39f9ac", "44a305", "8f9900", "ff8370", "ff0569", "6cf939", "ff05bc", "9386cb"];
 const fixedName = (s) => String(s || "").toUpperCase();
 
 export function circleLetters(name) {
@@ -105,11 +119,56 @@ export function assignCar(rng, taken) {
   const usedN = new Set(taken.map((t) => t.n));
   const usedC = new Set(taken.map((t) => t.color));
   let n;
-  do n = 1 + Math.floor(rng() * 99); while (usedN.has(n));
+  do n = 1 + Math.floor(rng() * 999); while (usedN.has(n));
   const free = PALETTE.filter((c) => !usedC.has(c));
-  const pool = free.length ? free : PALETTE;
-  const color = pool[Math.floor(rng() * pool.length)];
+  if (free.length) return { n, color: free[Math.floor(rng() * free.length)] };
+  // Past the palette (more than 50 joined): golden-angle hues give further distinct colours.
+  let color;
+  for (let k = 0; k < 40; k++) {
+    const h = ((taken.length + k) * 0.618033988749895) % 1;
+    const l = 0.55 + 0.12 * ((taken.length + k) % 3) / 2;
+    color = hslHex(h, 0.8, l);
+    if (!usedC.has(color)) break;
+  }
   return { n, color };
+}
+
+/**
+ * Split `n` joined drivers into the fewest qualifying heats with at most RACE_FIELD per heat, sized as equally as
+ * possible: 25 -> 13+12, 30 -> 15+15, 50 -> 17+17+16, 100 -> 5 heats of 20. Returns the heat sizes (largest first).
+ */
+export function heatSizes(n, field = RACE_FIELD) {
+  if (n <= field) return n > 0 ? [n] : [];
+  const heats = Math.ceil(n / field);
+  const base = Math.floor(n / heats), extra = n % heats;
+  return Array.from({ length: heats }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** Randomly assign drivers to heats of the given sizes (Fisher-Yates with the supplied RNG). */
+export function assignHeats(drivers, rng = Math.random, field = RACE_FIELD) {
+  const pool = [...drivers];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const out = [];
+  let k = 0;
+  for (const size of heatSizes(pool.length, field)) { out.push(pool.slice(k, k + size)); k += size; }
+  return out;
+}
+
+/**
+ * Overall qualifying order from finished heats: each driver's best single lap. Drivers with no complete lap
+ * (DNF or never crossed the line) are unranked and go last. Ties keep input order.
+ * entries: [{ id, best }] best = seconds or null.
+ */
+export function qualiOrder(entries) {
+  const ranked = entries.filter((e) => Number.isFinite(e.best) && e.best > 0).sort((a, b) => a.best - b.best);
+  const unranked = entries.filter((e) => !(Number.isFinite(e.best) && e.best > 0));
+  return [...ranked.map((e) => ({ ...e, ranked: true })), ...unranked.map((e) => ({ ...e, ranked: false }))];
+}
+
+function hslHex(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+  const f = (k) => { const t = (k + h * 12) % 12; const c = l - a * Math.max(-1, Math.min(t - 3, 9 - t, 1)); return Math.round(255 * c).toString(16).padStart(2, "0"); };
+  return f(0) + f(8) + f(4);
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -119,14 +178,15 @@ export class RaceSim {
    * @param {object} o { entrants:[{id,name,n,color}], lapM, laps, seed, lapTime? }
    * Cars start on a staggered grid behind the line (distance < 0). The line is distance 0 / lapM.
    */
-  constructor({ entrants, lapM, laps, seed = 1, lapTime }) {
+  constructor({ entrants, lapM, laps, seed = 1, lapTime, qualifying = false, gridOrder = false }) {
+    this.qualifying = !!qualifying;
     this.rng = mulberry32(seed);
     this.lapM = lapM;
     this.laps = clamp(Math.round(laps), 1, 200);
     this.lapTime = lapTime || typicalLapTime(lapM);
     this.t = 0;
     this.events = [];       // { t, kind, id?, text, leaderLap }
-    this.weatherPlan = planWeather(this.rng, this.laps);
+    this.weatherPlan = this.qualifying ? { start: "dry", changes: [] } : planWeather(this.rng, this.laps);
     this.weather = this.weatherPlan.start;
     this.nextChange = 0;    // index into weatherPlan.changes
     this.announced = new Set();
@@ -134,7 +194,7 @@ export class RaceSim {
     this.finishOrder = [];
     this.over = false;
     this.overAt = 0;
-    const order = entrants.map((e, i) => ({ e, k: this.rng() + i * 1e-9 })).sort((a, b) => a.k - b.k).map((x) => x.e);
+    const order = gridOrder ? [...entrants] : entrants.map((e, i) => ({ e, k: this.rng() + i * 1e-9 })).sort((a, b) => a.k - b.k).map((x) => x.e); // gridOrder: entrants are already in grid order (after qualifying)
     this.cars = order.map((e, i) => {
       const skill = 1 + (this.rng() - 0.5) * 0.024;
       return {
@@ -143,10 +203,12 @@ export class RaceSim {
         v: 0,                       // current speed m/s
         skill, lapNoise: 1, lapStart: 0, lap: 1, lastLapT: 0, bestLapT: 0, lapTimes: [],
         tyre: bestTyre(this.weatherPlan.start), wear: 0.02 * this.rng(), wearLife: 0.85 + this.rng() * 0.2, // fraction of the race a set lasts
-        mode: "normal", pits: 0, pitReq: false, pit: null, // pit = { phase, left, stop }
+        mode: this.qualifying ? "push" : "normal", pits: 0, pitReq: false, pit: null, // pit = { phase, left, stop }
         penalty: null,              // { left, mult }
         out: false, finished: false, finishT: 0, pos: i + 1,
         mistakes: 0, lastMistake: "",
+        boostLeft: 0,                          // race seconds of boost remaining
+        ot: null, otUsed: false,               // !overtake: { target, startD } while active; used once per race
       };
     });
     this.byId = new Map(this.cars.map((c) => [c.id, c]));
@@ -167,11 +229,14 @@ export class RaceSim {
   command(id, cmd) {
     const c = this.car(id);
     if (!c || c.out || c.finished || this.over) return "ignored";
+    if (this.qualifying) return "locked"; // qualifying heats: no chat commands at all
     if (cmd === "push" || cmd === "save") {
       const i = MODE_ORDER.indexOf(c.mode) + (cmd === "push" ? 1 : -1);
       c.mode = MODE_ORDER[clamp(i, 0, 2)];
       return c.mode;
     }
+    if (cmd === "boost") return this.boost(c);
+    if (cmd === "overtake") return this.overtake(c);
     if (cmd === "pit") {
       if (c.pitReq || c.pit) return "already";
       c.pitReq = true;
@@ -180,6 +245,34 @@ export class RaceSim {
     }
     return "ignored";
   }
+
+  /** Hidden !boost: 1.5x pace for 2 s on screen. The once-a-minute limit is enforced by the chat rate limiter. */
+  boost(c) {
+    if (c.pit) return "ignored";
+    c.boostLeft = BOOST_RACE_S;
+    this.emit("boost", `⚡ ${circleLetters(c.name)} boosts!`, c.id);
+    return "boost";
+  }
+
+  /** Hidden !overtake: 1.3x pace until this car passes the car directly ahead. Once per race. */
+  overtake(c) {
+    if (c.otUsed || c.ot || c.pit) return "ignored";
+    const ahead = this.carAhead(c);
+    if (!ahead) return "leader"; // leading: nothing happens and it isn't used up
+    c.ot = { target: ahead.id, startD: c.d };
+    c.otUsed = true;
+    this.emit("overtake", `${circleLetters(c.name)} goes for the overtake!`, c.id);
+    return "overtake";
+  }
+
+  /** The running car directly ahead of `c` on track (null if `c` leads). */
+  carAhead(c) {
+    const ranked = this.order.filter((x) => !x.out && !x.finished);
+    const i = ranked.indexOf(c);
+    return i > 0 ? ranked[i - 1] : null;
+  }
+
+  endOvertake(c) { c.ot = null; }
 
   setWeather(w) {
     if (w === this.weather) return;
@@ -198,13 +291,18 @@ export class RaceSim {
     return lead || null;
   }
 
+  /** Speed multiplier from the hidden commands (stacks multiplicatively with push/save). */
+  hiddenSpeed(c) {
+    return (c.boostLeft > 0 ? BOOST_SPEED : 1) * (c.ot ? OVERTAKE_SPEED : 1);
+  }
+
   lapTimeOf(c) {
-    const pace = tyrePace(c.tyre, this.weather) * gripPenalty(c.wear) * MODES[c.mode].pace * c.skill * c.lapNoise;
+    const pace = (tyrePace(c.tyre, this.weather) * gripPenalty(c.wear) * MODES[c.mode].pace * c.skill * c.lapNoise) / this.hiddenSpeed(c);
     return this.lapTime * pace;
   }
 
   mistakeRate(c) {
-    const m = BASE_MISTAKE_PER_S * MODES[c.mode].risk * wearRiskFactor(c.wear) * tyreRisk(c.tyre, this.weather) * WET_TRACK_RISK[wi(this.weather)];
+    const m = BASE_MISTAKE_PER_S * (this.hiddenSpeed(c) > 1 ? HIDDEN_RISK : 1) * MODES[c.mode].risk * wearRiskFactor(c.wear) * tyreRisk(c.tyre, this.weather) * WET_TRACK_RISK[wi(this.weather)];
     return m;
   }
 
@@ -227,8 +325,10 @@ export class RaceSim {
       // wear (per race second): a set lasts wearLife of the race at normal pace on the right tyre
       if (!c.finished) {
         const perS = 1 / (c.wearLife * this.laps * this.lapTime);
-        c.wear = Math.min(1.25, c.wear + perS * h * MODES[c.mode].wear * tyreWearRate(c.tyre, this.weather) * (c.pit ? 0 : 1));
+        c.wear = Math.min(1.25, c.wear + perS * h * MODES[c.mode].wear * tyreWearRate(c.tyre, this.weather) * (c.pit ? 0 : 1) * (this.hiddenSpeed(c) > 1 ? HIDDEN_WEAR : 1));
       }
+      // hidden boost timer
+      if (c.boostLeft > 0) c.boostLeft = Math.max(0, c.boostLeft - h);
       // mistakes
       if (!c.finished && !c.pit && !c.penalty && c.d > 20 && rng() < this.mistakeRate(c) * h) this.mistake(c);
       // pit stop phases
@@ -274,6 +374,7 @@ export class RaceSim {
     }
     const lead = this.rank();
     this.updateLeaderLap(lead);
+    this.checkOvertakes();
     // race ends when every running car has finished (or 120 s of race time after the winner, then the rest are classified)
     if (!this.over && this.finishOrder.length) {
       const running = this.cars.filter((c) => !c.out && !c.finished);
@@ -284,6 +385,21 @@ export class RaceSim {
       }
     }
     if (!racing.length && !this.over) { this.over = true; this.overAt = this.t; }
+  }
+
+  /** Hidden !overtake ends when the car passes its target, after one full lap, or on a pit stop / DNF / finish. */
+  checkOvertakes() {
+    for (const c of this.cars) {
+      if (!c.ot) continue;
+      const target = this.car(c.ot.target);
+      if (c.out || c.finished || c.pit) { this.endOvertake(c); continue; }
+      if (!target || target.out || c.d > target.d) {
+        this.endOvertake(c);
+        if (target && !target.out) this.emit("passed", `${circleLetters(c.name)} completes the overtake!`, c.id);
+        continue;
+      }
+      if (c.d - c.ot.startD >= this.lapM) this.endOvertake(c); // one lap without a pass: expires, stays used
+    }
   }
 
   crossLine(c, lapsDone) {
@@ -300,6 +416,7 @@ export class RaceSim {
 
   /** Bots (added with the Add bots button) drive themselves: pit for worn or wrong tyres, push or save now and then. */
   autopilot(c) {
+    if (this.qualifying) return; // heats: everyone stays on push, no pits
     const best = bestTyre(this.weather);
     const remaining = this.laps - c.lap + 1;
     if (!c.pitReq && remaining > 2 && (c.tyre !== best || c.wear > 0.8)) { this.command(c.id, "pit"); return; }
@@ -310,6 +427,7 @@ export class RaceSim {
 
   enterPit(c) {
     c.pitReq = false;
+    c.ot = null; c.boostLeft = 0; // a pit stop ends the hidden boosts
     const tyre = bestTyre(this.weather); // chosen when the car boxes
     c.pit = { phase: "in", left: this.pitLoss.lane, stop: this.pitLoss.stopMin + this.rng() * (this.pitLoss.stopMax - this.pitLoss.stopMin) + (this.rng() < 0.05 ? 4 : 0), tyre };
     this.emit("pit", `${c.name} pits for ${TYRE_LABEL[tyre]}`, c.id);
@@ -319,7 +437,7 @@ export class RaceSim {
     c.tyre = c.pit.tyre;
     c.wear = 0.01 * this.rng();
     c.wearLife = 0.85 + this.rng() * 0.2;
-    c.mode = "normal";
+    c.mode = this.qualifying ? "push" : "normal";
     c.pits += 1;
     c.pit = null;
   }
@@ -332,7 +450,7 @@ export class RaceSim {
     if (r < spin) {
       // spin: heavy loss, small chance to be out (marginally more in the wet or on dead tyres)
       if (this.rng() < 0.05 + (wet ? 0.03 : 0) + (c.wear > 1 ? 0.04 : 0)) {
-        c.out = true; c.v = 0; c.mode = "normal";
+        c.out = true; c.v = 0; c.mode = "normal"; c.ot = null; c.boostLeft = 0;
         this.emit("dnf", `${c.name} is out of the race!`, c.id);
         c.lastMistake = "out";
         return;

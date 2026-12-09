@@ -45,7 +45,7 @@ test("commands: !push and !save step the driving mode; only joined, running cars
   assert.equal(sim.command("u0", "save"), "save");
   assert.equal(sim.command("u0", "save"), "save");
   assert.equal(sim.command("nobody", "push"), "ignored");
-  assert.equal(sim.command("u1", "boost"), "ignored");
+  assert.equal(sim.command("u1", "dance"), "ignored");
   sim.cars[2].out = true;
   assert.equal(sim.command(sim.cars[2].id, "pit"), "ignored");
 });
@@ -284,8 +284,8 @@ test("entrants: unique numbers and colours, name circle letters, cap constant", 
   for (let i = 0; i < MAX_ENTRANTS; i++) taken.push(assignCar(rng, taken));
   assert.equal(new Set(taken.map((t) => t.n)).size, MAX_ENTRANTS);
   assert.equal(new Set(taken.map((t) => t.color)).size, MAX_ENTRANTS);
-  assert.ok(taken.every((t) => t.n >= 1 && t.n <= 99 && /^[0-9a-f]{6}$/.test(t.color)));
-  assert.equal(MAX_ENTRANTS, 20);
+  assert.ok(taken.every((t) => t.n >= 1 && t.n <= 999 && /^[0-9a-f]{6}$/.test(t.color)));
+  assert.equal(MAX_ENTRANTS, 500);
   assert.equal(circleLetters("StreamFan"), "STR");
   assert.equal(circleLetters("Al"), "AL");
   assert.equal(circleLetters("x"), "X");
@@ -306,4 +306,183 @@ test("speed is 8x real time, and the default lap count is halved so a default ra
   const at8 = defaultLaps(90);
   assert.ok(Math.abs(at8 - at16 / 2) <= 1, `${at8} vs half of ${at16}`);
   assert.ok(Math.abs(screenSeconds(at8, 90) - TARGET_SCREEN_S) < 15);
+});
+
+const mkHidden = (n = 3, seed = 5) => {
+  const ents = Array.from({ length: n }, (_, i) => ({ id: `d${i}`, name: `Driver${i}`, n: i + 1, color: "ffffff" }));
+  const sim = new RaceSim({ entrants: ents, lapM: 5000, laps: 20, seed, lapTime: 90 });
+  sim.step(10); // past the grid hold
+  return sim;
+};
+const rankedIds = (sim) => sim.order.filter((c) => !c.out && !c.finished).map((c) => c.id);
+
+test("hidden commands are parsed for the game but not for display", async () => {
+  const tw = await import("./twitch.js");
+  assert.equal(tw.parseAnyCommand("!boost"), "boost");
+  assert.equal(tw.parseAnyCommand(" !OVERTAKE now"), "overtake");
+  assert.equal(tw.parseAnyCommand("!push"), "push");
+  assert.equal(tw.parseCommand("!boost"), "");      // the drawer highlight uses parseCommand
+  assert.equal(tw.parseCommand("!overtake"), "");
+  assert.equal(tw.COOLDOWN_S.boost, 60);
+  const rl = new tw.RateLimiter();
+  assert.equal(rl.ready("a", "boost", 0), true);
+  assert.equal(rl.allow("a", "boost", 0), true);
+  assert.equal(rl.ready("a", "boost", 59_000), false);
+  assert.equal(rl.ready("a", "boost", 60_000), true);
+});
+
+test("!boost: 1.5x pace for 2 s on screen (16 race seconds at 8x)", async () => {
+  const { BOOST_RACE_S, SIM_SPEED: S } = await import("./race-sim.js");
+  assert.equal(BOOST_RACE_S, 2 * S);
+  assert.equal(BOOST_RACE_S, 16);
+  const sim = mkHidden();
+  const c = sim.cars[1];
+  const base = sim.lapTimeOf(c);
+  assert.equal(sim.command(c.id, "boost"), "boost");
+  assert.ok(Math.abs(sim.lapTimeOf(c) - base / 1.5) < 1e-9);
+  sim.step(15);
+  assert.ok(c.boostLeft > 0);
+  sim.step(1.5);
+  assert.equal(c.boostLeft, 0);
+  assert.equal(sim.hiddenSpeed(c), 1);
+  assert.ok(sim.events.some((e) => e.kind === "boost" && /boosts!/.test(e.text)));
+});
+
+test("!boost stacks with push and save and raises wear a little", () => {
+  const sim = mkHidden();
+  const c = sim.cars[0];
+  sim.command(c.id, "push");
+  const push = sim.lapTimeOf(c);
+  sim.command(c.id, "boost");
+  assert.ok(Math.abs(sim.lapTimeOf(c) - push / 1.5) < 1e-9);
+  const sim2 = mkHidden();
+  const a = sim2.cars[0], b = sim2.cars[1];
+  sim2.command(a.id, "boost");
+  const wa = a.wear, wb = b.wear;
+  sim2.step(5);
+  assert.ok((a.wear - wa) > (b.wear - wb) * 1.2);
+});
+
+test("!overtake: once per race, ignored for the leader without being used, lasts until the car ahead is passed", () => {
+  const sim = mkHidden(4, 9);
+  sim.step(60);
+  const ids = rankedIds(sim);
+  const leader = sim.car(ids[0]);
+  assert.equal(sim.command(leader.id, "overtake"), "leader");
+  assert.equal(leader.otUsed, false);
+  const me = sim.car(ids[2]);
+  const target = ids[1];
+  assert.equal(sim.command(me.id, "overtake"), "overtake");
+  assert.equal(me.ot.target, target);
+  assert.equal(me.otUsed, true);
+  assert.equal(sim.command(me.id, "overtake"), "ignored");
+  // force the pass
+  me.d = sim.car(target).d + 5;
+  sim.step(0.1);
+  assert.equal(me.ot, null);
+  assert.equal(sim.command(me.id, "overtake"), "ignored"); // stays used
+});
+
+test("!overtake expires after one full lap without a pass, and ends on a pit stop or DNF", () => {
+  const sim = mkHidden(3, 11);
+  sim.step(60);
+  const ids = rankedIds(sim);
+  const me = sim.car(ids[2]);
+  sim.command(me.id, "overtake");
+  assert.ok(me.ot);
+  me.ot.startD = me.d - sim.lapM - 1; // pretend a lap has gone by
+  // keep it behind its target
+  const tgt = sim.car(me.ot.target);
+  tgt.d = me.d + 500;
+  sim.step(0.1);
+  assert.equal(me.ot, null);
+  assert.equal(me.otUsed, true);
+
+  const s2 = mkHidden(3, 12);
+  s2.step(60);
+  const m2 = s2.car(rankedIds(s2)[2]);
+  s2.command(m2.id, "overtake");
+  m2.pit = { phase: "in", left: 5, stop: 3, tyre: "MEDIUM" };
+  s2.step(0.1);
+  assert.equal(m2.ot, null);
+
+  const s3 = mkHidden(3, 13);
+  s3.step(60);
+  const m3 = s3.car(rankedIds(s3)[2]);
+  s3.command(m3.id, "overtake");
+  m3.out = true;
+  s3.step(0.1);
+  assert.equal(m3.ot, null);
+});
+
+test("hidden commands are ignored for unknown drivers and finished cars", () => {
+  const sim = mkHidden();
+  assert.equal(sim.command("nobody", "boost"), "ignored");
+  const c = sim.cars[0];
+  c.finished = true;
+  assert.equal(sim.command(c.id, "boost"), "ignored");
+  assert.equal(sim.command(c.id, "overtake"), "ignored");
+});
+
+test("heat splitting: fewest heats, at most 24 each, as equal as possible", async () => {
+  const { heatSizes, assignHeats } = await import("./race-sim.js");
+  assert.deepEqual(heatSizes(24), [24]);
+  assert.deepEqual(heatSizes(25), [13, 12]);
+  assert.deepEqual(heatSizes(30), [15, 15]);
+  assert.deepEqual(heatSizes(48), [24, 24]);
+  assert.deepEqual(heatSizes(49), [17, 16, 16]);
+  assert.deepEqual(heatSizes(50), [17, 17, 16]);
+  assert.deepEqual(heatSizes(100), [20, 20, 20, 20, 20]);
+  for (let n = 1; n <= 300; n++) {
+    const s = heatSizes(n);
+    assert.equal(s.reduce((a, b) => a + b, 0), n);
+    assert.ok(Math.max(...s) <= 24);
+    assert.ok(Math.max(...s) - Math.min(...s) <= 1);
+    assert.equal(s.length, n <= 24 ? 1 : Math.ceil(n / 24));
+  }
+  const drivers = Array.from({ length: 30 }, (_, i) => i);
+  const heats = assignHeats(drivers, mulberry32(4));
+  assert.deepEqual(heats.map((h) => h.length), [15, 15]);
+  assert.deepEqual(heats.flat().sort((a, b) => a - b), drivers);
+});
+
+test("qualifying order: best single lap ranks; no complete lap is unranked and last", async () => {
+  const { qualiOrder } = await import("./race-sim.js");
+  const o = qualiOrder([{ id: "a", best: 91 }, { id: "b", best: null }, { id: "c", best: 89.5 }, { id: "d", best: 90 }]);
+  assert.deepEqual(o.map((e) => e.id), ["c", "d", "a", "b"]);
+  assert.deepEqual(o.map((e) => e.ranked), [true, true, true, false]);
+});
+
+test("qualifying heat: all push, dry, no commands, no pits, 8x", async () => {
+  const ents = Array.from({ length: 6 }, (_, i) => ({ id: `q${i}`, name: `Q${i}`, n: i + 1, color: "ffffff" }));
+  const sim = new RaceSim({ entrants: ents, lapM: 5000, laps: 10, seed: 3, lapTime: 90, qualifying: true });
+  assert.equal(sim.laps, 10);
+  assert.equal(sim.weather, "dry");
+  assert.ok(sim.cars.every((c) => c.mode === "push"));
+  for (const cmd of ["push", "save", "pit", "boost", "overtake"]) assert.equal(sim.command("q0", cmd), "locked");
+  assert.ok(sim.cars.every((c) => c.mode === "push" && !c.pitReq && !c.pit));
+  let guard = 0;
+  while (!sim.over && guard++ < 20000) sim.step(1);
+  assert.ok(sim.over);
+  assert.equal(sim.weather, "dry");
+  assert.ok(sim.cars.every((c) => c.pits === 0 && !c.pit));
+  assert.ok(sim.cars.some((c) => c.bestLapT > 0));
+});
+
+test("main race grid follows the given order when gridOrder is set", () => {
+  const ents = Array.from({ length: 5 }, (_, i) => ({ id: `g${i}`, name: `G${i}`, n: i + 1, color: "ffffff" }));
+  const sim = new RaceSim({ entrants: ents, lapM: 5000, laps: 5, seed: 8, lapTime: 90, gridOrder: true });
+  assert.deepEqual(sim.cars.map((c) => c.id), ["g0", "g1", "g2", "g3", "g4"]);
+  // pole is at the front of the grid (largest d, least negative)
+  assert.ok(sim.cars[0].d > sim.cars[4].d);
+});
+
+test("500 distinct car colours and numbers", async () => {
+  const m = await import("./race-sim.js");
+  const rng = m.mulberry32(3);
+  const t = [];
+  for (let i = 0; i < 500; i++) t.push(m.assignCar(rng, t));
+  assert.equal(new Set(t.map((x) => x.color)).size, 500);
+  assert.equal(new Set(t.map((x) => x.n)).size, 500);
+  assert.equal(m.MAX_ENTRANTS, 500);
 });

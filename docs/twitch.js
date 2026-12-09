@@ -50,6 +50,8 @@ export function parseIrc(line) {
 }
 
 export const CHAT_COMMANDS = ["join", "push", "save", "pit"];
+// Hidden commands: they work in a race but are never listed in the help panel and never highlighted in the chat drawer.
+export const HIDDEN_COMMANDS = ["boost", "overtake"];
 
 /**
  * A chat message as a game command: "!join", "!push", "!save", "!pit" (case-insensitive). Anything after the
@@ -61,8 +63,17 @@ export function parseCommand(text) {
   return CHAT_COMMANDS.includes(cmd) ? cmd : "";
 }
 
+/** Like parseCommand, but also recognises the hidden commands (!boost, !overtake). Game logic only; never for display. */
+export function parseAnyCommand(text) {
+  const pub = parseCommand(text);
+  if (pub) return pub;
+  const m = /^\s*!([a-z]+)(?:\s|$)/i.exec(String(text || ""));
+  const cmd = m ? m[1].toLowerCase() : "";
+  return HIDDEN_COMMANDS.includes(cmd) ? cmd : "";
+}
+
 /** Per-user, per-command cooldowns in real seconds. Check and record in one call. */
-export const COOLDOWN_S = { join: 2, push: 3, save: 3, pit: 12 };
+export const COOLDOWN_S = { join: 2, push: 3, save: 3, pit: 12, boost: 60 }; // boost: once a minute per driver (real seconds)
 export class RateLimiter {
   constructor(cooldowns = COOLDOWN_S) {
     this.cd = cooldowns;
@@ -75,6 +86,11 @@ export class RateLimiter {
     if (prev !== undefined && nowMs - prev < (this.cd[cmd] ?? 1) * 1000) return false;
     this.last.set(key, nowMs);
     return true;
+  }
+  /** Like allow(), but does not record the use. */
+  ready(user, cmd, nowMs) {
+    const prev = this.last.get(`${user}\n${cmd}`);
+    return prev === undefined || nowMs - prev >= (this.cd[cmd] ?? 1) * 1000;
   }
   reset() { this.last.clear(); }
 }

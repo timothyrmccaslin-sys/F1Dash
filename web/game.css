@@ -43,7 +43,7 @@
 .gm-stepper output { font: 800 1.1rem var(--cond); font-variant-numeric: tabular-nums; }
 .gm-count { flex-direction: row; align-items: baseline; justify-content: space-between; }
 .gm-clock { font: 800 2.2rem/1 var(--display); font-variant-numeric: tabular-nums; color: #c7aaff; }
-.gm-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; max-height: 7rem; overflow: auto; }
+.gm-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; max-height: 9rem; overflow: auto; }
 .gm-chips li { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem 0.15rem 0.15rem; border-radius: 999px; background: rgba(255,255,255,0.08); font: 700 0.78rem var(--cond); }
 .gm-chips .gm-none { padding: 0.2rem 0.4rem; color: rgba(255,255,255,0.6); font-weight: 600; }
 .gm-chip-c, .gr-circle { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--car); color: var(--on-car); font: 800 0.62rem var(--cond); }
@@ -72,7 +72,7 @@
 .fc-wet { background: #3a8dff; color: #fff; } .fc-damp { background: #7ee8fa; }
 .game-callouts { position: absolute; z-index: 9; top: 4.6rem; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.3rem; pointer-events: none; width: min(26rem, calc(100% - 1.4rem)); }
 .gc { margin: 0; padding: 0.4rem 0.9rem; border-radius: 10px; font: 800 1rem/1.1 var(--cond); letter-spacing: 0.04em; color: #fff; background: rgba(12,13,18,0.88); border-left: 4px solid #a77bff; animation: gcin 0.25s ease-out; }
-.gc-spin, .gc-dnf { border-left-color: #ff4b45; } .gc-wide, .gc-lockup { border-left-color: #ffb020; } .gc-pit { border-left-color: #39d353; }
+.gc-spin, .gc-dnf { border-left-color: #ff4b45; } .gc-wide, .gc-lockup { border-left-color: #ffb020; } .gc-pit { border-left-color: #39d353; } .gc-boost, .gc-overtake, .gc-passed { border-left-color: #ffd800; }
 .gc-forecast, .gc-weather { border-left-color: #3a8dff; font-size: 1.15rem; padding: 0.55rem 1rem; background: rgba(10,30,60,0.92); }
 .gc-winner { border-left-color: #ffd800; font-size: 1.3rem; }
 @keyframes gcin { from { opacity: 0; transform: translateY(-6px); } }
@@ -141,3 +141,26 @@ body.game-on .view-toggle, body.game-on #pit-legend { display: none; }
   .gc { font-size: 0.9rem; padding: 0.3rem 0.7rem; }
   .gr-rest { columns: 1; }
 }
+
+/* Up to 50 finishers: the rest-of-field list uses more columns on wide screens and scrolls inside the results. */
+.gr-rest { width: min(60rem, 100%); max-height: 46vh; overflow-y: auto; columns: 3; }
+@media (max-width: 900px) { .gr-rest { columns: 2; } }
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) { .gr-rest { columns: 2; max-height: 40vh; } }
+
+/* Stage label in the race HUD (Qualifying Heat 1 of 3 / Race) */
+.gh-stage { flex-basis: 100%; text-align: center; font: 800 0.78rem var(--cond); letter-spacing: 0.14em; text-transform: uppercase; color: #ffd56a; }
+.gh-stage small { margin-left: 0.5rem; font-size: 0.66rem; color: #ff9b8a; letter-spacing: 0.1em; }
+.gc-stage { border-left-color: #ffd56a; }
+
+/* Heat results card */
+.gq-title { margin: 0; font: 800 clamp(1.5rem, 4.5vw, 2.6rem)/1.05 var(--display); text-transform: uppercase; color: #ffd56a; }
+.gq-sub { margin: 0; color: rgba(255,255,255,0.75); font: 700 0.85rem var(--cond); letter-spacing: 0.08em; text-transform: uppercase; }
+.gq-list { list-style: none; margin: 0; padding: 0; width: min(52rem, 100%); columns: 2; column-gap: 1.6rem; text-align: left; font: 700 0.9rem var(--cond); max-height: 52vh; overflow-y: auto; }
+.gq-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.18rem 0.3rem; break-inside: avoid; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.gq-list li.out { opacity: 0.5; }
+.gq-list li.cut { border-bottom: 2px solid #ffd56a; }
+.gq-dot { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: inline-grid; place-items: center; background: var(--car); color: var(--on-car, #fff); font-size: 0.62rem; flex: none; }
+.gq-list .gr-who { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) { .gq-list { columns: 1; } }
+/* Tall result cards (many finishers): align to the top so the header and buttons stay reachable by scrolling */
+@supports (align-items: safe center) { .game-results { align-items: safe center; } }
