@@ -8,7 +8,7 @@
   color: #fff; border-radius: 16px; background: color-mix(in oklab, #0b0c12 90%, transparent); backdrop-filter: blur(10px);
   border: 1px solid rgba(167,123,255,0.45); box-shadow: 0 14px 40px rgba(0,0,0,0.55);
 }
-.game-panel[hidden], .game-hud[hidden], .game-help[hidden], .game-results[hidden] { display: none; }
+.game-panel[hidden], .game-hud[hidden], .game-cmds[hidden], .game-results[hidden] { display: none; }
 .gm-head { display: flex; align-items: center; justify-content: space-between; }
 .gm-head h2 { font: 800 1.25rem/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; margin: 0; }
 .gm-x { width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 0; background: rgba(255,255,255,0.1); color: #fff; font-size: 1.2rem; cursor: pointer; }
@@ -77,10 +77,6 @@
 .gc-winner { border-left-color: #ffd800; font-size: 1.3rem; }
 @keyframes gcin { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .gc, .gh-fc, .st-connecting .gm-dot, .st-reconnecting .gm-dot { animation: none; } }
-.game-help { position: absolute; z-index: 7; left: calc(var(--tower-w, 0px) + 0.9rem); bottom: 0.8rem; width: min(19rem, calc(100% - 1.8rem)); color: #fff; border-radius: 12px; padding: 0.4rem 0.7rem; background: color-mix(in oklab, #0b0c12 86%, transparent); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(8px); font-size: 0.72rem; }
-.game-help summary { font: 800 0.7rem var(--cond); letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; padding: 0.15rem 0; }
-.game-help dl { margin: 0.3rem 0 0.1rem; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.6rem; }
-.game-help dt { font: 800 0.8rem var(--cond); color: #c7aaff; } .game-help dd { margin: 0; color: rgba(255,255,255,0.85); line-height: 1.25; }
 
 /* ---- results ---- */
 .game-results { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(5,6,9,0.72); backdrop-filter: blur(6px); padding: 0.7rem; overflow: auto; }
@@ -134,7 +130,6 @@ body.game-on .view-toggle, body.game-on #pit-legend { display: none; }
 
 @media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
   .game-panel { top: auto; bottom: 0.5rem; right: 0.5rem; left: 0.5rem; width: auto; max-height: 62%; }
-  .game-help { left: 0.5rem; bottom: 0.5rem; width: calc(100% - 1rem); }
   .game-hud { top: 0.4rem; gap: 0.4rem; padding: 0.3rem 0.6rem; }
   .gh-track { display: none; }
   .game-callouts { top: 7.4rem; }
@@ -168,6 +163,16 @@ body.game-on .view-toggle, body.game-on #pit-legend { display: none; }
 /* THIR13N house driver badge and lobby toggles */
 .gm-house-badge { display: inline-grid; place-items: center; margin-left: 0.25rem; font-size: 0.7rem; line-height: 1; color: #ffd56a; opacity: 0.9; }
 .gm-chips li.is-house { box-shadow: inset 0 0 0 1px rgba(255,213,106,0.55); }
-.gm-toggles { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; }
+.gm-toggles { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.35rem 1rem; }
 .gm-toggle { display: inline-flex; align-items: center; gap: 0.35rem; font: 700 0.78rem var(--cond); letter-spacing: 0.03em; color: rgba(255,255,255,0.85); cursor: pointer; }
 .gm-toggle input { accent-color: #8b5cf6; width: 1rem; height: 1rem; margin: 0; }
+
+/* Auto mode */
+.ga-auto { display: inline-block; padding: 0.05rem 0.4rem; border-radius: 999px; background: #ffd56a; color: #14161c; font: 800 0.66rem var(--cond); letter-spacing: 0.12em; }
+.gh-auto { flex: none; }
+.ga-next { display: flex; align-items: center; justify-content: center; gap: 0.6rem; margin-top: 0.4rem; font: 700 0.95rem var(--cond); letter-spacing: 0.04em; color: #fff; }
+
+/* Bare chat-command list, upper left (lobby + race). Sits under the 3D toggle in the map overlay. */
+.game-cmds { position: absolute; z-index: 7; top: 3.1rem; left: calc(var(--tower-w, 0px) + 0.8rem); margin: 0; padding: 0.25rem 0.5rem; list-style: none; pointer-events: none;
+  font: 800 0.82rem/1.35 var(--cond); letter-spacing: 0.04em; color: #fff; border-radius: 8px; background: rgba(8,9,13,0.55); text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) { .game-cmds { top: 2.9rem; left: 0.5rem; font-size: 0.74rem; padding: 0.2rem 0.4rem; } }
