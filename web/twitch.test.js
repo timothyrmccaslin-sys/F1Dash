@@ -98,3 +98,23 @@ test("client: anonymous handshake, status, messages, ping and reconnect with bac
   c.disconnect();
   assert.equal(statuses.at(-1), "idle");
 });
+
+test("client: pause closes the socket without reconnecting; resume reconnects; disconnect cancels", () => {
+  FakeWS.all = [];
+  const statuses = [], timers = [];
+  const c = new TwitchChat({ WS: FakeWS, rng: () => 0, onStatus: (s) => statuses.push(s),
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  c.connect("thir13n");
+  FakeWS.all[0].onopen();
+  c.pause();
+  assert.equal(FakeWS.all.length, 1);
+  assert.equal(timers.length, 0, "no reconnect scheduled while paused");
+  assert.equal(statuses.at(-1).paused, true);
+  assert.equal(c.want, true);
+  c.resume();
+  assert.equal(FakeWS.all.length, 2, "resume opens a new socket");
+  c.pause();
+  c.disconnect();
+  c.resume();
+  assert.equal(FakeWS.all.length, 2, "after disconnect there is nothing to resume");
+});

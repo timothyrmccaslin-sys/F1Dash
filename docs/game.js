@@ -7,7 +7,8 @@
 import { auth } from "./auth.js";
 import { bridge } from "./bridge.js";
 import { streamerOn, onStreamerChange, streamerActive } from "./prefs.js";
-import { TwitchChat, normalizeChannel, parseCommand, RateLimiter } from "./twitch.js";
+import { normalizeChannel, parseCommand, RateLimiter } from "./twitch.js";
+import { sharedChat, refreshChannel, onTwitchStatus, onTwitchMessage } from "./twitch-hub.js";
 import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
 import { GameEngine } from "./game-engine.js";
 
@@ -216,9 +217,11 @@ function connect() {
   chat().connect(ch);
 }
 function chat() {
-  G.chat ||= new TwitchChat({ onStatus: (s) => { G.chatStatus = s; if (G.panelOpen) renderPanel(); }, onMessage: onChat });
+  G.chat ||= sharedChat("game"); // shared with the chat drawer: one socket for the site
   return G.chat;
 }
+onTwitchStatus((s) => { G.chatStatus = s; if (G.panelOpen) renderPanel(); });
+onTwitchMessage((m) => onChat(m));
 
 // ---- lobby / race flow -----------------------------------------------------
 async function pickTrack() {
@@ -337,7 +340,7 @@ function onPanelClick(ev) {
   else if (a === "cancel") endGame();
 }
 function onPanelChange(ev) {
-  if (ev.target.id === "gm-channel") { const ch = normalizeChannel(ev.target.value); if (ch) store.set(K_CHANNEL, ch); }
+  if (ev.target.id === "gm-channel") { const ch = normalizeChannel(ev.target.value); if (ch) { store.set(K_CHANNEL, ch); refreshChannel(); } }
 }
 
 // ---- wiring ----------------------------------------------------------------

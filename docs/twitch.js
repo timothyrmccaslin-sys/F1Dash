@@ -97,6 +97,24 @@ export class TwitchChat {
     this.attempt = 0;
     this.timer = 0;
     this.want = false;
+    this.paused = false;
+  }
+
+  /** Battery saver: close the socket but remember that we still want chat. resume() reconnects. */
+  pause() {
+    if (this.paused) return;
+    this.paused = true;
+    this.clearTimer(this.timer);
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(); } catch {}
+    if (this.want) this.status("reconnecting", { paused: true, text: "Chat paused while the page is in the background" });
+  }
+
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    if (this.want) { this.attempt = 0; this.open(); }
   }
 
   status(state, extra = {}) {
@@ -110,6 +128,7 @@ export class TwitchChat {
     this.disconnect(true);
     this.channel = ch;
     this.want = true;
+    this.paused = false;
     this.attempt = 0;
     this.open();
     return true;
@@ -143,7 +162,7 @@ export class TwitchChat {
   }
 
   retry() {
-    if (!this.want) return;
+    if (!this.want || this.paused) return;
     const wait = backoffMs(this.attempt++, this.rng);
     this.status("reconnecting", { retryInMs: wait });
     this.clearTimer(this.timer);
@@ -152,6 +171,7 @@ export class TwitchChat {
 
   disconnect(quiet = false) {
     this.want = false;
+    this.paused = false;
     this.clearTimer(this.timer);
     const ws = this.ws;
     this.ws = null;

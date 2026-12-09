@@ -1,0 +1,121 @@
+/* Right-side Twitch chat drawer. The edge tab stays visible; the panel slides in from the right.
+   Non-modal: it overlays the map only, never the standings (left) and never blocks the rest of the page. */
+:root { --cd-w: 22.5rem; --cd-tab: 1.9rem; }
+
+.chat-drawer {
+  position: absolute; z-index: 24;
+  top: 0; bottom: 0; right: 0;
+  display: flex; align-items: stretch;
+  /* Closed: shift right by the panel width, leaving only the tab at the screen edge. */
+  transform: translateX(calc(100% - var(--cd-tab)));
+  pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chat-drawer[data-open="true"] { transform: translateX(0); }
+@starting-style {
+  .chat-drawer[data-open="true"] { transform: translateX(calc(100% - var(--cd-tab))); }
+}
+@media (prefers-reduced-motion: reduce) { .chat-drawer { transition: none; } }
+
+.cd-handle {
+  pointer-events: auto;
+  align-self: center; flex: none;
+  width: var(--cd-tab); min-height: 6.2rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem;
+  padding: 0.55rem 0; cursor: pointer; touch-action: manipulation;
+  color: #fff; background: #6d3ad1; border: 1px solid #a77bff; border-right: 0;
+  border-radius: 10px 0 0 10px;
+  box-shadow: -4px 0 14px rgba(0, 0, 0, 0.35);
+}
+.cd-handle:hover { background: #7d49e3; }
+.cd-handle:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.cd-chev { width: 0.8rem; height: 0.8rem; transition: transform 0.3s ease; }
+.chat-drawer[data-open="true"] .cd-chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .cd-chev { transition: none; } }
+.cd-tw { width: 0.95rem; height: 0.95rem; }
+.cd-handle-txt {
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  font: 800 0.68rem/1 var(--cond); letter-spacing: 0.18em; text-transform: uppercase;
+}
+
+.cd-panel {
+  pointer-events: auto;
+  width: var(--cd-w); max-width: calc(100vw - var(--cd-tab) - 0.5rem);
+  display: flex; flex-direction: column; min-height: 0;
+  color: var(--text);
+  background: color-mix(in oklab, #0b0c12 90%, transparent);
+  border-left: 1px solid color-mix(in oklab, white 18%, transparent);
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.35);
+}
+.cd-head {
+  flex: none; display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.65rem 0.8rem 0.55rem;
+  border-top: 2px solid #9147ff;
+  border-bottom: 1px solid color-mix(in oklab, white 12%, transparent);
+}
+.cd-title { margin: 0; font: 800 1.05rem/1.1 var(--cond); letter-spacing: 0.08em; text-transform: uppercase; }
+.cd-channel { flex: 1 1 auto; font: 700 0.8rem var(--cond); color: #c7aaff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-close {
+  flex: none; width: 2rem; height: 2rem; border-radius: 8px; cursor: pointer;
+  display: inline-grid; place-items: center; font-size: 1.15rem; line-height: 1;
+  color: var(--text); background: color-mix(in oklab, var(--panel) 70%, transparent); border: 1px solid color-mix(in oklab, white 18%, transparent);
+}
+.cd-close:focus-visible, .cd-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cd-log {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.5rem 0.8rem; display: flex; flex-direction: column; gap: 0.18rem;
+  font-size: 0.86rem; line-height: 1.35;
+}
+.cd-msg { margin: 0; overflow-wrap: anywhere; padding: 0.12rem 0.35rem; border-radius: 6px; }
+.cd-name { font-weight: 700; }
+.cd-sep { color: rgba(255, 255, 255, 0.55); }
+.cd-msg.cd-cmd { background: color-mix(in oklab, #9147ff 22%, transparent); box-shadow: inset 3px 0 0 #a77bff; }
+.cd-msg.cd-cmd .cd-text { font-weight: 700; }
+.cd-tag {
+  margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 999px;
+  font: 800 0.62rem/1.5 var(--cond); letter-spacing: 0.08em; text-transform: uppercase;
+  background: #a77bff; color: #140a26; vertical-align: 0.08em;
+}
+.cd-cmd-pit .cd-tag { background: #39d353; color: #06210d; }
+.cd-cmd-push .cd-tag { background: #ffb020; color: #241600; }
+.cd-cmd-save .cd-tag { background: #7ee8fa; color: #04202a; }
+
+.cd-jump {
+  flex: none; align-self: center; margin: 0 0 0.3rem; cursor: pointer;
+  border: 1px solid #a77bff; background: #2a1b4a; color: #fff; border-radius: 999px; padding: 0.2rem 0.7rem;
+  font: 700 0.75rem var(--cond); letter-spacing: 0.06em; text-transform: uppercase;
+}
+.cd-status { flex: none; margin: 0; padding: 0.35rem 0.8rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.74rem; color: var(--muted); border-top: 1px solid color-mix(in oklab, white 10%, transparent); }
+.cd-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #8b93a7; }
+.cd-status[data-state="connected"] .cd-dot { background: #39d353; }
+.cd-status[data-state="connecting"] .cd-dot, .cd-status[data-state="reconnecting"] .cd-dot { background: #ffd56a; }
+.cd-status[data-state="error"] .cd-dot { background: #ff4b45; }
+.cd-fine { flex: none; margin: 0; padding: 0 0.8rem 0.45rem; font-size: 0.66rem; color: var(--muted); }
+
+/* Make room on iPad/desktop when open: the big driver card, overlays and the game lobby move left. */
+#app.drawer-open .spot { right: calc(0.9rem + var(--cd-w) + var(--cd-tab)); }
+#app.drawer-open .map-overlay { right: calc(0.7rem + var(--cd-w) + var(--cd-tab)); }
+#app.drawer-open .doppler { right: calc(var(--dop-r, 0.9rem) + var(--cd-w) + var(--cd-tab)); }
+#app.drawer-open .game-panel { right: calc(0.9rem + var(--cd-w) + var(--cd-tab)); }
+
+/* Phone: the panel is close to full width (a sliver of map and the tab stay visible). Nothing is pushed. */
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
+  :root { --cd-w: calc(100vw - var(--cd-tab) - 2.4rem); }
+  .cd-panel { width: var(--cd-w); }
+}
+
+/* The game's command help sits bottom-left of the map; the phone standings drawer (z 18) slides over the tab. */
+
+/* Open on iPad/desktop: centre the race HUD and callouts in the map area left of the drawer. */
+#app.drawer-open .game-hud, #app.drawer-open .game-callouts {
+  left: calc(var(--tower-w, 0px) + (100% - var(--tower-w, 0px) - var(--cd-w) - var(--cd-tab)) / 2);
+}
+
+/* The site's own chat (Layers > Chat) keeps working: when both are open on iPad/desktop it sits just left of the drawer. */
+#app.is-chat.drawer-open .chat { margin-right: calc(var(--cd-w) + var(--cd-tab)); }
+
+/* Phone, during a Chat Race: the drawer starts below the race HUD strip so the lap/weather HUD stays visible. */
+@media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
+  body.game-on .chat-drawer { top: 4.4rem; }
+}
