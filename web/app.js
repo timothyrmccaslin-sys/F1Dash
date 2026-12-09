@@ -376,7 +376,7 @@ function ensureCards() {
     if (d.game) li.classList.add("is-game");
     const src = photoUrl(d);
     li.innerHTML = `<div class="c-strip">
-        <span class="tla">${esc(d.tla)}</span>
+        <span class="tla">${esc(d.tla)}</span>${d.house ? '<span class="gm-house-badge" title="House driver · autopilot" aria-label="House driver">⌂</span>' : ""}
         <span class="c-lap">LAP <span class="lapn">–</span></span>
         <span class="tyre" hidden></span>
         <span class="badge" hidden></span>

@@ -65,7 +65,7 @@ export class GameEngine {
   }
 
   drivers() {
-    return this.sim.cars.map((c) => ({ n: c.n, tla: String(c.name).toUpperCase().slice(0, 14), name: c.name, team: "Chat Racing", color: c.color, first: c.name, last: "", cc: "", photo: "", game: true, letters: circleLetters(c.name) }));
+    return this.sim.cars.map((c) => ({ n: c.n, tla: String(c.name).toUpperCase().slice(0, 14), name: c.name, team: "Chat Racing", color: c.color, first: c.name, last: "", cc: "", photo: "", game: true, house: !!c.house, letters: circleLetters(c.name) }));
   }
 
   /** Per-car game details for the leaderboard rows and the driver card. */

@@ -209,6 +209,10 @@ export class RaceSim {
         mistakes: 0, lastMistake: "",
         boostLeft: 0,                          // race seconds of boost remaining
         ot: null, otUsed: false,               // !overtake: { target, startD } while active; used once per race
+        house: !!e.house,                      // THIR13N house driver: autopilot
+        pitTyre: null,                         // house weather pre-pit: tyre for the upcoming condition
+        lastPitLap: -9,                        // lap (of this car) on which it last entered the pit
+        houseBoostAt: -Infinity,               // real ms of the house driver's last boost
       };
     });
     this.byId = new Map(this.cars.map((c) => [c.id, c]));
@@ -230,6 +234,7 @@ export class RaceSim {
     const c = this.car(id);
     if (!c || c.out || c.finished || this.over) return "ignored";
     if (this.qualifying) return "locked"; // qualifying heats: no chat commands at all
+    if (c.house && !c.autopilotCall) return "house"; // THIR13N is driven by the autopilot; its own chat commands are ignored
     if (cmd === "push" || cmd === "save") {
       const i = MODE_ORDER.indexOf(c.mode) + (cmd === "push" ? 1 : -1);
       c.mode = MODE_ORDER[clamp(i, 0, 2)];
@@ -318,7 +323,7 @@ export class RaceSim {
 
   sub(h) {
     this.t += h;
-    if (this.t < this.grid) return; // lights out after the grid hold
+    if (this.t < this.grid) { this.housePush(); return; } // lights out after the grid hold
     const rng = this.rng;
     const racing = this.cars.filter((c) => !c.out);
     for (const c of racing) {
@@ -375,6 +380,7 @@ export class RaceSim {
     const lead = this.rank();
     this.updateLeaderLap(lead);
     this.checkOvertakes();
+    this.houseContinuous();
     // race ends when every running car has finished (or 120 s of race time after the winner, then the rest are classified)
     if (!this.over && this.finishOrder.length) {
       const running = this.cars.filter((c) => !c.out && !c.finished);
@@ -410,7 +416,9 @@ export class RaceSim {
     c.lapStart = this.t;
     c.lap = lapsDone + 1;
     c.lapNoise = 1 + (this.rng() - 0.5) * 0.008; // per-lap variance, +-0.4%
-    if (c.bot && !c.finished) this.autopilot(c);
+    if (c.bot && !c.house && !c.finished) this.autopilot(c);
+    c._crossLap = lapsDone; // laps completed at this line (for the house driver's no-consecutive-pits rule)
+    if (c.house) this.houseLapDecisions(c);
     if (c.pitReq && !c.finished) this.enterPit(c);
   }
 
@@ -428,7 +436,9 @@ export class RaceSim {
   enterPit(c) {
     c.pitReq = false;
     c.ot = null; c.boostLeft = 0; // a pit stop ends the hidden boosts
-    const tyre = bestTyre(this.weather); // chosen when the car boxes
+    const tyre = c.pitTyre || bestTyre(this.weather); // chosen when the car boxes (house weather pre-pit: upcoming condition)
+    c.pitTyre = null;
+    c.lastPitLap = c._crossLap ?? Math.floor(Math.max(0, c.d) / this.lapM); // laps completed when it entered the pit
     c.pit = { phase: "in", left: this.pitLoss.lane, stop: this.pitLoss.stopMin + this.rng() * (this.pitLoss.stopMax - this.pitLoss.stopMin) + (this.rng() < 0.05 ? 4 : 0), tyre };
     this.emit("pit", `${c.name} pits for ${TYRE_LABEL[tyre]}`, c.id);
   }
@@ -437,7 +447,7 @@ export class RaceSim {
     c.tyre = c.pit.tyre;
     c.wear = 0.01 * this.rng();
     c.wearLife = 0.85 + this.rng() * 0.2;
-    c.mode = this.qualifying ? "push" : "normal";
+    c.mode = this.qualifying || c.house ? "push" : "normal";
     c.pits += 1;
     c.pit = null;
   }
@@ -476,7 +486,7 @@ export class RaceSim {
     c.lapsDone = lapsDone;
     c.d = lapsDone * this.lapM; // frozen at the line
     this.finishOrder.push(c.id);
-    c.mode = "normal";
+    if (!c.house) c.mode = "normal";
     c.pitReq = false;
     if (this.finishOrder.length === 1) this.emit("winner", `${c.name} wins!`, c.id);
   }
@@ -550,4 +560,71 @@ export function advancersFromQuali(table, field = RACE_FIELD) {
 export function botFillTarget(n, field = RACE_FIELD, ceiling = MAX_ENTRANTS) {
   const next = (Math.floor(Math.max(0, n) / field) + 1) * field;
   return Math.min(next, ceiling);
+}
+
+// ---- THIR13N house driver (autopilot) ---------------------------------------
+export const HOUSE_WEAR_PIT_PCT = 60;     // pit when the tyre gauge on the card shows 60% (the gauge shows wear, not life left)
+export const HOUSE_BOOST_COOLDOWN_MS = 60_000; // same once-a-minute limit as the chat !boost (real ms)
+/** The wear percentage exactly as the driver card shows it (rounded, capped at 100). */
+export const displayedWear = (wear) => Math.min(100, Math.round(wear * 100));
+
+RaceSim.prototype.houseCall = function (c, cmd) {
+  c.autopilotCall = true;
+  try { return this.command(c.id, cmd); } finally { c.autopilotCall = false; }
+};
+
+/**
+ * Lap-line decisions for the THIR13N house driver, run when it crosses the line (after c.lap is advanced, before it
+ * may enter the pit). `lapsDone` = laps completed. Pits happen at the line, so a decision here means boxing now.
+ *  - Weather pre-pit: when the next planned change starts on the leader's next lap, box now, onto the tyre for the
+ *    upcoming condition.
+ *  - Wear pit: when the card's tyre gauge (wear %) shows 60% or more, box now. If a weather change is 1-2 laps away,
+ *    take the upcoming-condition tyre so one stop covers both.
+ *  - Never on consecutive laps, never in qualifying, never after it has finished, never on the final lap.
+ *  - Last-lap overtake: at the start of the final lap, if not leading and not used.
+ */
+RaceSim.prototype.houseLapDecisions = function (c) {
+  if (this.qualifying || c.out || c.finished || this.over) return;
+  const lapsDone = c._crossLap ?? 0;
+  // last-lap overtake at the start of the final lap
+  if (c.lap === this.laps && !c.otUsed && !c.ot && !c.pit) {
+    const lead = this.order.find((x) => !x.out);
+    if (lead && lead !== c) this.houseCall(c, "overtake");
+  }
+  if (c.pit || c.pitReq) return;
+  if (lapsDone >= this.laps - 1) return;               // entering the final lap or later: no pit
+  if (lapsDone <= c.lastPitLap + 1) return;            // no pits on consecutive laps
+  const ch = this.weatherPlan.changes[this.nextChange];
+  // Laps until the change, counted in this car's own laps: the change lands when the leader starts lap ch.lap.
+  const toChange = ch ? ch.lap - c.lap : Infinity;
+  const weatherPit = toChange === 1;                     // starting the lap before the change lap: box now
+  const wearPit = displayedWear(c.wear) >= HOUSE_WEAR_PIT_PCT;
+  if (!weatherPit && !wearPit) return;
+  // one stop for both: a wear stop at the weather pre-pit line, or one lap earlier, takes the upcoming-condition tyre
+  if (ch && toChange >= 1 && toChange <= 2) c.pitTyre = bestTyre(ch.to);
+  this.houseCall(c, "pit");
+};
+
+/** The house driver is permanently on push (also on the grid before lights out). */
+RaceSim.prototype.housePush = function () {
+  for (const c of this.cars) if (c.house && !c.out && c.mode !== "push") c.mode = "push";
+};
+
+/** Continuous house-driver checks (every sim step): permanent push, boost as soon as the 60 s cooldown is ready. */
+RaceSim.prototype.houseContinuous = function () {
+  if (this.qualifying || this.over) return;
+  const now = this.nowMs ? this.nowMs() : Date.now();
+  for (const c of this.cars) {
+    if (!c.house || c.out || c.finished) continue;
+    if (c.mode !== "push") c.mode = "push";
+    if (c.pit || this.t < this.grid) continue;
+    if (now - c.houseBoostAt >= HOUSE_BOOST_COOLDOWN_MS) {
+      if (this.houseCall(c, "boost") === "boost") c.houseBoostAt = now;
+    }
+  }
+};
+
+/** Bots needed at race start to fill the field to `field` (24). 0 when the lobby already has `field` or more. */
+export function botsToFill(n, field = RACE_FIELD) {
+  return Math.max(0, field - n);
 }

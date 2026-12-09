@@ -518,3 +518,147 @@ test("Add bots target: next multiple of 24 strictly above n, capped at 500", asy
   assert.equal(botFillTarget(480), 480);
   assert.equal(botFillTarget(480), 480);
 });
+
+// ---- THIR13N house driver ---------------------------------------------------
+const houseEnts = (n) => Array.from({ length: n }, (_, i) => ({ id: `u${i}`, name: `U${i}`, n: i + 1, color: "ffffff", house: i === 0 }));
+function houseSim(o = {}) {
+  const sim = new RaceSim({ entrants: houseEnts(o.n || 6), lapM: 5000, laps: o.laps || 12, seed: o.seed || 3, lapTime: 90, qualifying: !!o.qualifying });
+  sim.clock = 0;
+  sim.nowMs = () => sim.clock;
+  if (o.changes) sim.weatherPlan = { start: o.start || "dry", changes: o.changes.map((c) => ({ ...c, announceLap: c.lap - 3 })) };
+  else if (o.noWeather) sim.weatherPlan = { start: "dry", changes: [] };
+  return sim;
+}
+function runHouse(sim, { realPerStep = 0.5, until = () => false, max = 20000 } = {}) {
+  const h = sim.car("u0");
+  const evs = [];
+  for (let k = 0; k < max && !sim.over; k++) {
+    sim.clock += realPerStep * 1000;
+    sim.step(0.5);
+    for (const e of sim.events.splice(0)) evs.push({ ...e, houseLap: h.lap });
+    if (until(sim, h)) break;
+  }
+  return evs;
+}
+
+test("house: displayed wear matches the card gauge (rounded, capped at 100)", async () => {
+  const { displayedWear } = await import("./race-sim.js");
+  assert.equal(displayedWear(0.594), 59);
+  assert.equal(displayedWear(0.595), 60);
+  assert.equal(displayedWear(0.6), 60);
+  assert.equal(displayedWear(1.25), 100);
+});
+
+test("house: permanent push, boost as soon as the 60 s real cooldown is ready, boost skipped in the pit", () => {
+  const sim = houseSim({ noWeather: true });
+  const h = sim.car("u0");
+  const boosts = [];
+  let sawPit = false, pushAlways = true;
+  for (let k = 0; k < 20000 && !sim.over; k++) {
+    sim.clock += 500; // 0.5 s real per 0.5 race s
+    sim.step(0.5);
+    for (const e of sim.events.splice(0)) if (e.kind === "boost" && e.id === "u0") boosts.push({ real: sim.clock, inPit: !!h.pit });
+    if (h.pit) sawPit = true;
+    if (sim.t > sim.grid && !h.finished && !h.out && h.mode !== "push") { pushAlways = false; }
+  }
+  assert.ok(boosts.length >= 5, `boosts ${boosts.length}`);
+  assert.ok(sawPit, "house made a pit stop");
+  assert.ok(boosts.every((b) => !b.inPit), "no boost while in the pit lane");
+  for (let i = 1; i < boosts.length; i++) assert.ok(boosts[i].real - boosts[i - 1].real >= 60_000 - 1, `gap ${boosts[i].real - boosts[i - 1].real}`);
+  assert.ok(pushAlways, "always push");
+  // first boost right after lights out
+  assert.ok(boosts[0].real <= 10_000);
+});
+
+test("house: chat commands from the house driver are ignored by the sim", () => {
+  const sim = houseSim({ noWeather: true });
+  for (const cmd of ["push", "save", "pit", "boost", "overtake"]) assert.equal(sim.command("u0", cmd), "house");
+  assert.equal(sim.command("u1", "pit"), "pit");
+});
+
+test("house: weather pre-pit one lap before the change, onto the upcoming tyre", () => {
+  const sim = houseSim({ changes: [{ lap: 7, to: "wet" }] });
+  const h = sim.car("u0");
+  h.wearLife = 5; // keep wear low so only the weather triggers a stop
+  const evs = runHouse(sim, { until: (s) => s.weather === "wet" });
+  const pits = evs.filter((e) => e.kind === "pit" && e.id === "u0");
+  assert.equal(pits.length, 1, JSON.stringify(pits));
+  assert.match(pits[0].text, /wets/);
+  assert.equal(pits[0].houseLap, 6); // boxed at the line that starts lap 6 = one lap before the lap-7 change
+});
+
+test("house: wear pit when the gauge shows 60%", () => {
+  const sim = houseSim({ noWeather: true });
+  const h = sim.car("u0");
+  const evs = runHouse(sim);
+  const pits = evs.filter((e) => e.kind === "pit" && e.id === "u0");
+  assert.ok(pits.length >= 1);
+  assert.ok(h.pits >= 1);
+});
+
+test("house: last-lap overtake only when not leading", () => {
+  let sawNotLeading = false, sawLeading = false;
+  for (let seed = 1; seed < 30 && !(sawNotLeading && sawLeading); seed++) {
+    const sim = houseSim({ noWeather: true, seed, laps: 6 });
+    const h = sim.car("u0");
+    if (seed % 2 === 0) h.houseBoostAt = Infinity; // no boosts: leaves the house driver mid-field sometimes
+    const evs = [];
+    let checked = false;
+    for (let k = 0; k < 20000 && !sim.over; k++) {
+      sim.clock += 500;
+      const before = h.lap;
+      const usedBefore = h.otUsed;
+      sim.step(0.5);
+      for (const e of sim.events.splice(0)) evs.push(e);
+      if (!checked && before < sim.laps && h.lap >= sim.laps && !h.finished) {
+        checked = true;
+        const lead = sim.order.find((x) => !x.out);
+        const ots = evs.filter((e) => e.kind === "overtake" && e.id === "u0");
+        if (lead === h) { sawLeading = true; assert.equal(ots.length, 0); assert.equal(h.otUsed, false); }
+        else { sawNotLeading = true; assert.equal(ots.length, 1); }
+      }
+    }
+  }
+  assert.ok(sawNotLeading && sawLeading, `notLeading ${sawNotLeading} leading ${sawLeading}`);
+});
+
+test("house: qualifying lockout (no boost, no pit, no overtake; push)", () => {
+  const sim = houseSim({ qualifying: true, laps: 5, changes: [{ lap: 3, to: "wet" }] });
+  const h = sim.car("u0");
+  const evs = runHouse(sim);
+  assert.ok(!evs.some((e) => e.id === "u0" && ["boost", "pit", "overtake", "pitcall"].includes(e.kind)));
+  assert.equal(h.pits, 0);
+  assert.equal(h.mode, "push");
+});
+
+test("house: no pits on consecutive laps; wear stop near a weather change uses the upcoming tyre", () => {
+  const sim = houseSim({ changes: [{ lap: 8, to: "wet" }], laps: 14 });
+  const h = sim.car("u0");
+  h.wearLife = 6;
+  const pitLaps = [];
+  const pitTyres = [];
+  let lastPits = 0;
+  for (let k = 0; k < 30000 && !sim.over; k++) {
+    sim.clock += 500;
+    // force the gauge to 60% just as the car starts lap 6 (two laps before the change lap 8 -> one lap before the pre-pit line)
+    if (h.lap === 6 && displayedWearT(h) < 60 && !h.pit) h.wear = 0.6;
+    sim.step(0.5);
+    for (const e of sim.events.splice(0)) if (e.kind === "pit" && e.id === "u0") pitTyres.push(e.text);
+    if (h.pits > lastPits) { lastPits = h.pits; pitLaps.push({ lap: h.lastPitLap, tyre: h.tyre, weather: sim.weather }); }
+  }
+  for (let i = 1; i < pitLaps.length; i++) assert.ok(pitLaps[i].lap - pitLaps[i - 1].lap >= 2, JSON.stringify(pitLaps));
+  const first = pitLaps[0];
+  assert.ok(first, "pitted");
+  assert.equal(first.lap, 6, JSON.stringify(pitLaps));
+  assert.match(pitTyres[0], /wets/, JSON.stringify({ pitLaps, pitTyres }));
+});
+function displayedWearT(h) { return Math.min(100, Math.round(h.wear * 100)); }
+
+test("fill to 24: bots needed at race start", async () => {
+  const { botsToFill } = await import("./race-sim.js");
+  assert.equal(botsToFill(0), 24);
+  assert.equal(botsToFill(1), 23);  // only THIR13N
+  assert.equal(botsToFill(16), 8);
+  assert.equal(botsToFill(24), 0);
+  assert.equal(botsToFill(30), 0);
+});

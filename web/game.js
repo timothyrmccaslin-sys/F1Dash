@@ -9,13 +9,15 @@ import { bridge } from "./bridge.js";
 import { streamerOn, onStreamerChange, streamerActive } from "./prefs.js";
 import { normalizeChannel, parseAnyCommand, RateLimiter } from "./twitch.js";
 import { sharedChat, refreshChannel, onTwitchStatus, onTwitchMessage } from "./twitch-hub.js";
-import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, assignHeats, qualiOrder, heatSizes, RACE_FIELD, HEAT_LAPS, advancersFromQuali, botFillTarget, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
+import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, assignHeats, qualiOrder, heatSizes, RACE_FIELD, HEAT_LAPS, advancersFromQuali, botFillTarget, botsToFill, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
 import { GameEngine } from "./game-engine.js";
 
 export const DEFAULT_CHANNEL = "thir13n";
 const K_CHANNEL = "f1dash-twitch-channel";
 const K_COUNTDOWN = "f1dash-game-countdown";
 const K_LAPS = "f1dash-game-laps";
+const K_HOUSE = "f1dash-game-house";   // auto-join THIR13N (autopilot), on by default
+const K_FILL = "f1dash-game-fill24";   // fill the field to 24 with bots at race start, on by default
 const COUNTDOWN_DEFAULT = 60, COUNTDOWN_MIN = 15, COUNTDOWN_MAX = 300;
 const BOT_NAMES = ["Ada", "Bolt", "Cruz", "Dash", "Echo", "Flux", "Gale", "Hawk"];
 // Bot names: the eight names above, then Bot9, Bot10 ... so "Add bots" can fill a lobby up to the 480-driver safety ceiling.
@@ -42,6 +44,7 @@ const G = {
   entrants: new Map(), // login -> { id, name, n, color, bot }
   sim: null, engine: null, evIdx: 0, timers: [], chatStatus: { state: "idle", text: "Not connected" },
   limiter: new RateLimiter(), chat: null, busy: false, notice: "",
+  houseOn: store.get(K_HOUSE, "1") !== "0", fillOn: store.get(K_FILL, "1") !== "0", pendingCallouts: [],
 };
 if (store.get(K_LAPS, "")) { G.laps = Number(store.get(K_LAPS)) || 0; G.lapsManual = G.laps > 0; }
 
@@ -72,7 +75,7 @@ function build() {
       <dt>!save</dt><dd>Slower, saves tyres, fewer mistakes. From push it goes back to steady</dd>
       <dt>!pit</dt><dd>Box at the line for fresh tyres, chosen for the weather. Costs about 20 s</dd>
     </dl>
-    <p class="gm-fine">The lobby never starts a countdown by itself. The streamer presses Start countdown (then the race starts when it ends, with at least 2 drivers) or Start race.</p>`;
+    <p class="gm-fine">The lobby never starts a countdown by itself. The streamer presses Start countdown (then the race starts when it ends; with "Fill to 24 with bots" off it needs at least 2 drivers) or Start race.</p>`;
   results = document.createElement("div");
   results.id = "game-results"; results.className = "game-results"; results.hidden = true;
   results.setAttribute("role", "dialog"); results.setAttribute("aria-modal", "false"); results.setAttribute("aria-labelledby", "gr-title");
@@ -132,9 +135,10 @@ function renderPanel() {
     h += G.cdRunning
       ? `<div class="gm-row gm-count"><span class="gm-lbl">Race starts in</span><strong class="gm-clock" id="gm-clock">${mmss(secs)}</strong></div>`
       : `<div class="gm-row gm-count"><span class="gm-lbl">Countdown</span><strong class="gm-clock gm-clock-idle" id="gm-clock">Not started</strong></div>`;
-    h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}</span>${n > RACE_FIELD ? ` · ${heatSizes(n).length} qualifying heats, top ${RACE_FIELD} race` : ""}</span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
+    h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}</span>${n > RACE_FIELD ? ` · ${heatSizes(n).length} qualifying heats, top ${RACE_FIELD} race` : ""}</span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"${e.house ? ' class="is-house" title="House driver · autopilot"' : ""}><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}${e.house ? '<span class="gm-house-badge" aria-label="House driver">⌂</span>' : ""}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
+    h += `<div class="gm-row gm-toggles"><label class="gm-toggle"><input type="checkbox" id="gm-house" data-toggle="house" ${G.houseOn ? "checked" : ""}> Auto-join ${esc(houseName())} (autopilot)</label><label class="gm-toggle"><input type="checkbox" id="gm-fill" data-toggle="fill" ${G.fillOn ? "checked" : ""}> Fill to 24 with bots</label></div>`;
     if (G.notice) h += `<p class="gm-notice" role="status">${esc(G.notice)}</p>`;
-    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots" ${botTarget > n ? `title="Fill the lobby with bots up to ${botTarget} drivers"` : 'disabled title="Lobby is at the 480-driver safety ceiling"'}>Add bots${botTarget > n ? ` (to ${botTarget})` : ""}</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
+    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < minToStart() ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots" ${botTarget > n ? `title="Fill the lobby with bots up to ${botTarget} drivers"` : 'disabled title="Lobby is at the 480-driver safety ceiling"'}>Add bots${botTarget > n ? ` (to ${botTarget})` : ""}</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
   }
   panel.innerHTML = h;
   if (keepFocus) { const el = document.getElementById(keepFocus); if (el) { el.focus({ preventScroll: true }); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }
@@ -205,6 +209,7 @@ function showResults() {
 function onChat(m) {
   const cmd = parseAnyCommand(m.text);
   if (!cmd) return;
+  if (isHouseLogin(m.login) && G.entrants.get(houseId())?.house) return; // THIR13N is driven by the autopilot
   if (cmd === "boost" || cmd === "overtake") {
     // Hidden commands: only during a race, only for joined drivers. The boost cooldown (once a minute) is only
     // spent when the boost actually fires.
@@ -223,6 +228,7 @@ function join(login, name, bot = false) {
   const taken = [...G.entrants.values()];
   const car = assignCar(Math.random, taken);
   G.entrants.set(login, { id: login, name: name || login, n: car.n, color: car.color, bot });
+  if (isHouseLogin(login)) syncHouse();
   if (G.panelOpen) renderPanel();
   return true;
 }
@@ -262,6 +268,44 @@ async function showTrack() {
   if (!G.lapsManual) G.laps = defaultLaps(G.lapTime);
   renderPanel();
 }
+
+// ---- THIR13N house driver + fill-to-24 ---------------------------------------
+/** The house driver's login: the configured Twitch channel (lower case). */
+function houseId() { return normalizeChannel(store.get(K_CHANNEL, DEFAULT_CHANNEL)) || DEFAULT_CHANNEL; }
+function isHouseLogin(login) { return String(login || "").toLowerCase() === houseId(); }
+/** Display name: THIR13N for the default channel, otherwise the channel in capitals. */
+function houseName() { return houseId().toUpperCase(); }
+
+function syncHouse() {
+  if (G.phase !== "lobby") return;
+  const id = houseId();
+  // drop a stale house entry (toggle off, or the channel changed)
+  for (const [k, e] of G.entrants) if (e.house && (!G.houseOn || k !== id)) G.entrants.delete(k);
+  if (!G.houseOn || G.entrants.get(id)?.house) return;
+  const existing = G.entrants.get(id);
+  if (existing) { existing.house = true; return; } // a viewer with the channel's login already joined: make it the house driver
+  if (G.entrants.size >= MAX_ENTRANTS) return;
+  const car = assignCar(Math.random, [...G.entrants.values()]);
+  // the house driver goes first in the lobby list
+  const rest = [...G.entrants];
+  G.entrants.clear();
+  G.entrants.set(id, { id, name: houseName(), n: car.n, color: car.color, bot: false, house: true });
+  for (const [k, e] of rest) G.entrants.set(k, e);
+}
+
+/** Add bots until the lobby has RACE_FIELD (24) drivers. Returns how many were added. */
+function fillToField() {
+  const before = G.entrants.size;
+  const need = botsToFill(G.entrants.size);
+  for (let i = 0, added = 0; added < need && G.entrants.size < MAX_ENTRANTS && i < 400; i++) {
+    const n = botName(i);
+    const id = `bot-${n.toLowerCase()}`;
+    if (!G.entrants.has(id) && join(id, `Bot${n}`, true)) added++;
+  }
+  return G.entrants.size - before;
+}
+function minToStart() { return G.fillOn ? 0 : 2; }
+
 function openLobby() {
   if (G.phase === "race") return;
   G.phase = "lobby";
@@ -271,6 +315,7 @@ function openLobby() {
   G.endsAt = 0;
   G.limiter.reset();
   results.hidden = true;
+  syncHouse();
   if (!G.chat || G.chatStatus.state === "idle" || G.chatStatus.state === "error") connect();
   clearInterval(G.tick); G.tick = setInterval(tickLobby, 250);
   renderAll();
@@ -291,14 +336,19 @@ function cancelCountdown() {
   renderPanel();
 }
 function countdownDone() {
-  if (G.entrants.size >= 2) startRace();
+  if (G.entrants.size >= minToStart()) startRace();
   else { G.cdRunning = false; G.endsAt = 0; G.notice = "Countdown ended, but fewer than 2 drivers joined. The lobby stays open."; renderPanel(); }
 }
 function startRace() {
-  if (G.phase !== "lobby" || G.entrants.size < 2 || !G.entry || !G.lapM) return;
+  if (G.phase !== "lobby" || G.entrants.size < minToStart() || !G.entry || !G.lapM) return;
   const cur = bridge.current();
   if (!cur.track?.outline || cur.id !== G.entry.id) { G.notice = "The map changed. Pick the track again."; G.entry = null; showTrack(); return; }
   clearInterval(G.tick);
+  G.pendingCallouts = [];
+  if (G.fillOn && G.entrants.size < RACE_FIELD) {
+    const added = fillToField();
+    if (added > 0) G.pendingCallouts.push({ kind: "stage", text: `${added} bot${added === 1 ? "" : "s"} join${added === 1 ? "s" : ""} the grid` });
+  }
   const entrants = [...G.entrants.values()];
   if (entrants.length > RACE_FIELD) { startQualifying(entrants); return; }
   G.stage = "race";
@@ -311,6 +361,10 @@ function startRace() {
   clearInterval(G.tick);
   G.tick = setInterval(raceTick, 200);
   renderAll();
+  flushPendingCallouts();
+}
+function flushPendingCallouts() {
+  for (const ev of G.pendingCallouts.splice(0)) callout(ev);
 }
 // ---- qualifying heats (more than 24 joined) ---------------------------------
 const HEAT_CARD_S = 10; // auto-advance between heats
@@ -347,6 +401,7 @@ function startHeat() {
   hud._key = "";
   renderAll();
   callout({ kind: "stage", text: `Qualifying Heat ${G.heatIdx + 1} of ${G.heats.length} · chat commands are off` });
+  flushPendingCallouts();
 }
 
 function recordHeat() {
@@ -515,7 +570,10 @@ function onPanelClick(ev) {
   else if (a === "cancel") endGame();
 }
 function onPanelChange(ev) {
-  if (ev.target.id === "gm-channel") { const ch = normalizeChannel(ev.target.value); if (ch) { store.set(K_CHANNEL, ch); refreshChannel(); } }
+  if (ev.target.id === "gm-channel") { const ch = normalizeChannel(ev.target.value); if (ch) { store.set(K_CHANNEL, ch); refreshChannel(); syncHouse(); renderPanel(); } }
+  const t = ev.target.dataset?.toggle;
+  if (t === "house") { G.houseOn = ev.target.checked; store.set(K_HOUSE, G.houseOn ? "1" : "0"); syncHouse(); renderPanel(); }
+  else if (t === "fill") { G.fillOn = ev.target.checked; store.set(K_FILL, G.fillOn ? "1" : "0"); renderPanel(); }
 }
 
 // ---- wiring ----------------------------------------------------------------
