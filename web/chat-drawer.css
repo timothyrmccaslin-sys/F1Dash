@@ -119,3 +119,7 @@
 @media (max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5) {
   body.game-on .chat-drawer { top: 4.4rem; }
 }
+
+/* Unread badge on the Chat edge tab (messages that arrived while the drawer was closed) */
+.cd-unread { position: absolute; top: 0.3rem; left: 50%; transform: translateX(-50%); min-width: 1.25rem; padding: 0 0.3rem; border-radius: 999px; background: #ff3b30; color: #fff; font: 800 0.68rem/1.25rem var(--cond, system-ui); text-align: center; box-shadow: 0 0 0 2px rgba(8,9,13,0.9); pointer-events: none; }
+.cd-handle { position: relative; }

@@ -6,7 +6,7 @@
 // remembered in localStorage; the first visit opens it on iPad/desktop and keeps it closed on phones, where it would
 // cover most of the map.
 import { parseCommand } from "./twitch.js";
-import { wantChat, onTwitchMessage, onTwitchStatus, savedChannel } from "./twitch-hub.js";
+import { onTwitchMessage, onTwitchStatus, savedChannel, unreadBadge, nextUnread } from "./twitch-hub.js";
 
 export const K_DRAWER = "f1dash-chat-drawer";
 export const PHONE = "(max-width: 600px), (max-width: 1100px) and (max-aspect-ratio: 3/5)";
@@ -50,7 +50,8 @@ const $ = (id) => document.getElementById(id);
 let drawer, handle, panel, log, statusEl, titleCh, jump;
 let open = false;
 let stick = true;
-let unread = 0;
+let unread = 0;   // new messages while the open drawer is scrolled up ("N new messages" jump button)
+let missed = 0;   // messages that arrived while the drawer was closed (badge on the edge tab)
 
 function readSaved() { try { return localStorage.getItem(K_DRAWER); } catch { return null; } }
 function save(v) { try { localStorage.setItem(K_DRAWER, v ? "open" : "closed"); } catch {} }
@@ -66,6 +67,7 @@ function build() {
       <svg class="cd-chev" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
       <svg class="cd-tw" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M4 3h17v11l-5 5h-4l-3 3H7v-3H4V3zm5 4v6h2V7H9zm5 0v6h2V7h-2z"/></svg>
       <span class="cd-handle-txt">Chat</span>
+      <span class="cd-unread" id="chat-drawer-unread" aria-hidden="true" hidden></span>
     </button>
     <aside id="chat-drawer-panel" class="cd-panel" aria-labelledby="cd-title">
       <header class="cd-head">
@@ -101,11 +103,13 @@ export function setOpen(v, { user = false, focusHandle = false } = {}) {
   if (user) save(open);
   drawer.dataset.open = String(open);
   handle.setAttribute("aria-expanded", String(open));
-  handle.setAttribute("aria-label", open ? "Close Twitch chat" : "Open Twitch chat");
   panel.inert = !open;
   $("app")?.classList.toggle("drawer-open", open && !isPhone());
-  wantChat("drawer", open); // lazy: connect only while the drawer is open
+  // The shared hub stays connected whether or not the drawer is open; messages keep filling the 150-row buffer.
+  missed = nextUnread(missed, { drawerOpen: open });
   if (open) { stick = true; requestAnimationFrame(scrollEnd); }
+  renderBadge();
+  log.setAttribute("aria-live", open ? "polite" : "off"); // no announcements for messages missed while closed
   if (focusHandle) handle.focus({ preventScroll: true });
 }
 
@@ -115,7 +119,18 @@ function scrollEnd() {
   unread = 0; jump.hidden = true;
 }
 
+function renderBadge() {
+  const b = $("chat-drawer-unread");
+  if (!b || !handle) return;
+  const txt = open ? "" : unreadBadge(missed);
+  b.textContent = txt;
+  b.hidden = !txt;
+  handle.setAttribute("aria-label", open ? "Close Twitch chat" : txt ? `Open Twitch chat, ${missed} unread message${missed === 1 ? "" : "s"}` : "Open Twitch chat");
+}
+
 function addMessage(m) {
+  missed = nextUnread(missed, { drawerOpen: open, message: true });
+  if (!open) renderBadge();
   const cmd = parseCommand(m.text);
   const row = document.createElement("p");
   row.className = "cd-msg" + (cmd ? ` cd-cmd cd-cmd-${cmd}` : "");
@@ -142,9 +157,8 @@ function addMessage(m) {
 
 function showStatus(s) {
   if (!statusEl) return;
-  const st = open ? s.state : "idle";
-  statusEl.dataset.state = st;
-  statusEl.querySelector(".cd-status-txt").textContent = open ? (s.text || "") : "Chat paused while closed";
+  statusEl.dataset.state = s.state;
+  statusEl.querySelector(".cd-status-txt").textContent = s.text || "";
   titleCh.textContent = `#${s.channel || savedChannel()}`;
 }
 

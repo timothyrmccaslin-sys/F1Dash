@@ -1,9 +1,23 @@
 // One shared, anonymous, read-only Twitch chat connection for the whole site. The right-side chat drawer and the
 // Chat Race game both use it, so the page never opens two sockets to the same channel.
 //
-// Lazy: nothing connects until someone asks for chat (wantChat). Backoff lives in TwitchChat. Battery: while the page
-// is hidden the socket is paused (closed, no reconnects) and it reconnects when the page is shown again.
+// Always on: the hub connects on page load and stays connected whether or not the chat drawer is open. Backoff lives
+// in TwitchChat. Battery: while the page is hidden and Streamer Mode is off and no race game is active, the socket is
+// paused (closed, no reconnects); it reconnects when the page is shown again. With Streamer Mode on or a race active it
+// stays connected while hidden, so OBS / background capture keeps working.
 import { TwitchChat, normalizeChannel } from "./twitch.js";
+import { streamerOn, onStreamerChange } from "./prefs.js";
+
+/** Should the socket be paused? Only when the page is hidden and neither Streamer Mode nor a race game is active. */
+export function shouldPause({ hidden, streamer, gameActive }) {
+  return !!hidden && !streamer && !gameActive;
+}
+
+/** Unread badge text: "" for 0, the number up to 99, then "99+". */
+export function unreadBadge(n) {
+  if (!(n > 0)) return "";
+  return n > 99 ? "99+" : String(n);
+}
 
 export const DEFAULT_CHANNEL = "thir13n";
 export const K_CHANNEL = "f1dash-twitch-channel";
@@ -30,10 +44,12 @@ function getClient() {
   return client;
 }
 
+let alwaysOn = false;
+
 function sync() {
   const c = getClient();
   const ch = savedChannel();
-  if (!wants.size) { if (c.want) c.disconnect(); return; }
+  if (!wants.size && !alwaysOn) { if (c.want) c.disconnect(); return; }
   if (paused) { c.pause(); return; }
   if (c.want && c.channel === ch && !c.paused) return;   // already on the right channel
   c.connect(ch);
@@ -68,14 +84,36 @@ export function sharedChat(who) {
   };
 }
 
+/** Connect on page load and keep the connection regardless of the drawer. */
+export function startAlwaysOn() {
+  alwaysOn = true;
+  sync();
+}
+
+let hidden = false;
+function updatePause() {
+  const gameActive = typeof document !== "undefined" && document.body.classList.contains("game-on");
+  setPaused(shouldPause({ hidden, streamer: streamerOn(), gameActive }));
+}
 function setPaused(p) {
   if (p === paused) return;
   paused = p;
   sync();
 }
 if (typeof document !== "undefined") {
-  document.addEventListener("visibilitychange", () => setPaused(document.visibilityState === "hidden"));
-  addEventListener("pagehide", () => setPaused(true));
-  addEventListener("pageshow", () => setPaused(document.visibilityState === "hidden"));
-  paused = document.visibilityState === "hidden";
+  document.addEventListener("visibilitychange", () => { hidden = document.visibilityState === "hidden"; updatePause(); });
+  addEventListener("pagehide", () => { hidden = true; updatePause(); });
+  addEventListener("pageshow", () => { hidden = document.visibilityState === "hidden"; updatePause(); });
+  onStreamerChange(() => updatePause());
+  // the game marks itself with body.game-on
+  new MutationObserver(() => updatePause()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  hidden = document.visibilityState === "hidden";
+  updatePause();
+  startAlwaysOn();
+}
+
+/** Unread counter for the edge-tab badge: messages while the drawer is closed; opening the drawer resets it. */
+export function nextUnread(count, { drawerOpen, message = false }) {
+  if (drawerOpen) return 0;
+  return message ? count + 1 : count;
 }

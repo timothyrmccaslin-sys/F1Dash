@@ -32,3 +32,28 @@ test("/me actions lose their framing; game commands are detected", () => {
   for (const c of ["!join", "!PUSH", "!save now", " !pit soft"]) assert.ok(parseCommand(c));
   assert.equal(parseCommand("hello !join"), "");
 });
+
+test("hub: no lazy connect - always on from page load; pause only when hidden without Streamer Mode or race", async () => {
+  const { shouldPause, unreadBadge } = await import("./twitch-hub.js");
+  assert.equal(shouldPause({ hidden: false, streamer: false, gameActive: false }), false);
+  assert.equal(shouldPause({ hidden: true, streamer: false, gameActive: false }), true);
+  assert.equal(shouldPause({ hidden: true, streamer: true, gameActive: false }), false);
+  assert.equal(shouldPause({ hidden: true, streamer: false, gameActive: true }), false);
+  assert.equal(unreadBadge(0), "");
+  assert.equal(unreadBadge(1), "1");
+  assert.equal(unreadBadge(99), "99");
+  assert.equal(unreadBadge(100), "99+");
+  assert.equal(unreadBadge(5000), "99+");
+});
+
+test("unread: counts while the drawer is closed, resets when it opens", async () => {
+  const { nextUnread } = await import("./twitch-hub.js");
+  let n = 0;
+  n = nextUnread(n, { drawerOpen: false, message: true });
+  n = nextUnread(n, { drawerOpen: false, message: true });
+  assert.equal(n, 2);
+  n = nextUnread(n, { drawerOpen: false });
+  assert.equal(n, 2);
+  n = nextUnread(n, { drawerOpen: true, message: true });
+  assert.equal(n, 0);
+});
