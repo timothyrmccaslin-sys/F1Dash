@@ -285,7 +285,7 @@ test("entrants: unique numbers and colours, name circle letters, cap constant", 
   assert.equal(new Set(taken.map((t) => t.n)).size, MAX_ENTRANTS);
   assert.equal(new Set(taken.map((t) => t.color)).size, MAX_ENTRANTS);
   assert.ok(taken.every((t) => t.n >= 1 && t.n <= 999 && /^[0-9a-f]{6}$/.test(t.color)));
-  assert.equal(MAX_ENTRANTS, 500);
+  assert.equal(MAX_ENTRANTS, 480);
   assert.equal(circleLetters("StreamFan"), "STR");
   assert.equal(circleLetters("Al"), "AL");
   assert.equal(circleLetters("x"), "X");
@@ -480,14 +480,14 @@ test("main race grid follows the given order when gridOrder is set", () => {
   assert.ok(sim.cars[0].d > sim.cars[4].d);
 });
 
-test("500 distinct car colours and numbers", async () => {
+test("distinct car colours and numbers up to the ceiling (480)", async () => {
   const m = await import("./race-sim.js");
   const rng = m.mulberry32(3);
   const t = [];
-  for (let i = 0; i < 500; i++) t.push(m.assignCar(rng, t));
-  assert.equal(new Set(t.map((x) => x.color)).size, 500);
-  assert.equal(new Set(t.map((x) => x.n)).size, 500);
-  assert.equal(m.MAX_ENTRANTS, 500);
+  for (let i = 0; i < 480; i++) t.push(m.assignCar(rng, t));
+  assert.equal(new Set(t.map((x) => x.color)).size, 480);
+  assert.equal(new Set(t.map((x) => x.n)).size, 480);
+  assert.equal(m.MAX_ENTRANTS, 480);
 });
 
 test("advancers: only drivers with a qualifying lap; reduced field OK; capped at 24", async () => {
@@ -515,7 +515,6 @@ test("Add bots target: next multiple of 24 strictly above n, capped at 500", asy
   assert.equal(botFillTarget(30), 48);
   assert.equal(botFillTarget(48), 72);
   assert.equal(botFillTarget(470), 480);
-  assert.equal(botFillTarget(480), 500);
-  assert.equal(botFillTarget(499), 500);
-  assert.equal(botFillTarget(500), 500);
+  assert.equal(botFillTarget(480), 480);
+  assert.equal(botFillTarget(480), 480);
 });

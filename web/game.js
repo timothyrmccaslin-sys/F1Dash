@@ -18,7 +18,7 @@ const K_COUNTDOWN = "f1dash-game-countdown";
 const K_LAPS = "f1dash-game-laps";
 const COUNTDOWN_DEFAULT = 60, COUNTDOWN_MIN = 15, COUNTDOWN_MAX = 300;
 const BOT_NAMES = ["Ada", "Bolt", "Cruz", "Dash", "Echo", "Flux", "Gale", "Hawk"];
-// Bot names: the eight names above, then Bot9, Bot10 ... so "Add bots" can fill a lobby up to the 500-driver safety ceiling.
+// Bot names: the eight names above, then Bot9, Bot10 ... so "Add bots" can fill a lobby up to the 480-driver safety ceiling.
 const botName = (i) => (i < BOT_NAMES.length ? BOT_NAMES[i] : String(i + 1));
 
 const store = {
@@ -134,7 +134,7 @@ function renderPanel() {
       : `<div class="gm-row gm-count"><span class="gm-lbl">Countdown</span><strong class="gm-clock gm-clock-idle" id="gm-clock">Not started</strong></div>`;
     h += `<div class="gm-row"><span class="gm-lbl">Drivers <span id="gm-n">${n}</span>${n > RACE_FIELD ? ` · ${heatSizes(n).length} qualifying heats, top ${RACE_FIELD} race` : ""}</span><ul class="gm-chips" id="gm-chips" aria-label="Joined drivers">${[...G.entrants.values()].map((e) => `<li style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gm-chip-c" aria-hidden="true">${esc(circleLetters(e.name))}</span>${esc(e.name)}</li>`).join("") || '<li class="gm-none">Waiting for chat to type !join</li>'}</ul></div>`;
     if (G.notice) h += `<p class="gm-notice" role="status">${esc(G.notice)}</p>`;
-    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots" ${botTarget > n ? `title="Fill the lobby with bots up to ${botTarget} drivers"` : 'disabled title="Lobby is at the 500-driver safety ceiling"'}>Add bots${botTarget > n ? ` (to ${botTarget})` : ""}</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
+    h += `<div class="gm-row gm-actions"><button type="button" class="gm-btn gm-primary" data-act="start" ${n < 2 ? "disabled" : ""}>Start race</button>${G.cdRunning ? '<button type="button" class="gm-btn" data-act="cdcancel">Cancel countdown</button>' : '<button type="button" class="gm-btn" data-act="cdstart">Start countdown</button>'}<button type="button" class="gm-btn" data-act="bots" ${botTarget > n ? `title="Fill the lobby with bots up to ${botTarget} drivers"` : 'disabled title="Lobby is at the 480-driver safety ceiling"'}>Add bots${botTarget > n ? ` (to ${botTarget})` : ""}</button><button type="button" class="gm-btn" data-act="cancel">Cancel</button></div>`;
   }
   panel.innerHTML = h;
   if (keepFocus) { const el = document.getElementById(keepFocus); if (el) { el.focus({ preventScroll: true }); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }

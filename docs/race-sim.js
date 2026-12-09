@@ -3,7 +3,7 @@
 // so pit loss, mistake losses, weather timing and the gaps shown on the leaderboard all stay realistic race time.
 
 export const SIM_SPEED = 8;           // race seconds per real second (was 16x; halved at the user's request)
-export const MAX_ENTRANTS = 500;   // safety ceiling only (memory / DOM size); there is no gameplay limit on joins
+export const MAX_ENTRANTS = 480;   // safety ceiling only (memory / DOM size): 20 full heats of 24; otherwise no gameplay limit on joins
 export const RACE_FIELD = 24;      // more than this many joined: qualifying heats decide who races
 export const HEAT_LAPS = 5;    // laps per qualifying heat
 export const TARGET_SCREEN_S = 240;   // default race length: about 4 minutes on screen
