@@ -534,3 +534,11 @@ export class RaceSim {
     return this.order.map((c, i) => ({ id: c.id, name: c.name, n: c.n, color: c.color, pos: i + 1, out: c.out, finished: c.finished, time: c.finished ? c.finishT - this.grid : null, laps: c.finished ? c.lapsDone : Math.min(this.laps, Math.floor(Math.max(0, c.d) / this.lapM)), pits: c.pits, best: c.bestLapT || null }));
   }
 }
+
+/**
+ * Main-race field after qualifying: only drivers with a qualifying lap (ranked), in qualifying order,
+ * at most `field`. A reduced field is fine; fewer than 2 means no race (the game shows a notice instead).
+ */
+export function advancersFromQuali(table, field = RACE_FIELD) {
+  return table.filter((e) => e.ranked).slice(0, field);
+}

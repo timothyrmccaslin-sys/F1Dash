@@ -9,7 +9,7 @@ import { bridge } from "./bridge.js";
 import { streamerOn, onStreamerChange, streamerActive } from "./prefs.js";
 import { normalizeChannel, parseAnyCommand, RateLimiter } from "./twitch.js";
 import { sharedChat, refreshChannel, onTwitchStatus, onTwitchMessage } from "./twitch-hub.js";
-import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, assignHeats, qualiOrder, heatSizes, RACE_FIELD, HEAT_LAPS, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
+import { RaceSim, SIM_SPEED, MAX_ENTRANTS, MIN_LAPS, MAX_LAPS, assignCar, circleLetters, typicalLapTime, assignHeats, qualiOrder, heatSizes, RACE_FIELD, HEAT_LAPS, advancersFromQuali, defaultLaps, screenSeconds, TYRE_LABEL } from "./race-sim.js";
 import { GameEngine } from "./game-engine.js";
 
 export const DEFAULT_CHANNEL = "thir13n";
@@ -375,13 +375,16 @@ function showHeatCard() {
   const last = G.heatIdx >= G.heats.length - 1;
   const table = qualiTable().filter((e) => e.ran);
   const rows = table.slice(0, RACE_FIELD + 6);
+  const nAdv = Math.min(RACE_FIELD, table.filter((e) => e.ranked).length);
+  const lastTitle = nAdv >= 2 ? `Top ${nAdv} advance!` : nAdv === 1 ? "Only 1 qualifier" : "No qualifiers";
+  const nextLabel = last ? (nAdv >= 2 ? "Start race" : "Continue") : "Next heat";
   G.heatLeft = HEAT_CARD_S;
   results.innerHTML = `<div class="gr-card gq-card">
     <p class="gr-kicker">${esc(G.entry?.name || "")} · Qualifying</p>
-    <h2 id="gr-title" class="gq-title">${last ? `Top ${RACE_FIELD} advance!` : `Heat ${G.heatIdx + 1} of ${G.heats.length} complete`}</h2>
-    <p class="gq-sub">${last ? "The main race grid is in qualifying order." : `Provisional top ${RACE_FIELD} overall (best lap)`}</p>
+    <h2 id="gr-title" class="gq-title">${last ? lastTitle : `Heat ${G.heatIdx + 1} of ${G.heats.length} complete`}</h2>
+    <p class="gq-sub">${last ? (nAdv >= 2 ? `The main race grid is in qualifying order${nAdv < RACE_FIELD ? ` · reduced field of ${nAdv}` : ""}.` : "A race needs at least 2 drivers with a qualifying lap.") : `Provisional top ${RACE_FIELD} overall (best lap)`}</p>
     <ol class="gq-list" aria-label="Qualifying order">${rows.map((e) => `<li class="${e.pos <= RACE_FIELD ? "adv" : "out"}${e.pos === RACE_FIELD ? " cut" : ""}" style="--car:#${e.color};--on-car:${onCar(e.color)}"><span class="gr-n">${e.pos}</span><span class="gq-dot" aria-hidden="true">${esc(circleLetters(e.name))}</span><span class="gr-who">${esc(e.name)}</span><span class="gr-t">${e.ranked ? fmtLap(e.best) : "No time"}</span></li>`).join("")}</ol>
-    <div class="gr-actions"><button type="button" class="gm-btn gm-primary" data-act="heatnext">${last ? "Start race" : "Next heat"} <span id="gq-count">(${HEAT_CARD_S})</span></button></div>
+    <div class="gr-actions"><button type="button" class="gm-btn gm-primary" data-act="heatnext">${nextLabel} <span id="gq-count">(${HEAT_CARD_S})</span></button></div>
   </div>`;
   results.hidden = false;
   clearInterval(G.heatTimer);
@@ -393,6 +396,27 @@ function showHeatCard() {
   }, 1000);
 }
 
+function showNoRace(advancers) {
+  clearInterval(G.heatTimer);
+  clearInterval(G.tick);
+  if (G.engine) bridge.stop(G.engine);
+  G.sim = G.engine = null;
+  G.stage = "race";
+  G.phase = "results";
+  hud.hidden = true;
+  const one = advancers[0];
+  results.innerHTML = `<div class="gr-card">
+    <p class="gr-kicker">${esc(G.entry?.name || "")} · Qualifying</p>
+    <h2 id="gr-title" class="gr-title">${one ? "Sole qualifier" : "No race"}</h2>
+    ${one ? `<div class="gr-win" style="--car:#${one.color};--on-car:${onCar(one.color)}"><span class="gr-circle" aria-hidden="true">${esc(circleLetters(one.name))}</span><strong class="gr-name">${esc(one.name)}</strong><span class="gr-time">${fmtLap(one.best)}</span></div>` : ""}
+    <p class="gq-sub">${one ? `${esc(one.name)} is the only driver to set a qualifying lap. A race needs at least 2, so there is no race today.` : "No driver set a qualifying lap, so there is no race today."}</p>
+    <div class="gr-actions"><button type="button" class="gm-btn gm-primary" data-act="again">New lobby</button><button type="button" class="gm-btn" data-act="close">Close</button></div>
+  </div>`;
+  results.hidden = false;
+  renderAll();
+  results.querySelector('[data-act="again"]')?.focus({ preventScroll: true });
+}
+
 function nextFromHeatCard() {
   clearInterval(G.heatTimer);
   results.hidden = true;
@@ -402,9 +426,9 @@ function nextFromHeatCard() {
 
 function startMainRace() {
   const table = qualiTable();
-  const advancers = table.filter((e) => e.ranked).slice(0, RACE_FIELD);
-  // fewer than 24 with a time? fill from the unranked in join order so the grid still has up to 24
-  if (advancers.length < RACE_FIELD) for (const e of table) { if (advancers.length >= RACE_FIELD) break; if (!advancers.includes(e)) advancers.push(e); }
+  const advancers = advancersFromQuali(table);
+  // Only drivers with a qualifying lap advance: a reduced field is fine. Fewer than 2: no race.
+  if (advancers.length < 2) { showNoRace(advancers); return; }
   const entrants = advancers.map((e) => G.entrants.get(e.id)).filter(Boolean);
   if (G.engine) bridge.stop(G.engine);
   G.stage = "race";
@@ -513,7 +537,7 @@ if (new URLSearchParams(location.search).has("gametest")) {
     say: (login, text, name) => onChat({ login, name: name || login, text }),
     state: () => ({ phase: G.phase, stage: G.stage, heatIdx: G.heatIdx, heats: G.heats.map((h) => h.length), entrants: [...G.entrants.keys()], laps: G.laps, track: G.entry?.name, chat: G.chatStatus, cars: G.sim ? G.sim.cars.length : 0, grid: G.sim ? G.sim.cars.map((c) => c.id) : [] }),
     sim: () => G.sim, engine: () => G.engine, G,
-    setSpeed: (v) => G.engine?.set_speed(v),
+    setSpeed: (v) => G.engine?.set_speed(v), showHeatCard: () => showHeatCard(),
     startNow: () => startRace(),
     SIM_SPEED, TYRE_LABEL,
   };

@@ -486,3 +486,19 @@ test("500 distinct car colours and numbers", async () => {
   assert.equal(new Set(t.map((x) => x.n)).size, 500);
   assert.equal(m.MAX_ENTRANTS, 500);
 });
+
+test("advancers: only drivers with a qualifying lap; reduced field OK; capped at 24", async () => {
+  const { qualiOrder, advancersFromQuali } = await import("./race-sim.js");
+  const mk = (ranked, unranked) => qualiOrder([
+    ...Array.from({ length: ranked }, (_, i) => ({ id: `r${i}`, best: 80 + i })),
+    ...Array.from({ length: unranked }, (_, i) => ({ id: `n${i}`, best: null })),
+  ]);
+  const a = advancersFromQuali(mk(18, 12));
+  assert.equal(a.length, 18);
+  assert.ok(a.every((e) => e.ranked));
+  assert.deepEqual(a.map((e) => e.id), Array.from({ length: 18 }, (_, i) => `r${i}`));
+  assert.equal(advancersFromQuali(mk(30, 5)).length, 24);
+  assert.equal(advancersFromQuali(mk(2, 40)).length, 2);
+  assert.equal(advancersFromQuali(mk(1, 40)).length, 1);
+  assert.equal(advancersFromQuali(mk(0, 40)).length, 0);
+});
